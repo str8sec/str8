@@ -219,6 +219,24 @@ class TestAgentEnrollment(unittest.TestCase):
         self.assertEqual(second_code, 200)
         self.assertIsNone(second_data["poll_token"])
 
+    def test_windows_scripts_prevent_battery_and_timeout_kills(self):
+        required_flags = (
+            "-AllowStartIfOnBatteries",
+            "-DontStopIfGoingOnBatteries",
+            "-ExecutionTimeLimit (New-TimeSpan -Seconds 0)",
+        )
+        install_ps1 = fm._generate_windows_installer_script("https://str8.example.com")
+        update_ps1 = fm._generate_windows_update_script("https://str8.example.com")
+        for flag in required_flags:
+            self.assertIn(flag, install_ps1)
+            self.assertIn(flag, update_ps1)
+
+        repo_root = Path(__file__).resolve().parent.parent
+        for rel in ("deploy/install-agent-windows.ps1", "deploy/bundle/install-agent-windows.ps1"):
+            txt = (repo_root / rel).read_text(encoding="utf-8")
+            for flag in required_flags:
+                self.assertIn(flag, txt, msg=f"Missing {flag} in {rel}")
+
 
 if __name__ == "__main__":
     unittest.main()

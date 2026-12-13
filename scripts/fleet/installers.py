@@ -312,7 +312,7 @@ $Action = New-ScheduledTaskAction -Execute $BinPath -Argument $ArgsStr
 $Trigger1 = New-ScheduledTaskTrigger -AtStartup
 $Trigger2 = New-ScheduledTaskTrigger -AtLogOn
 $Principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-$Settings = New-ScheduledTaskSettingsSet -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($Trigger1, $Trigger2) -Principal $Principal -Settings $Settings -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
 Write-Host "[+] Instalasi Windows selesai. Agent ID: $AgentId ($AgentName)."
@@ -436,6 +436,8 @@ Move-Item -Path $TempFile -Destination $BinPath -Force
 
 Write-Host "[4/4] Menjalankan kembali Scheduled Task..."
 try {{
+    $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
+    Set-ScheduledTask -TaskName $TaskName -Settings $Settings | Out-Null
     Start-ScheduledTask -TaskName $TaskName
     Write-Host "[+] Pembaruan selesai! Scheduled Task '$TaskName' berhasil dijalankan kembali."
 }} catch {{
