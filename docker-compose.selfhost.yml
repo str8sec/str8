@@ -1,0 +1,369 @@
+# str8 Self-Host Production Stack (Native Rust Core by default)
+# Usage:
+#   curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | bash
+# Or with an existing .env:
+#   docker compose -f docker-compose.selfhost.yml up -d
+# Optional profiles:
+#   COMPOSE_PROFILES=caddy,telegram
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-security: &default-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  soar-indexer:
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-indexer:${STR8_VERSION:-latest}
+    container_name: str8-indexer
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 512m
+    env_file: [.env]
+    environment:
+      - SOAR_INDEXER_BIND=0.0.0.0:9200
+      - SOAR_INDEXER_DB=/data/soar-indexer.db
+      - SOAR_INDEXER_USER=admin
+      - SOAR_INDEXER_PASS=${SOAR_INDEXER_PASS:?Run install.sh or set SOAR_INDEXER_PASS}
+      - SOAR_INDEXER_RETENTION_DAYS=${STR8_RETENTION_DAYS:-90}
+    volumes:
+      - str8_indexer_data:/data
+    networks: [str8-net]
+    healthcheck:
+      test: ["CMD-SHELL", "port=\"$${SOAR_INDEXER_BIND##*:}\"; wget -qO- \"http://127.0.0.1:$${port:-9200}/healthz\" >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  misp-index:
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-control-plane:${STR8_VERSION:-latest}
+    container_name: str8-misp-index
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 256m
+    dns: ["8.8.8.8", "1.1.1.1"]
+    env_file: [.env]
+    environment:
+      - MISP_BIND=0.0.0.0
+      - MISP_PORT=8090
+      - MISP_DB=/state/misp.db
+      - MISP_SYNC_HOURS=${MISP_SYNC_HOURS:-12}
+      - MISP_API_TOKEN=${MISP_API_TOKEN:-}
+    volumes:
+      - str8_state:/state
+    command: ["python3", "/scripts/misp-feed-sync.py", "--serve", "--db", "/state/misp.db"]
+    networks: [str8-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8090/healthz\", timeout=3)'"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+  alert-log:
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-control-plane:${STR8_VERSION:-latest}
+    container_name: str8-alert-log
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 192m
+    env_file: [.env]
+    environment:
+      - ALERT_LOG_BIND=0.0.0.0
+      - ALERT_LOG_PORT=8091
+      - ALERT_LOG_FILE=/state/telegram-alerts.jsonl
+      - ALERT_DECISION_FILE=/state/decisions.json
+      - ALERT_DECISION_AUDIT_FILE=/state/decisions-audit.jsonl
+      - ALERT_DECISION_TTL_SECS=21600
+      - ALERT_LOG_TOKEN=${ALERT_LOG_TOKEN:?Run install.sh or set ALERT_LOG_TOKEN}
+    volumes:
+      - str8_state:/state
+    command: ["python3", "/scripts/alert-log.py", "--serve"]
+    networks: [str8-net]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8091/healthz\", timeout=3)'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  soar-flow:
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-flow:${STR8_VERSION:-latest}
+    container_name: str8-flow
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 256m
+    dns: ["8.8.8.8", "1.1.1.1"]
+    env_file: [.env]
+    environment:
+      - Z8_BIND=0.0.0.0
+      - Z8_PORT=7700
+      - Z8_DATA_DIR=/app/data
+      - Z8_DB_URL=sqlite:///app/data/soar-flow.db?mode=rwc
+      - Z8_JWT_SECRET=${SOAR_FLOW_JWT_SECRET:?Run install.sh or set SOAR_FLOW_JWT_SECRET}
+      - Z8_CORS_ORIGINS=${SOAR_FLOW_CORS_ORIGINS:-http://localhost:7700,http://127.0.0.1:7700}
+      - Z8_COOKIE_SECURE=${SOAR_FLOW_COOKIE_SECURE:-false}
+      - Z8_EGRESS_POLICY=strict
+      - Z8_EGRESS_ALLOW=127.0.0.1,localhost,fleet-monitor,misp-index,alert-log,soar-indexer
+      - GENERIC_TIMEZONE=${TZ:-UTC}
+      - PUBLIC_SOAR_URL=${PUBLIC_SOAR_URL:-http://localhost:3000}
+      - FLEET_API_URL=http://fleet-monitor:8080
+      - MISP_INDEX_URL=http://misp-index:8090
+      - ALERT_LOG_URL=http://alert-log:8091
+      - SOAR_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET:?Run install.sh or set SOAR_WEBHOOK_SECRET}
+      - N8N_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET}
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:?Run install.sh or set FLEET_COMMAND_TOKEN}
+      - ALERT_LOG_TOKEN=${ALERT_LOG_TOKEN:?Run install.sh or set ALERT_LOG_TOKEN}
+      - MISP_API_TOKEN=${MISP_API_TOKEN:-}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - VIRUSTOTAL_API_KEY=${VIRUSTOTAL_API_KEY:-}
+      - GSB_API_KEY=${GSB_API_KEY:-}
+      - URLSCAN_API_KEY=${URLSCAN_API_KEY:-}
+      - MALWAREBAZAAR_API_KEY=${MALWAREBAZAAR_API_KEY:-}
+      - OTX_API_KEY=${OTX_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - POLLINATIONS_API_KEY=${POLLINATIONS_API_KEY:-}
+      - EXPERIENTIAL_API_KEY=${EXPERIENTIAL_API_KEY:-}
+    volumes:
+      - str8_flow_data:/app/data
+    networks: [str8-net]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${Z8_PORT:-7700}/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  str8-flow-init:
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-control-plane:${STR8_VERSION:-latest}
+    container_name: str8-flow-init
+    restart: "no"
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 128m
+    env_file: [.env]
+    environment:
+      - SOAR_FLOW_ADMIN_EMAIL=${STR8_ADMIN_EMAIL:-admin@str8.local}
+      - SOAR_FLOW_ADMIN_PASSWORD=${SOAR_FLOW_ADMIN_PASSWORD:?Run install.sh or set SOAR_FLOW_ADMIN_PASSWORD}
+      - SOAR_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET:?Run install.sh or set SOAR_WEBHOOK_SECRET}
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:?Run install.sh or set FLEET_COMMAND_TOKEN}
+      - ALERT_LOG_TOKEN=${ALERT_LOG_TOKEN:?Run install.sh or set ALERT_LOG_TOKEN}
+      - MISP_API_TOKEN=${MISP_API_TOKEN:-}
+    command:
+      [
+        "python3",
+        "/deploy/soar-flow-setup.py",
+        "--url",
+        "http://soar-flow:7700",
+        "--workflows-dir",
+        "/soar-flow-workflows",
+        "--env-file",
+        "",
+        "--all",
+      ]
+    networks: [str8-net]
+    depends_on:
+      soar-flow:
+        condition: service_healthy
+
+  fleet-monitor:
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-control-plane:${STR8_VERSION:-latest}
+    container_name: str8-fleet-monitor
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 512m
+    dns: ["8.8.8.8", "1.1.1.1"]
+    env_file: [.env]
+    environment:
+      - FLEET_BIND=0.0.0.0
+      - FLEET_PORT=8080
+      - WAZUH_ENABLED=false
+      - SOAR_INDEXER_SYNC=auto
+      - WAZUH_INDEXER_URL=http://soar-indexer:9200
+      - WAZUH_INDEXER_USER=admin
+      - WAZUH_INDEXER_PASS=${SOAR_INDEXER_PASS:?Run install.sh or set SOAR_INDEXER_PASS}
+      - ORCHESTRATOR_ENGINE=soar-flow
+      - SOAR_FLOW_BASE_URL=http://soar-flow:7700
+      - ORCHESTRATOR_HEALTH_URL=http://soar-flow:7700/healthz
+      - MISP_INDEX_URL=http://misp-index:8090
+      - MISP_URL=http://misp-index:8090
+      - MISP_HEALTH_URL=http://misp-index:8090/healthz
+      - MISP_LOOKUP_URL=http://misp-index:8090/lookup
+      - ALERT_LOG_URL=http://alert-log:8091
+      - ALERT_LOG_HEALTH_URL=http://alert-log:8091/healthz
+      - PUBLIC_SOAR_URL=${PUBLIC_SOAR_URL:-http://localhost:3000}
+      - PUBLIC_ENROLL_URL=${PUBLIC_ENROLL_URL:-${PUBLIC_SOAR_URL:-http://localhost:3000}}
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:?Run install.sh or set FLEET_COMMAND_TOKEN}
+      - FLEET_AGENT_POLL_TOKENS_JSON=${FLEET_AGENT_POLL_TOKENS_JSON:?Run install.sh or set FLEET_AGENT_POLL_TOKENS_JSON}
+      - SOAR_SETTINGS_ENCRYPTION_KEY=${SOAR_SETTINGS_ENCRYPTION_KEY:?Run install.sh or set SOAR_SETTINGS_ENCRYPTION_KEY}
+      - SOAR_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET:?Run install.sh or set SOAR_WEBHOOK_SECRET}
+      - N8N_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET}
+      - ALERT_LOG_TOKEN=${ALERT_LOG_TOKEN:?Run install.sh or set ALERT_LOG_TOKEN}
+      - MISP_API_TOKEN=${MISP_API_TOKEN:-}
+      - FLEET_BOOTSTRAP_ADMIN_EMAIL=${STR8_ADMIN_EMAIL:-admin@str8.local}
+      - FLEET_BOOTSTRAP_ADMIN_PASSWORD=${STR8_ADMIN_PASSWORD:-}
+      - FLEET_EVENTS_DB=/state/events.db
+      - FLEET_STATE_FILE=/state/fleet-state.json
+      - FLEET_EVENTS_RETENTION_DAYS=${STR8_RETENTION_DAYS:-90}
+    volumes:
+      - str8_state:/state
+    networks: [str8-net]
+    depends_on:
+      soar-indexer:
+        condition: service_healthy
+      alert-log:
+        condition: service_healthy
+      misp-index:
+        condition: service_healthy
+      soar-flow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8080/healthz\", timeout=3)'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  dashboard:
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-dashboard:${STR8_VERSION:-latest}
+    container_name: str8-dashboard
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 512m
+    ports:
+      - "${STR8_BIND_ADDR:-127.0.0.1}:${STR8_PORT:-3000}:3000"
+    env_file: [.env]
+    environment:
+      - NODE_ENV=production
+      - NEXT_TELEMETRY_DISABLED=1
+      - FLEET_API_URL=http://fleet-monitor:8080
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:?Run install.sh or set FLEET_COMMAND_TOKEN}
+      - DASHBOARD_LOGIN_TOKEN=${DASHBOARD_LOGIN_TOKEN:?Run install.sh or set DASHBOARD_LOGIN_TOKEN}
+      - ALLOW_LEGACY_TOKEN_LOGIN=false
+      - TRUST_PROXY_IP_HEADERS=${TRUST_PROXY_IP_HEADERS:-false}
+      - DASHBOARD_ALLOWED_ORIGINS=${DASHBOARD_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      - PUBLIC_SOAR_URL=${PUBLIC_SOAR_URL:-http://localhost:3000}
+      - PUBLIC_ENROLL_URL=${PUBLIC_ENROLL_URL:-${PUBLIC_SOAR_URL:-http://localhost:3000}}
+      - CF_ACCESS_TEAM_DOMAIN=${CF_ACCESS_TEAM_DOMAIN:-}
+      - CF_ACCESS_AUD=${CF_ACCESS_AUD:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+    networks: [str8-net]
+    depends_on:
+      fleet-monitor:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/config/public >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    profiles: ["caddy"]
+    image: caddy:2-alpine
+    container_name: str8-caddy
+    restart: unless-stopped
+    <<: *default-security
+    cap_add:
+      - NET_BIND_SERVICE
+    logging: *default-logging
+    mem_limit: 192m
+    env_file: [.env]
+    environment:
+      - STR8_DOMAIN=${STR8_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [str8-net]
+    depends_on:
+      dashboard:
+        condition: service_healthy
+
+  tg-callback-poller:
+    profiles: ["telegram"]
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-control-plane:${STR8_VERSION:-latest}
+    container_name: str8-tg-callback-poller
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 128m
+    dns: ["8.8.8.8", "1.1.1.1"]
+    env_file: [.env]
+    environment:
+      - ORCHESTRATOR_ENGINE=soar-flow
+      - SOAR_FLOW_BASE_URL=http://soar-flow:7700
+      - SOAR_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET:?Run install.sh or set SOAR_WEBHOOK_SECRET}
+      - N8N_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_ALLOWED_CHAT_IDS=${TELEGRAM_ALLOWED_CHAT_IDS:-}
+      - TELEGRAM_ALLOWED_USER_IDS=${TELEGRAM_ALLOWED_USER_IDS:-}
+      - TG_POLLER_OFFSET_FILE=/state/tg-poller-offset.json
+    volumes:
+      - str8_state:/state
+    command: ["python3", "/scripts/tg-callback-poller.py"]
+    networks: [str8-net]
+    depends_on:
+      soar-flow:
+        condition: service_healthy
+
+  health-monitor:
+    profiles: ["telegram"]
+    image: ${STR8_IMAGE_REGISTRY:-ghcr.io/str8sec}/str8-control-plane:${STR8_VERSION:-latest}
+    container_name: str8-health-monitor
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    mem_limit: 128m
+    dns: ["8.8.8.8", "1.1.1.1"]
+    env_file: [.env]
+    environment:
+      - WAZUH_ENABLED=false
+      - ORCHESTRATOR_ENGINE=soar-flow
+      - ORCHESTRATOR_HEALTH_URL=http://soar-flow:7700/healthz
+      - SOAR_FLOW_BASE_URL=http://soar-flow:7700
+      - FLEET_URL=http://fleet-monitor:8080
+      - DASHBOARD_URL=http://dashboard:3000
+      - MISP_URL=http://misp-index:8090
+      - ALERT_LOG_URL=http://alert-log:8091
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:?Run install.sh or set FLEET_COMMAND_TOKEN}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - HEALTH_STATE_FILE=/state/health.json
+      - HEALTHCHECK_PING_URL=${HEALTHCHECK_PING_URL:-}
+    volumes:
+      - str8_health_state:/state
+    command: ["python3", "/scripts/health-monitor.py"]
+    networks: [str8-net]
+    depends_on:
+      fleet-monitor:
+        condition: service_healthy
+      dashboard:
+        condition: service_healthy
+
+networks:
+  str8-net:
+    driver: bridge
+
+volumes:
+  str8_state:
+  str8_indexer_data:
+  str8_flow_data:
+  str8_health_state:
+  caddy_data:
+  caddy_config:

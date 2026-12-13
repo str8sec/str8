@@ -1,0 +1,28 @@
+# str8 Control Plane image (fleet-monitor, alert-log, misp-index, init, pollers)
+# Build from repository root:
+#   docker build -f deploy/selfhost/Dockerfile.control-plane -t ghcr.io/str8sec/str8-control-plane:latest .
+FROM python:3.12-alpine
+
+RUN apk add --no-cache ca-certificates \
+    && adduser -D -u 1000 str8 \
+    && mkdir -p /state /deploy/bundle \
+    && chown -R str8:str8 /state
+
+ARG AGENT_BUNDLE_DIR=deploy/selfhost/empty-bundle
+
+WORKDIR /app
+
+COPY scripts/ /scripts/
+COPY soar-flow-workflows/ /soar-flow-workflows/
+COPY deploy/soar-flow-setup.py /deploy/soar-flow-setup.py
+COPY ${AGENT_BUNDLE_DIR}/ /deploy/bundle/
+
+RUN rm -f /deploy/bundle/.gitkeep \
+    && chmod -R a+rX /scripts /soar-flow-workflows /deploy
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+USER str8
+
+CMD ["python3", "/scripts/fleet-monitor.py"]

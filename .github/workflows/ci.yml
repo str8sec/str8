@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Bash syntax check
         run: |
-          for f in scripts/*.sh deploy/*.sh deploy/nixos/*.sh agent-rs/*.sh scripts/quarantine-file scripts/block-domain; do
+          for f in scripts/*.sh deploy/*.sh deploy/selfhost/*.sh deploy/nixos/*.sh agent-rs/*.sh scripts/quarantine-file scripts/block-domain; do
             [ -f "$f" ] && bash -n "$f"
           done
       - name: Docker Compose config validation
@@ -79,6 +79,9 @@ jobs:
           cp .env.example .env
           docker compose config -q
           docker compose -f deploy/hardened/docker-compose.yml config -q
+          bash deploy/selfhost/install.sh --dir /tmp/str8-ci-test --domain str8.example.com --no-start
+          docker compose -f /tmp/str8-ci-test/docker-compose.yml --env-file /tmp/str8-ci-test/.env config -q
+          docker compose -f /tmp/str8-ci-test/docker-compose.yml --env-file /tmp/str8-ci-test/.env --profile caddy --profile telegram config -q
 
   secret-scan:
     name: Secret Scan (Gitleaks)

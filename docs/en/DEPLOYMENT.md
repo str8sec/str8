@@ -16,7 +16,30 @@ Quick-start guide for deploying the **Agentic-Driven Open-Source SOAR** stack (`
 - **Telegram Bot Token** (`@BotFather`) and **Chat ID** (`@get_id_bot`) for HITL alerts
 - **Optional OSINT & AI Keys**: Google Safe Browsing, URLScan.io, MalwareBazaar, AlienVault OTX, and at least one LLM provider (`GEMINI_API_KEY`, OpenAI, Anthropic, or a custom OpenAI-compatible endpoint)
 
-## 2. Server Bootstrap
+## 2A. Self-Host Production / Quick Start (1-Command)
+
+For production or quick self-host deployments using pre-built GHCR images and the Native Rust Core (`docker-compose.selfhost.yml`), run:
+
+```bash
+# Local / internal HTTP mode (http://localhost:3000)
+curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | bash
+
+# Production VPS mode with automatic HTTPS via Caddy
+curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | sudo bash -s -- --domain str8.yourcompany.com
+```
+
+Supported flags in [`deploy/selfhost/install.sh`](../../deploy/selfhost/install.sh):
+- `--dir <path>`: Target directory (default `/opt/str8` as root, `./str8` otherwise)
+- `--domain <fqdn>`: Enables the `caddy` profile (`80`/`443` automatic HTTPS) and sets `PUBLIC_SOAR_URL=https://<fqdn>`
+- `--port <port>` / `--bind <addr>`: Host port and bind address in HTTP mode (defaults `3000` / `127.0.0.1`)
+- `--email <email>`: Initial admin email (default `admin@str8.local`)
+- `--version <tag>` / `--registry <url>`: Container image tag and registry (defaults `latest` / `ghcr.io/str8sec`)
+- `--with-telegram`: Enables the `telegram` profile (`tg-callback-poller` and `health-monitor`)
+- `--no-start`: Generates `docker-compose.yml`, `Caddyfile`, and `.env` without pulling or starting containers
+
+All internal tokens are generated automatically into `.env` (`chmod 600`) and preserved across re-runs.
+
+## 2B. Source / Legacy Server Bootstrap (Wazuh + n8n)
 
 1. **Configure `.env`** from the template and populate required tokens (minimum 32 random characters for auth secrets):
    ```bash

@@ -164,7 +164,25 @@ Additional modules: **Overview Hub**, **Agents Management & Detail** (with host 
 
 ## Setup & Quick Start
 
-### 1. Server Bootstrap
+### 1. Self-Host Quick Start (1-Command, Native Rust Core)
+
+Deploy the full Native Rust Core stack (`str8-flow` + `soar-indexer-rs` + `fleet-monitor` + `dashboard`) with pre-built GHCR images and auto-generated internal secrets:
+
+```bash
+# Local / internal server (HTTP on http://localhost:3000)
+curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | bash
+
+# Production VPS with automatic HTTPS via Caddy
+curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | sudo bash -s -- --domain str8.yourcompany.com
+```
+
+To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. Day-2 updates run with:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+### 2. Legacy / Source Development Bootstrap (Wazuh + n8n)
 ```bash
 # Copy .env.example to .env and populate required tokens and API keys
 cp .env.example .env
@@ -175,16 +193,16 @@ bash deploy/setup-server.sh
 
 > Required `.env` secrets for full operation: `FLEET_COMMAND_TOKEN`, `FLEET_AGENT_POLL_TOKENS_JSON`, and `DASHBOARD_LOGIN_TOKEN` (minimum 32 random characters, no placeholder prefixes).
 
-### 2. Zero-Config Endpoint Enrollment
-Open the public installer portal at **`https://soar-agent.raviarnan.dev`** (or **Deploy agent** inside the dashboard) and choose your target platform:
-- **Linux**: single-line installer `curl -sSL https://soar-agent.raviarnan.dev/api/enroll/script?os=linux | sudo bash`, `.deb` package, or NixOS module ([`deploy/nixos/`](deploy/nixos/)).
+### 3. Zero-Config Endpoint Enrollment
+Open the installer portal at **`https://str8.yourcompany.com/install`** (or **Deploy agent** inside the dashboard) and choose your target platform:
+- **Linux**: single-line installer `curl -sSL https://str8.yourcompany.com/api/enroll/script/linux | sudo bash`, `.deb` package, or NixOS module ([`deploy/nixos/`](deploy/nixos/)).
 - **Windows**: PowerShell enrollment script (`deploy/install-agent-windows.ps1`) or portal one-liner.
 - **macOS**: Darwin installer script from `/install`.
 - **Wazuh Agent / Other OS**: standard Wazuh Agent commands for FreeBSD/Solaris/AIX/Source and fleet-wide Ansible rollout ([`deploy/ansible/`](deploy/ansible/)).
 
 Newly enrolled hosts enter **Pending Approvals** and activate immediately once approved by an Admin in the dashboard.
 
-### 3. External AI Agent Integration (MCP & API Keys)
+### 4. External AI Agent Integration (MCP & API Keys)
 1. Navigate to **Settings -> API Keys & Agent Access** in the dashboard (gated by dual-channel Email + Telegram 2FA).
 2. Generate an API key with least-privilege scopes (`read:fleet`, `read:intel`, `write:actions`).
 3. Copy the built-in **AI Agent Setup Prompt** and cURL snippets from the guide, or register `scripts/soar_mcp_server.py` as an MCP server in your AI client.
