@@ -1187,6 +1187,7 @@ mod tests {
     #[tokio::test]
     async fn send_command_ack_retries_transient_error_and_checks_status() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        init_pqc_tls_provider();
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

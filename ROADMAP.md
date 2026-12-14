@@ -230,17 +230,19 @@ Hasil tes end-to-end 16 Sep: semua workflow n8n (Deteksi Malware, Deteksi Phishi
 Catatan arsitektur dan pemeliharaan untuk milestone pasca-sidang Tugas Akhir:
 
 - **Quick win selesai (v1.2.0)**: pinning commit SHA `str8sec/str8-flow` (`62a289762d85e4b248c577fc828228f700f3f571`) di `.github/workflows/release-images.yml` agar build multi-arch deterministik dan bebas version drift.
-- **Modularisasi file inti (Selesai sebagian besar)**:
-  - `agent-rs/src/main.rs` (`3.255` -> `1.400` baris, termasuk unit test) dipecah ke modul `fim.rs`, `canary.rs`, `phishing.rs`, `sinkhole.rs`, `quarantine.rs`, `scanner.rs`, dan `comms.rs`.
-  - `scripts/fleet-monitor.py` (`3.017` -> `~2.530` baris) mengekstrak `scripts/fleet/api_keys.py` dan `scripts/fleet/settings_store.py` (melengkapi `indexer.py`, `http_routes.py`, `users_cf.py`, `enrollment.py`, `soc_ops.py`, `ai_providers.py`, `scan_enrichment.py`).
-- **Peningkatan self-host & onboarding**:
+- **Modularisasi file inti (Selesai)**:
+  - `agent-rs/src/main.rs` (`3.255` -> `1.401` baris, termasuk unit test) dipecah ke modul `fim.rs`, `canary.rs`, `phishing.rs`, `sinkhole.rs`, `quarantine.rs`, `scanner.rs`, dan `comms.rs`, disertai paritas aturan process-chain Linux `/proc` (`110051..110055`) di `process_chain.rs`.
+  - `scripts/fleet-monitor.py` (`3.017` -> `2.470` baris) mengekstrak `scripts/fleet/api_keys.py`, `scripts/fleet/settings_store.py`, dan `scripts/fleet/events_store.py` (melengkapi `indexer.py`, `http_routes.py`, `users_cf.py`, `enrollment.py`, `soc_ops.py`, `ai_providers.py`, `scan_enrichment.py`).
+  - `dashboard/src/components/str8/DynamicSettingsView.tsx` (`1.988` -> `1.423` baris) mengekstrak `AiProviderFields.tsx`, `ThreatIntelSettingsTab.tsx`, dan `TelegramSettingsTab.tsx`.
+- **Peningkatan self-host, pagination & onboarding (Selesai)**:
   - **Selesai**: *First-Run Create Admin Account* langsung di WUI (`FirstRunSetupGate`, `GET/POST /api/auth/setup`, `install.sh --web-setup`, `FLEET_WEB_FIRST_RUN_SETUP=true` default di `docker-compose.selfhost.yml`).
   - **Selesai**: target binary endpoint `linux/arm64` (`aarch64`) di `release-images.yml`, `http_routes.py`, dan deteksi arsitektur otomatis di `installers.py` + `AgentInstallerPanel.tsx`.
-  - **Sisa**: dukungan konfigurasi Telegram HITL langsung via WUI tanpa akses SSH (menunggu dukungan runtime-config di `str8-flow`).
-- **Threat model & lisensi**:
+  - **Selesai**: konfigurasi **Telegram HITL & 2FA Admin** langsung via WUI (`TelegramSettingsTab.tsx`, enkripsi Fernet `telegram_config` di `system_settings`, `/api/settings/runtime-config`, `POST /api/settings/telegram/test`, runtime sync di `tg-callback-poller.py` + `health-monitor.py`). Catatan: kontainer eksternal `str8-flow` masih memakai `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` env hingga gambar upstream mendukung endpoint runtime-config.
+  - **Selesai**: keyset pagination `search_after` untuk >1.000 event di `soar-indexer-rs` (`store.rs`) dan `scripts/fleet/indexer.py`.
+- **Threat model, kontribusi & lisensi (Selesai)**:
   - **Selesai**: dokumentasi threat model dan batasan user-space agent (`docs/en/THREAT-MODEL.md`, mencakup DoH, IP hardcoded, batas tamper protection tanpa kernel driver/eBPF, dan trust boundaries control plane).
-  - **Sisa**: evaluasi kebijakan lisensi (dual-license, AGPL-3.0, atau CLA) bila menerima PR eksternal atau meluncurkan str8 Cloud.
-- **Deprekasi jalur legacy**: pisahkan atau deprecate jalur `n8n` + `Wazuh` setelah sidang TA selesai (dipertahankan sementara sebagai baseline pembanding BAB IV).
+  - **Selesai**: panduan kontribusi & kejelasan lisensi GPL-2.0 (`CONTRIBUTING.md`, inbound = outbound tanpa CLA terpisah untuk patch GPL-2.0).
+- **Deprekasi jalur legacy (Terdokumentasi)**: kebijakan dan jadwal pemisahan jalur `n8n` + `Wazuh` didokumentasikan di `docs/en/LEGACY-DEPRECATION.md` (tetap dipertahankan di root sementara CI & test baseline evaluation masih memakainya).
 
 ## Prinsip arah tesis
 > SOAR open-source yang **confidence-based, transparan, dan sadar-degradasi** untuk menekan alert fatigue tanpa silent-failure — dengan human-in-the-loop yang dapat dipertanggungjawabkan.

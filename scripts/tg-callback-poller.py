@@ -53,6 +53,8 @@ def _resolve_webhook_secret(environ=None):
 
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+FLEET_URL = os.environ.get("FLEET_URL", "http://127.0.0.1:8080").strip().rstrip("/")
+FLEET_COMMAND_TOKEN = os.environ.get("FLEET_COMMAND_TOKEN", "").strip()
 N8N_WEBHOOK = _resolve_webhook_url()
 WEBHOOK_SECRET = _resolve_webhook_secret()
 OFFSET_FILE = os.environ.get("TG_POLLER_OFFSET_FILE", "").strip()
@@ -114,11 +116,51 @@ def _save_offset(offset, path=None):
         pass
 
 
-def api_get(method, params, timeout=70):
-    api_base = f"https://api.telegram.org/bot{TOKEN}"
+def api_get(method, params, timeout=70, token=None):
+    tok = (TOKEN if token is None else token).strip()
+    api_base = f"https://api.telegram.org/bot{tok}"
     url = f"{api_base}/{method}?" + urllib.parse.urlencode(params)
     with urllib.request.urlopen(url, timeout=timeout) as r:
         return json.load(r)
+
+
+def fetch_runtime_telegram(fleet_url=None, fleet_token=None):
+    base = (FLEET_URL if fleet_url is None else fleet_url).strip().rstrip("/")
+    tok = (FLEET_COMMAND_TOKEN if fleet_token is None else fleet_token).strip()
+    if not base or not tok:
+        return None
+    req = urllib.request.Request(
+        f"{base}/api/settings/runtime-config",
+        headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            data = json.load(r)
+        tg = data.get("telegram")
+        return tg if isinstance(tg, dict) else None
+    except Exception:
+        return None
+
+
+def resolve_live_telegram_settings():
+    tok = TOKEN
+    chats = set(ALLOWED_CHAT_IDS)
+    users = set(ALLOWED_USER_IDS)
+    tg = fetch_runtime_telegram()
+    if tg:
+        rt_tok = str(tg.get("bot_token") or "").strip()
+        if rt_tok:
+            tok = rt_tok
+        rt_chats = _parse_id_set(str(tg.get("allowed_chat_ids") or ""))
+        if not rt_chats and str(tg.get("chat_id") or "").strip():
+            rt_chats = _parse_id_set(str(tg.get("chat_id") or ""))
+        if rt_chats:
+            chats = rt_chats
+        rt_users = _parse_id_set(str(tg.get("allowed_user_ids") or ""))
+        if rt_users:
+            users = rt_users
+    return tok, chats, users
 
 
 def is_sender_allowed(update, allowed_chats=None, allowed_users=None):
@@ -209,25 +251,41 @@ def process_updates(
 
 
 def main():
-    if not TOKEN:
-        raise SystemExit("TELEGRAM_BOT_TOKEN wajib diisi")
+    live_token, live_chats, live_users = resolve_live_telegram_settings()
+    announced_wait = False
+    while not live_token:
+        if not announced_wait:
+            print("menunggu konfigurasi Telegram Bot Token dari env atau WUI Settings...", flush=True)
+            announced_wait = True
+        time.sleep(15)
+        live_token, live_chats, live_users = resolve_live_telegram_settings()
 
     try:
-        api_get("deleteWebhook", {}, timeout=15)
+        api_get("deleteWebhook", {}, timeout=15, token=live_token)
     except Exception:
         pass
 
     offset = _load_offset()
     backoff = 2
+    last_cfg_sync = time.time()
     print(f"poller start -> {N8N_WEBHOOK} (offset={offset})", flush=True)
     while True:
+        if time.time() - last_cfg_sync >= 60:
+            next_tok, next_chats, next_users = resolve_live_telegram_settings()
+            if next_tok:
+                live_token = next_tok
+            if next_chats:
+                live_chats = next_chats
+            if next_users:
+                live_users = next_users
+            last_cfg_sync = time.time()
         try:
             params = {
                 "offset": offset,
                 "timeout": 50,
                 "allowed_updates": json.dumps(["callback_query"]),
             }
-            resp = api_get("getUpdates", params, timeout=70)
+            resp = api_get("getUpdates", params, timeout=70, token=live_token)
             if not isinstance(resp, dict) or not resp.get("ok"):
                 print(f"getUpdates non-ok response: {resp}", flush=True)
                 time.sleep(backoff)
@@ -235,7 +293,11 @@ def main():
                 continue
             backoff = 2
             updates = resp.get("result", [])
-            new_offset, _count, failed = process_updates(updates)
+            new_offset, _count, failed = process_updates(
+                updates,
+                allowed_chats=live_chats,
+                allowed_users=live_users,
+            )
             if new_offset is not None:
                 offset = new_offset
                 _save_offset(offset)

@@ -19,14 +19,12 @@ Upgrade path: ganti http.server dengan FastAPI + Prometheus kalau butuh Grafana 
 """
 
 import base64
-import hashlib
 import hmac
 import ipaddress
 import json
 import os
 import queue
 import re
-import secrets
 import sqlite3
 import ssl
 import sys
@@ -37,9 +35,9 @@ import urllib.request
 import uuid
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PurePosixPath, PureWindowsPath
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS_DIR not in sys.path:
@@ -48,6 +46,7 @@ if _SCRIPTS_DIR not in sys.path:
 from fleet import ai_providers as _fleet_ai  # noqa: E402
 from fleet import api_keys as _fleet_api_keys  # noqa: E402
 from fleet import enrollment as _fleet_enroll  # noqa: E402
+from fleet import events_store as _fleet_events  # noqa: E402
 from fleet import http_routes as _fleet_routes  # noqa: E402
 from fleet import indexer as _fleet_indexer  # noqa: E402
 from fleet import installers as _fleet_installers  # noqa: E402
@@ -1680,93 +1679,52 @@ def _record_audit(action, target="", status="ok", detail="", actor="system", rol
 def _event_store_load_recent():
     """Muat event terbaru dari SQLite ke memory buffer EVENTS saat startup."""
     global EVENTS
-    try:
-        with closing(_db()) as conn:
-            cur = conn.execute(
-                "SELECT * FROM events WHERE source = 'soar' ORDER BY ts DESC LIMIT ?",
-                (EVENTS_MAX,),
-            )
-            rows = [dict(r) for r in cur.fetchall()]
-            if rows:
-                EVENTS = list(reversed(rows))
-                print(f"event store: {len(EVENTS)} event dimuat ke ring buffer", flush=True)
-    except Exception as e:
-        print(f"event store load recent error: {e}", flush=True)
+    recent = _fleet_events.event_store_load_recent(_db, EVENTS_MAX)
+    if recent:
+        EVENTS = recent
 
 
 def _event_store_insert(ev):
     """Simpan event ke riwayat durable. Gagal DB tidak boleh mematikan ingest."""
     global _events_insert_count
-    try:
-        with closing(_db()) as conn, conn:
-            conn.execute(
-                """INSERT OR IGNORE INTO events
-                (id, ts, agent, agent_id, path, hash, severity, status, ai, url,
-                 verdict, rule_id, rule_level, rule_desc, source,
-                 size, perm, uname, uid, gname, gid, mtime, inode, md5, sha1)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                _event_row(ev),
-            )
-        _events_insert_count += 1
-        _EVENT_STATS_CACHE["ts"] = 0  # Invalidate agar /api/fleet langsung hitung ulang
-        if _events_insert_count % EVENTS_PRUNE_EVERY == 0:
-            _event_store_prune()
-        if _soar_indexer_sync_enabled():
-            _enqueue_indexer_push(dict(ev))
-    except Exception as e:
-        print(f"event store insert error: {e}", flush=True)
+    _events_insert_count = _fleet_events.event_store_insert(
+        ev,
+        db_fn=_db,
+        event_row_fn=_event_row,
+        stats_cache=_EVENT_STATS_CACHE,
+        prune_every=EVENTS_PRUNE_EVERY,
+        prune_fn=_event_store_prune,
+        sync_enabled_fn=_soar_indexer_sync_enabled,
+        enqueue_push_fn=_enqueue_indexer_push,
+        insert_count=_events_insert_count,
+    )
 
 
 def _event_store_prune(now=None):
     """Buang event lebih tua dari retensi, lalu cap jumlah baris (terbaru menang)."""
-    cutoff = _to_utc_iso(
-        (now or datetime.now(WITA)) - timedelta(days=EVENTS_RETENTION_DAYS)
+    _fleet_events.event_store_prune(
+        now,
+        db_fn=_db,
+        to_utc_iso_fn=_to_utc_iso,
+        wita_tz=WITA,
+        retention_days=EVENTS_RETENTION_DAYS,
+        max_rows=EVENTS_MAX_ROWS,
     )
-    try:
-        with closing(_db()) as conn, conn:
-            conn.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
-            conn.execute(
-                "DELETE FROM events WHERE id IN ("
-                "SELECT id FROM events ORDER BY ts DESC LIMIT -1 OFFSET ?)",
-                (EVENTS_MAX_ROWS,),
-            )
-    except Exception as e:
-        print(f"event store prune error: {e}", flush=True)
 
 
 def _event_store_query(since=None, until=None, severity=None, agent_id=None, q=None, limit=HISTORY_MAX_LIMIT):
     """Ambil event SOAR dalam rentang dengan batas atas aman."""
-    where = ["source = 'soar'"]
-    params = []
-    if since:
-        where.append("ts >= ?")
-        params.append(_to_utc_iso(since))
-    if until:
-        where.append("ts <= ?")
-        params.append(_to_utc_iso(until))
-    if agent_id:
-        where.append("agent_id = ?")
-        params.append(str(agent_id))
-    if severity:
-        where.append("severity IN (%s)" % ",".join("?" * len(severity)))
-        params.extend(severity)
-    for token in q or []:
-        like = f"%{token}%"
-        where.append(
-            "(path LIKE ? OR hash LIKE ? OR url LIKE ? OR agent LIKE ?"
-            " OR ai LIKE ? OR rule_desc LIKE ?)"
-        )
-        params.extend([like] * 6)
-    safe_limit = max(1, min(int(limit or HISTORY_MAX_LIMIT), HISTORY_MAX_LIMIT))
-    sql = "SELECT * FROM events WHERE " + " AND ".join(where) + " ORDER BY ts DESC LIMIT ?"
-    params.append(safe_limit)
-    try:
-        with closing(_db()) as conn:
-            rows = conn.execute(sql, params).fetchall()
-        return [dict(r) for r in rows]
-    except Exception as e:
-        print(f"event store query error: {e}", flush=True)
-        return []
+    return _fleet_events.event_store_query(
+        since=since,
+        until=until,
+        severity=severity,
+        agent_id=agent_id,
+        q=q,
+        limit=limit,
+        max_limit=HISTORY_MAX_LIMIT,
+        db_fn=_db,
+        to_utc_iso_fn=_to_utc_iso,
+    )
 
 
 def _hash_api_key(token):
@@ -2047,10 +2005,24 @@ def _resolve_ai_key(inline_key, saved_key_id, stored_ai, slot_key_field="api_key
 
 
 DEFAULT_THREAT_INTEL_CONFIG = _fleet_settings.DEFAULT_THREAT_INTEL_CONFIG
+DEFAULT_TELEGRAM_CONFIG = _fleet_settings.DEFAULT_TELEGRAM_CONFIG
 
 
 def _mask_secret(val):
     return _fleet_settings.mask_secret(val)
+
+
+def _resolve_runtime_telegram_config():
+    return _fleet_settings.resolve_runtime_telegram_config(_db)
+
+
+def _test_telegram_connection(bot_token="", chat_id="", send_test_message=True):
+    return _fleet_settings.test_telegram_connection(
+        _db,
+        bot_token=bot_token,
+        chat_id=chat_id,
+        send_test_message=send_test_message,
+    )
 
 
 def _init_default_settings(conn):
@@ -2184,9 +2156,16 @@ def _indexer_filter_clauses(since, until, agent_id=None, q=None):
     return _fleet_indexer.indexer_filter_clauses(since, until, agent_id=agent_id, q=q)
 
 
-def _indexer_search_body(since, until, size, severity=None, agent_id=None, q=None):
+def _indexer_search_body(since, until, size, severity=None, agent_id=None, q=None, search_after=None):
     return _fleet_indexer.indexer_search_body(
-        since, until, size, INDEXER_SEARCH_MAX, severity=severity, agent_id=agent_id, q=q
+        since,
+        until,
+        size,
+        INDEXER_SEARCH_MAX,
+        severity=severity,
+        agent_id=agent_id,
+        q=q,
+        search_after=search_after,
     )
 
 
@@ -2231,69 +2210,26 @@ _INDEXER_WORKER_LOCK = threading.Lock()
 
 
 def _mark_pending_sync(event_id):
-    if not event_id:
-        return
-    try:
-        with closing(_db()) as conn, conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO indexer_sync_pending (event_id, enqueued_at) VALUES (?, ?)",
-                (str(event_id), datetime.now(timezone.utc).isoformat()),
-            )
-    except Exception:
-        pass
+    _fleet_events.mark_pending_sync(event_id, _db)
 
 
 def _clear_pending_sync(event_id):
-    if not event_id:
-        return
-    try:
-        with closing(_db()) as conn, conn:
-            conn.execute("DELETE FROM indexer_sync_pending WHERE event_id = ?", (str(event_id),))
-    except Exception:
-        pass
+    _fleet_events.clear_pending_sync(event_id, _db)
 
 
 def _replay_pending_sync(limit=50):
-    try:
-        with closing(_db()) as conn:
-            rows = conn.execute(
-                """SELECT e.* FROM events e
-                   INNER JOIN indexer_sync_pending p ON p.event_id = e.id
-                   ORDER BY p.enqueued_at ASC LIMIT ?""",
-                (limit,),
-            ).fetchall()
-        for r in rows:
-            ev = dict(r)
-            if _indexer_push_event(ev):
-                _clear_pending_sync(ev.get("id"))
-            else:
-                return False
-        return True
-    except Exception:
-        return False
+    return _fleet_events.replay_pending_sync(
+        limit, db_fn=_db, push_event_fn=_indexer_push_event, clear_fn=_clear_pending_sync
+    )
 
 
 def _indexer_push_worker():
-    backoff = 1
-    while True:
-        try:
-            ev = _INDEXER_PUSH_QUEUE.get(timeout=30)
-        except queue.Empty:
-            _replay_pending_sync(limit=50)
-            continue
-        try:
-            ok = _indexer_push_event(ev)
-            if ok:
-                _clear_pending_sync(ev.get("id"))
-                backoff = 1
-                _replay_pending_sync(limit=50)
-            else:
-                time.sleep(backoff)
-                backoff = min(backoff * 2, 30)
-        except Exception as e:
-            print(f"indexer worker error: {e}", flush=True)
-        finally:
-            _INDEXER_PUSH_QUEUE.task_done()
+    _fleet_events.indexer_push_worker(
+        _INDEXER_PUSH_QUEUE,
+        push_event_fn=_indexer_push_event,
+        clear_fn=_clear_pending_sync,
+        replay_fn=_replay_pending_sync,
+    )
 
 
 def _start_indexer_worker():
@@ -2305,12 +2241,12 @@ def _start_indexer_worker():
 
 
 def _enqueue_indexer_push(ev):
-    _mark_pending_sync(ev.get("id"))
-    _start_indexer_worker()
-    try:
-        _INDEXER_PUSH_QUEUE.put_nowait(ev)
-    except queue.Full:
-        print("indexer push queue penuh, ID tetap tersimpan di indexer_sync_pending", flush=True)
+    _fleet_events.enqueue_indexer_push(
+        ev,
+        mark_fn=_mark_pending_sync,
+        start_worker_fn=_start_indexer_worker,
+        push_queue=_INDEXER_PUSH_QUEUE,
+    )
 
 
 def _indexer_push_event(ev):

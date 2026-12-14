@@ -71,6 +71,17 @@ export interface ThreatIntelConfig {
   };
 }
 
+export interface TelegramConfig {
+  enabled: boolean;
+  bot_token?: string;
+  has_bot_token?: boolean;
+  bot_token_masked?: string;
+  clear_bot_token?: boolean;
+  chat_id: string;
+  allowed_chat_ids: string;
+  allowed_user_ids: string;
+}
+
 export interface AiProviderMeta {
   id: AiProviderId;
   label: string;
@@ -216,4 +227,12 @@ export const DEFAULT_THREAT_INTEL_CONFIG: ThreatIntelConfig = {
     clean_hours: 24,
     unknown_hours: 6,
   },
+};
+
+export const DEFAULT_TELEGRAM_CONFIG: TelegramConfig = {
+  enabled: false,
+  bot_token: '',
+  chat_id: '',
+  allowed_chat_ids: '',
+  allowed_user_ids: '',
 };

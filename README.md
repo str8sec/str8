@@ -37,7 +37,7 @@ Every incident passing noise pre-filters is analyzed by an AI agent to produce s
 
 **Endpoint detection & process-chain telemetry**
 
-Endpoints run the lightweight cross-platform Rust agent ([`agent-rs/`](agent-rs/)) supporting Linux, Windows, and macOS with built-in Sysmon `process_chain.rs` behavioral detection (`110001-110044`), LOLBin/ransomware pre-encryption rules, and `14-20 ms` ACK reporting. Only file metadata and SHA-256 hashes leave the endpoint; raw file contents are never uploaded.
+Endpoints run the lightweight cross-platform Rust agent ([`agent-rs/`](agent-rs/)) supporting Linux, Windows, and macOS with built-in Sysmon & Linux `/proc` `process_chain.rs` behavioral detection (`110001-110055`), LOLBin/ransomware/reverse-shell rules, and `14-20 ms` ACK reporting. Only file metadata and SHA-256 hashes leave the endpoint; raw file contents are never uploaded.
 
 **File integrity monitoring (FIM)**
 
@@ -272,6 +272,8 @@ English guides live in [`docs/en/`](docs/en/), while extended evaluation and eng
 | [`docs/en/ARCHITECTURE.md`](docs/en/ARCHITECTURE.md) | English | v1.1.0+ architecture, control plane, MCP, and tiered autonomy model |
 | [`docs/en/DEPLOYMENT.md`](docs/en/DEPLOYMENT.md) | English | Server bootstrap, `.env` configuration, endpoint enrollment, and verification |
 | [`docs/en/THREAT-MODEL.md`](docs/en/THREAT-MODEL.md) | English | Threat model, user-space endpoint boundaries, and control plane trust model |
+| [`docs/en/LEGACY-DEPRECATION.md`](docs/en/LEGACY-DEPRECATION.md) | English | Deprecation timeline and separation policy for legacy n8n and Wazuh paths |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | English | Contribution guidelines, GPL-2.0 terms, and local test suite commands |
 | [`docs/evaluasi/EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) | Indonesian | Quantitative evaluation methodology, MTTR, FP/FN, throughput, and LLM tests |
 | [`docs/ilmiah/N8N-VS-SHUFFLE.md`](docs/ilmiah/N8N-VS-SHUFFLE.md) | Indonesian | Empirical scoring and trade-off analysis between n8n and Shuffle |
 | [`docs/ilmiah/PERBANDINGAN-PENELITIAN.md`](docs/ilmiah/PERBANDINGAN-PENELITIAN.md) | Indonesian | Literature and open-source SOAR feature matrix (15 reference systems) |
@@ -296,7 +298,7 @@ str8/
 ├── deploy/                         # setup-server.sh, selfhost/install.sh, soar-flow-setup.py, n8n-setup.py, Ansible, NixOS
 ├── scripts/
 │   ├── fleet-monitor.py            # Control plane API, SQLite store, VT/OSINT cache, RBAC, API keys
-│   ├── fleet/                      # Modular control-plane packages (ai_providers, api_keys, settings_store, users_cf, enrollment, soc_ops, security, totp, installers, scan_enrichment, indexer, http_routes)
+│   ├── fleet/                      # Modular control-plane packages (ai_providers, api_keys, events_store, settings_store, users_cf, enrollment, soc_ops, security, totp, installers, scan_enrichment, indexer, http_routes)
 │   ├── soar_mcp_server.py          # JSON-RPC 2.0 stdio MCP server for external AI agents
 │   ├── fleet-tui.py                # Terminal dashboard (curses)
 │   ├── health-monitor.py           # Pipeline & container health monitor

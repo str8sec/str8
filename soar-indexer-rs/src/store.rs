@@ -297,6 +297,7 @@ impl AlertStore {
             .clamp(0, 100_000) as usize;
 
         let order_dir = extract_sort_direction(body);
+        let search_after = extract_search_after(body);
         let source_filter = extract_source_filter(body);
 
         let mut sql_parts = Vec::new();
@@ -342,58 +343,75 @@ impl AlertStore {
             // covering index supaya `COUNT(*)`, `hits`, dan `aggs` tidak mengulang full-scan.
             if has_text_filter && (size > 0 || aggs_obj.is_some()) {
                 let pre_sql = format!(
-                    "SELECT rowid FROM alerts WHERE {} ORDER BY ts_epoch_ms {} LIMIT {}",
+                    "SELECT rowid, ts_epoch_ms FROM alerts WHERE {} ORDER BY ts_epoch_ms {}, rowid {} LIMIT {}",
                     where_clause,
+                    order_dir,
                     order_dir,
                     ROWID_FASTPATH_CAP + 1
                 );
                 let mut pre_stmt = conn.prepare(&pre_sql)?;
-                let mut matched_rowids: Vec<i64> = Vec::new();
+                let mut matched_pairs: Vec<(i64, i64)> = Vec::new();
                 let pre_rows = pre_stmt.query_map(rusqlite::params_from_iter(params.iter()), |r| {
-                    r.get::<_, i64>(0)
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
                 })?;
                 for row in pre_rows {
-                    matched_rowids.push(row?);
+                    matched_pairs.push(row?);
                 }
 
-                if matched_rowids.len() <= ROWID_FASTPATH_CAP {
-                    let total_hits = matched_rowids.len() as u64;
+                if matched_pairs.len() <= ROWID_FASTPATH_CAP {
+                    let total_hits = matched_pairs.len() as u64;
+                    let filtered_pairs: Vec<(i64, i64)> = if let Some((c_ts, c_rid)) = search_after {
+                        matched_pairs
+                            .iter()
+                            .copied()
+                            .filter(|&(rid, ts)| {
+                                if order_dir == "ASC" {
+                                    ts > c_ts || (ts == c_ts && rid > c_rid)
+                                } else {
+                                    ts < c_ts || (ts == c_ts && rid < c_rid)
+                                }
+                            })
+                            .collect()
+                    } else {
+                        matched_pairs.clone()
+                    };
                     let mut hits = Vec::new();
-                    if size > 0 && !matched_rowids.is_empty() {
-                        let start = from.min(matched_rowids.len());
-                        let end = from.saturating_add(size).min(matched_rowids.len());
-                        let page_rowids = &matched_rowids[start..end];
-                        if !page_rowids.is_empty() {
-                            let placeholders = (1..=page_rowids.len())
+                    if size > 0 && !filtered_pairs.is_empty() {
+                        let start = from.min(filtered_pairs.len());
+                        let end = from.saturating_add(size).min(filtered_pairs.len());
+                        let page_pairs = &filtered_pairs[start..end];
+                        if !page_pairs.is_empty() {
+                            let placeholders = (1..=page_pairs.len())
                                 .map(|i| format!("?{}", i))
                                 .collect::<Vec<_>>()
                                 .join(", ");
                             let fetch_sql = format!(
-                                "SELECT rowid, index_name, doc_id, source_json FROM alerts WHERE rowid IN ({})",
+                                "SELECT rowid, ts_epoch_ms, index_name, doc_id, source_json FROM alerts WHERE rowid IN ({})",
                                 placeholders
                             );
                             let fetch_params: Vec<SqlValue> =
-                                page_rowids.iter().copied().map(SqlValue::Integer).collect();
+                                page_pairs.iter().map(|&(rid, _)| SqlValue::Integer(rid)).collect();
                             let mut fetch_stmt = conn.prepare(&fetch_sql)?;
                             let rows = fetch_stmt.query_map(
                                 rusqlite::params_from_iter(fetch_params.iter()),
                                 |row| {
                                     Ok((
                                         row.get::<_, i64>(0)?,
-                                        row.get::<_, String>(1)?,
+                                        row.get::<_, i64>(1)?,
                                         row.get::<_, String>(2)?,
                                         row.get::<_, String>(3)?,
+                                        row.get::<_, String>(4)?,
                                     ))
                                 },
                             )?;
-                            let mut by_rowid: HashMap<i64, (String, String, String)> =
-                                HashMap::with_capacity(page_rowids.len());
+                            let mut by_rowid: HashMap<i64, (i64, String, String, String)> =
+                                HashMap::with_capacity(page_pairs.len());
                             for row in rows {
-                                let (rid, idx_name, doc_id, src_raw) = row?;
-                                by_rowid.insert(rid, (idx_name, doc_id, src_raw));
+                                let (rid, ts_ms, idx_name, doc_id, src_raw) = row?;
+                                by_rowid.insert(rid, (ts_ms, idx_name, doc_id, src_raw));
                             }
-                            for rid in page_rowids {
-                                if let Some((idx_name, doc_id, src_raw)) = by_rowid.remove(rid) {
+                            for &(rid, _) in page_pairs {
+                                if let Some((ts_ms, idx_name, doc_id, src_raw)) = by_rowid.remove(&rid) {
                                     let mut src: Value = serde_json::from_str(&src_raw)
                                         .unwrap_or_else(|_| json!({}));
                                     if let Some(fields) = &source_filter {
@@ -403,6 +421,7 @@ impl AlertStore {
                                         "_index": idx_name,
                                         "_id": doc_id,
                                         "_source": src,
+                                        "sort": [ts_ms, rid],
                                     }));
                                 }
                             }
@@ -410,16 +429,16 @@ impl AlertStore {
                     }
 
                     let aggregations = if let Some(aggs) = aggs_obj {
-                        if matched_rowids.is_empty() {
+                        if matched_pairs.is_empty() {
                             compute_aggregations(&conn, "1 = 0", &[], aggs, now)?
                         } else {
-                            let placeholders = (1..=matched_rowids.len())
+                            let placeholders = (1..=matched_pairs.len())
                                 .map(|i| format!("?{}", i))
                                 .collect::<Vec<_>>()
                                 .join(", ");
                             let agg_where = format!("rowid IN ({})", placeholders);
                             let agg_params: Vec<SqlValue> =
-                                matched_rowids.iter().copied().map(SqlValue::Integer).collect();
+                                matched_pairs.iter().map(|&(rid, _)| SqlValue::Integer(rid)).collect();
                             compute_aggregations(&conn, &agg_where, &agg_params, aggs, now)?
                         }
                     } else {
@@ -443,27 +462,36 @@ impl AlertStore {
 
             let mut hits = Vec::new();
             if size > 0 {
-                let hits_sql = format!(
-                    "SELECT index_name, doc_id, source_json FROM alerts WHERE {} ORDER BY ts_epoch_ms {} LIMIT ?{} OFFSET ?{}",
-                    where_clause,
-                    order_dir,
-                    params.len() + 1,
-                    params.len() + 2
-                );
                 let mut hit_params = params.clone();
-                hit_params.push(SqlValue::Integer(size as i64));
-                hit_params.push(SqlValue::Integer(from as i64));
+                let mut hits_where = where_clause.clone();
+                if let Some((c_ts, c_rid)) = search_after {
+                    let ts_p = push_param(&mut hit_params, SqlValue::Integer(c_ts));
+                    let rid_p = push_param(&mut hit_params, SqlValue::Integer(c_rid));
+                    let cmp = if order_dir == "ASC" { ">" } else { "<" };
+                    hits_where = format!(
+                        "({}) AND (ts_epoch_ms {} ?{} OR (ts_epoch_ms = ?{} AND rowid {} ?{}))",
+                        where_clause, cmp, ts_p, ts_p, cmp, rid_p
+                    );
+                }
+                let limit_p = push_param(&mut hit_params, SqlValue::Integer(size as i64));
+                let offset_p = push_param(&mut hit_params, SqlValue::Integer(from as i64));
+                let hits_sql = format!(
+                    "SELECT rowid, ts_epoch_ms, index_name, doc_id, source_json FROM alerts WHERE {} ORDER BY ts_epoch_ms {}, rowid {} LIMIT ?{} OFFSET ?{}",
+                    hits_where, order_dir, order_dir, limit_p, offset_p
+                );
 
                 let mut stmt = conn.prepare(&hits_sql)?;
                 let rows = stmt.query_map(rusqlite::params_from_iter(hit_params.iter()), |row| {
-                    let idx_name: String = row.get(0)?;
-                    let doc_id: String = row.get(1)?;
-                    let src_raw: String = row.get(2)?;
-                    Ok((idx_name, doc_id, src_raw))
+                    let rid: i64 = row.get(0)?;
+                    let ts_ms: i64 = row.get(1)?;
+                    let idx_name: String = row.get(2)?;
+                    let doc_id: String = row.get(3)?;
+                    let src_raw: String = row.get(4)?;
+                    Ok((rid, ts_ms, idx_name, doc_id, src_raw))
                 })?;
 
                 for row in rows {
-                    let (idx_name, doc_id, src_raw) = row?;
+                    let (rid, ts_ms, idx_name, doc_id, src_raw) = row?;
                     let mut src: Value =
                         serde_json::from_str(&src_raw).unwrap_or_else(|_| json!({}));
                     if let Some(fields) = &source_filter {
@@ -473,6 +501,7 @@ impl AlertStore {
                         "_index": idx_name,
                         "_id": doc_id,
                         "_source": src,
+                        "sort": [ts_ms, rid],
                     }));
                 }
             }
@@ -997,6 +1026,13 @@ fn index_pattern_likes(pat: &str) -> Result<Option<Vec<String>>> {
         out.push(escaped);
     }
     Ok(Some(out))
+}
+
+fn extract_search_after(body: &Value) -> Option<(i64, i64)> {
+    let arr = body.get("search_after")?.as_array()?;
+    let ts_ms = arr.first()?.as_i64()?;
+    let rid = arr.get(1).and_then(|v| v.as_i64()).unwrap_or(0);
+    Some((ts_ms, rid))
 }
 
 fn extract_sort_direction(body: &Value) -> &'static str {
@@ -2086,6 +2122,53 @@ mod tests {
             )
             .unwrap();
         assert_eq!(ok_after.total_hits, 2200);
+
+        // Test keyset pagination via search_after across >1000 documents without duplicates or skips
+        let page1 = store
+            .search(
+                None,
+                &json!({
+                    "size": 1000,
+                    "sort": [{ "@timestamp": { "order": "desc" } }],
+                    "query": { "match_all": {} }
+                }),
+            )
+            .unwrap();
+        assert_eq!(page1.hits.len(), 1000);
+        let cursor1 = page1.hits.last().unwrap()["sort"].clone();
+        let page2 = store
+            .search(
+                None,
+                &json!({
+                    "size": 1000,
+                    "sort": [{ "@timestamp": { "order": "desc" } }],
+                    "search_after": cursor1,
+                    "query": { "match_all": {} }
+                }),
+            )
+            .unwrap();
+        assert_eq!(page2.hits.len(), 1000);
+        let cursor2 = page2.hits.last().unwrap()["sort"].clone();
+        let page3 = store
+            .search(
+                None,
+                &json!({
+                    "size": 1000,
+                    "sort": [{ "@timestamp": { "order": "desc" } }],
+                    "search_after": cursor2,
+                    "query": { "match_all": {} }
+                }),
+            )
+            .unwrap();
+        assert_eq!(page3.hits.len(), 201);
+        let seen_ids: std::collections::HashSet<String> = page1
+            .hits
+            .iter()
+            .chain(page2.hits.iter())
+            .chain(page3.hits.iter())
+            .filter_map(|h| h.get("_id").and_then(|v| v.as_str()).map(str::to_string))
+            .collect();
+        assert_eq!(seen_ids.len(), 2201);
 
         drop(timed_out_store);
         drop(store);

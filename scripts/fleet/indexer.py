@@ -42,6 +42,11 @@ RULE_MITRE_FALLBACK = {
     "110039": ["T1490"],
     "110041": ["T1547.001"],
     "110043": ["T1053.005"],
+    "110051": ["T1059.004", "T1105"],
+    "110052": ["T1059", "T1059.006"],
+    "110053": ["T1059.004", "T1027"],
+    "110054": ["T1053.003"],
+    "110055": ["T1105"],
 }
 
 
@@ -141,9 +146,11 @@ def indexer_filter_clauses(since, until, agent_id=None, q=None):
     return clauses
 
 
-def indexer_search_body(since, until, size, search_max, severity=None, agent_id=None, q=None):
+def indexer_search_body(
+    since, until, size, search_max, severity=None, agent_id=None, q=None, search_after=None
+):
     must = [indexer_severity_clause(severity)] if severity else []
-    return {
+    body = {
         "size": max(1, min(size, search_max)),
         "track_total_hits": True,
         "sort": [{"@timestamp": {"order": "desc", "unmapped_type": "date"}}],
@@ -163,6 +170,9 @@ def indexer_search_body(since, until, size, search_max, severity=None, agent_id=
             "location",
         ],
     }
+    if isinstance(search_after, (list, tuple)) and search_after:
+        body["search_after"] = list(search_after)
+    return body
 
 
 def indexer_stats_body(since, until, agent_id=None, q=None):
@@ -214,12 +224,41 @@ def indexer_post(indexer_url, indexer_index, user, password, ssl_ctx, body):
 
 def indexer_search_full(post_fn, search_max, since, until, size, severity=None, agent_id=None, q=None):
     try:
-        resp = post_fn(indexer_search_body(since, until, size, search_max, severity, agent_id, q))
-        hits = resp.get("hits", {})
-        total = hits.get("total", 0)
-        if isinstance(total, dict):
-            total = total.get("value", 0)
-        return hits.get("hits", []), True, int(total or 0)
+        target = max(1, int(size or search_max))
+        collected = []
+        cursor = None
+        total_matched = 0
+        while len(collected) < target:
+            batch_size = min(search_max, target - len(collected))
+            resp = post_fn(
+                indexer_search_body(
+                    since,
+                    until,
+                    batch_size,
+                    search_max,
+                    severity,
+                    agent_id,
+                    q,
+                    search_after=cursor,
+                )
+            )
+            hits_obj = resp.get("hits", {})
+            if cursor is None:
+                raw_total = hits_obj.get("total", 0)
+                if isinstance(raw_total, dict):
+                    raw_total = raw_total.get("value", 0)
+                total_matched = int(raw_total or 0)
+            batch_hits = hits_obj.get("hits", [])
+            if not batch_hits:
+                break
+            collected.extend(batch_hits)
+            if len(batch_hits) < batch_size:
+                break
+            next_cursor = batch_hits[-1].get("sort")
+            if not isinstance(next_cursor, list) or not next_cursor:
+                break
+            cursor = next_cursor
+        return collected, True, total_matched
     except Exception as e:
         print(f"indexer search error: {e}", flush=True)
         return [], False, None
@@ -732,7 +771,9 @@ def build_event_history(
     wazuh_stats = None
     indexer_ok = None
     indexer_matched = None
+    raw_hits_count = 0
     if source in ("all", "wazuh") and enabled_fn():
+        needed_wazuh = min(max(search_max, offset + limit), 20_000)
         wazuh_stats, stats_ok = indexer_stats_fn(
             to_indexer_time(since, to_utc_iso_fn),
             to_indexer_time(until, to_utc_iso_fn),
@@ -742,11 +783,12 @@ def build_event_history(
         hits, indexer_ok, indexer_matched = indexer_search_full_fn(
             to_indexer_time(since, to_utc_iso_fn),
             to_indexer_time(until, to_utc_iso_fn),
-            search_max,
+            needed_wazuh,
             severity,
             agent_id,
             q,
         )
+        raw_hits_count = len(hits)
         wazuh_rows = [indexer_map_fn(h) for h in hits]
         if agent_id:
             wazuh_rows = [e for e in wazuh_rows if e.get("agent_id") == str(agent_id)]
@@ -807,9 +849,19 @@ def build_event_history(
         page_events = filtered[offset : offset + limit]
     else:
         page_events = _fleet_soc.enrich_events_with_triage(db_fn, filtered[offset : offset + limit])
+    unfetched_wazuh = 0
+    if (
+        source in ("all", "wazuh")
+        and indexer_matched is not None
+        and not (norm_triage and norm_triage != "all")
+        and raw_hits_count > 0
+        and indexer_matched > raw_hits_count
+    ):
+        unfetched_wazuh = max(0, int(indexer_matched) - raw_hits_count)
+    reported_total = min(len(filtered) + unfetched_wazuh, len(soar_rows) + 20_000) if unfetched_wazuh > 0 else len(filtered)
     return {
         "events": page_events,
-        "total": len(filtered),
+        "total": reported_total,
         "limit": limit,
         "offset": offset,
         "took_ms": int((time.time() - started) * 1000),

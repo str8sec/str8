@@ -21,6 +21,10 @@ _ENROLL_REQUEST_LIMITER = _fleet_sec.SlidingWindowLimiter(max_attempts=10, windo
 _ENROLL_STATUS_FAIL_LIMITER = _fleet_sec.SlidingWindowLimiter(max_attempts=20, window_secs=900.0)
 
 
+def _qs_one(qs, key, default=""):
+    return (qs.get(key, [default])[0] or "").strip()
+
+
 def _env_int_limit(name, default, low=1, high=1000):
     raw = os.environ.get(name, "").strip()
     if raw:
@@ -83,20 +87,19 @@ def handle_get(h, parsed, fm):
         if not ok:
             return
         qs = urllib.parse.parse_qs(parsed.query)
-        _one = lambda key, default="": (qs.get(key, [default])[0] or "").strip()
         h._json(
             200,
             fm.build_event_history(
-                since=_one("since") or None,
-                until=_one("until") or None,
-                limit=_one("limit", str(fm.HISTORY_DEFAULT_LIMIT)) or None,
-                offset=_one("offset", "0") or 0,
-                severity=fm._parse_csv(_one("severity")) or None,
-                agent_id=_one("agent_id") or None,
+                since=_qs_one(qs, "since") or None,
+                until=_qs_one(qs, "until") or None,
+                limit=_qs_one(qs, "limit", str(fm.HISTORY_DEFAULT_LIMIT)) or None,
+                offset=_qs_one(qs, "offset", "0") or 0,
+                severity=fm._parse_csv(_qs_one(qs, "severity")) or None,
+                agent_id=_qs_one(qs, "agent_id") or None,
                 q=[t for t in qs.get("q", []) if t.strip()] or None,
-                source=(_one("source", "all") or "all").lower(),
-                dedup=(_one("dedup", "true").lower() not in ("0", "false", "no")),
-                triage=_one("triage").lower() or None,
+                source=(_qs_one(qs, "source", "all") or "all").lower(),
+                dedup=(_qs_one(qs, "dedup", "true").lower() not in ("0", "false", "no")),
+                triage=_qs_one(qs, "triage").lower() or None,
             ),
         )
         return
@@ -105,17 +108,16 @@ def handle_get(h, parsed, fm):
         if not ok:
             return
         qs = urllib.parse.parse_qs(parsed.query)
-        _one = lambda key, default="": (qs.get(key, [default])[0] or "").strip()
         try:
-            lim = int(_one("limit", "50") or 50)
+            lim = int(_qs_one(qs, "limit", "50") or 50)
         except (TypeError, ValueError):
             lim = 50
         h._json(
             200,
             fm.build_mitre_hits(
-                since=_one("since") or None,
-                until=_one("until") or None,
-                agent_id=_one("agent_id") or None,
+                since=_qs_one(qs, "since") or None,
+                until=_qs_one(qs, "until") or None,
+                agent_id=_qs_one(qs, "agent_id") or None,
                 limit=lim,
             ),
         )
@@ -493,7 +495,8 @@ def _get_enroll_and_settings(h, parsed, fm):
             ai["fallback_api_key"] = fm._resolve_ai_key("", ai.get("fallback_saved_key_id"), ai, "", ai.get("fallback_provider"))
         ai.pop("saved_api_keys", None)
         ti = fm._get_system_setting("threat_intel_config", fm.DEFAULT_THREAT_INTEL_CONFIG)
-        h._json(200, {"ai": ai, "threat_intel": ti})
+        tg = fm._resolve_runtime_telegram_config()
+        h._json(200, {"ai": ai, "threat_intel": ti, "telegram": tg})
         return True
     return False
 
@@ -532,6 +535,7 @@ def handle_post(h, parsed, fm):
         "/api/settings/threat-intel",
         "/api/settings/ai/test",
         "/api/settings/ai/models",
+        "/api/settings/telegram/test",
         "/api/investigations",
         "/api/investigations/delete",
     ):
@@ -1476,7 +1480,7 @@ def _post_settings_and_investigations(h, path, fm):
             fm._record_audit(
                 "settings.update",
                 target="ai_and_threat_intel",
-                detail={"sections": [k for k in ("ai", "threat_intel") if k in data]},
+                detail={"sections": [k for k in ("ai_config", "threat_intel_config", "telegram_config", "ai", "threat_intel") if k in data]},
                 actor=updated_by,
                 role="admin",
                 ip=h.client_address[0],
@@ -1503,6 +1507,21 @@ def _post_settings_and_investigations(h, path, fm):
                 system_instruction=data.get("system_instruction"),
                 target=data.get("target", "primary"),
                 saved_key_id=data.get("saved_key_id"),
+            )
+            h._json(200, res)
+        except Exception as e:
+            h._json(400, {"error": str(e)})
+        return
+
+    if path == "/api/settings/telegram/test":
+        data, err = h._read_json(max_bytes=16384)
+        if err:
+            return
+        try:
+            res = fm._test_telegram_connection(
+                bot_token=data.get("bot_token", ""),
+                chat_id=data.get("chat_id", ""),
+                send_test_message=bool(data.get("send_test_message", True)),
             )
             h._json(200, res)
         except Exception as e:

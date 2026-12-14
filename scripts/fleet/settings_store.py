@@ -4,11 +4,21 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import urllib.error
+import urllib.request
 
 from . import ai_providers as _fleet_ai
 from . import security as _fleet_sec
 
 WITA = timezone(timedelta(hours=8))
+
+DEFAULT_TELEGRAM_CONFIG = {
+    "enabled": False,
+    "bot_token": "",
+    "chat_id": "",
+    "allowed_chat_ids": "",
+    "allowed_user_ids": "",
+}
 
 DEFAULT_THREAT_INTEL_CONFIG = {
     "consensus_mode": "ensemble",
@@ -66,6 +76,12 @@ def init_default_settings(conn, default_ai_config=_fleet_ai.DEFAULT_AI_CONFIG, d
                 "INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
                 ("threat_intel_config", json.dumps(default_ti_config), now_iso, "system_init"),
             )
+        row_tg = conn.execute("SELECT key FROM system_settings WHERE key = 'telegram_config'").fetchone()
+        if not row_tg:
+            conn.execute(
+                "INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+                ("telegram_config", json.dumps(DEFAULT_TELEGRAM_CONFIG), now_iso, "system_init"),
+            )
     except Exception as e:
         print(f"init_default_settings error: {e}", flush=True)
 
@@ -87,6 +103,9 @@ def transform_settings_secrets(key, value, fn):
             for sval in sources.values():
                 if isinstance(sval, dict) and sval.get("api_key"):
                     sval["api_key"] = fn(sval["api_key"])
+    elif key == "telegram_config":
+        if copied.get("bot_token"):
+            copied["bot_token"] = fn(copied["bot_token"])
     return copied
 
 
@@ -176,10 +195,108 @@ def get_masked_settings(db_fn, default_ai_config=_fleet_ai.DEFAULT_AI_CONFIG, de
         sources["alienvault_otx"]["api_key_masked"] = mask_secret(otx_key)
         sources["alienvault_otx"]["api_key"] = sources["alienvault_otx"]["api_key_masked"]
 
+    tg = resolve_runtime_telegram_config(db_fn)
+    tg_safe = {
+        "enabled": bool(tg.get("enabled")),
+        "has_bot_token": bool(tg.get("bot_token")),
+        "bot_token_masked": mask_secret(tg.get("bot_token") or ""),
+        "bot_token": mask_secret(tg.get("bot_token") or ""),
+        "chat_id": tg.get("chat_id") or "",
+        "allowed_chat_ids": tg.get("allowed_chat_ids") or "",
+        "allowed_user_ids": tg.get("allowed_user_ids") or "",
+    }
+
     return {
         "ai_config": ai_safe,
         "threat_intel_config": ti_safe,
+        "telegram_config": tg_safe,
     }
+
+
+def resolve_runtime_telegram_config(db_fn):
+    stored = get_system_setting(db_fn, "telegram_config", DEFAULT_TELEGRAM_CONFIG)
+    if not isinstance(stored, dict):
+        stored = {}
+    bot_token = str(stored.get("bot_token") or "").strip() or os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = str(stored.get("chat_id") or "").strip() or os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    allowed_chat_ids = (
+        str(stored.get("allowed_chat_ids") or "").strip()
+        or os.environ.get("TELEGRAM_ALLOWED_CHAT_IDS", "").strip()
+    )
+    allowed_user_ids = (
+        str(stored.get("allowed_user_ids") or "").strip()
+        or os.environ.get("TELEGRAM_ALLOWED_USER_IDS", "").strip()
+    )
+    if not allowed_chat_ids and chat_id:
+        allowed_chat_ids = chat_id
+    enabled = bool(stored.get("enabled")) if "enabled" in stored else bool(bot_token and chat_id)
+    if not stored.get("bot_token") and bot_token and chat_id:
+        enabled = True
+    return {
+        "enabled": enabled,
+        "bot_token": bot_token,
+        "chat_id": chat_id,
+        "allowed_chat_ids": allowed_chat_ids,
+        "allowed_user_ids": allowed_user_ids,
+    }
+
+
+def test_telegram_connection(db_fn, bot_token="", chat_id="", send_test_message=True):
+    runtime_tg = resolve_runtime_telegram_config(db_fn)
+    tok = str(bot_token or "").strip()
+    if not tok or "•" in tok:
+        tok = runtime_tg["bot_token"]
+    if not tok:
+        raise ValueError("Bot Token Telegram belum diisi")
+    target_chat = str(chat_id or "").strip() or runtime_tg["chat_id"]
+
+    def _clean(msg):
+        return str(msg).replace(tok, "[REDACTED]")
+
+    try:
+        req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/getMe", method="GET")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            me_data = json.loads(resp.read().decode("utf-8"))
+        if not me_data.get("ok"):
+            raise ValueError("Telegram getMe mengembalikan ok=false")
+        bot_info = me_data.get("result") or {}
+        bot_username = str(bot_info.get("username") or "")
+
+        sent_test = False
+        if send_test_message and target_chat:
+            body = json.dumps(
+                {
+                    "chat_id": target_chat,
+                    "text": "[str8] Koneksi Telegram HITL berhasil diverifikasi dari Web UI.",
+                }
+            ).encode("utf-8")
+            send_req = urllib.request.Request(
+                f"https://api.telegram.org/bot{tok}/sendMessage",
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(send_req, timeout=10) as send_resp:
+                send_data = json.loads(send_resp.read().decode("utf-8"))
+            if not send_data.get("ok"):
+                raise ValueError("Telegram sendMessage mengembalikan ok=false")
+            sent_test = True
+
+        return {
+            "success": True,
+            "bot_username": bot_username,
+            "chat_id": target_chat,
+            "sent_test_message": sent_test,
+        }
+    except urllib.error.HTTPError as he:
+        err_body = ""
+        try:
+            err_body = he.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        raise ValueError(_clean(f"Telegram HTTP {he.code}: {err_body or he.reason}")) from he
+    except Exception as exc:
+        raise ValueError(_clean(str(exc))) from exc
 
 
 def update_system_settings(
@@ -262,6 +379,22 @@ def update_system_settings(
                         else:
                             target[k] = v
         set_system_setting(db_fn, "threat_intel_config", curr_ti, updated_by)
+
+    if "telegram_config" in payload and isinstance(payload["telegram_config"], dict):
+        curr_tg = get_system_setting(db_fn, "telegram_config", DEFAULT_TELEGRAM_CONFIG)
+        if not isinstance(curr_tg, dict):
+            curr_tg = dict(DEFAULT_TELEGRAM_CONFIG)
+        new_tg = payload["telegram_config"]
+        if "enabled" in new_tg:
+            curr_tg["enabled"] = bool(new_tg["enabled"])
+        if new_tg.get("clear_bot_token"):
+            curr_tg["bot_token"] = ""
+        elif "bot_token" in new_tg and new_tg["bot_token"] and "•" not in str(new_tg["bot_token"]):
+            curr_tg["bot_token"] = str(new_tg["bot_token"]).strip()
+        for fld in ("chat_id", "allowed_chat_ids", "allowed_user_ids"):
+            if fld in new_tg:
+                curr_tg[fld] = str(new_tg[fld] or "").strip()[:300]
+        set_system_setting(db_fn, "telegram_config", curr_tg, updated_by)
 
     return get_masked_settings(
         db_fn,

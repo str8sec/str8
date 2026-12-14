@@ -62,6 +62,7 @@ docs/
 |---|---|
 | `ARCHITECTURE.md` | Arsitektur sistem str8 (bahasa Inggris) |
 | `DEPLOYMENT.md` | Panduan self-host dan enrollment agen (bahasa Inggris) |
+| `LEGACY-DEPRECATION.md` | Kebijakan deprekasi dan pemisahan jalur legacy n8n dan Wazuh |
 | `THREAT-MODEL.md` | Threat model, batas keamanan user-space agent, dan trust boundaries control plane |
 
 ## agen-ringan/

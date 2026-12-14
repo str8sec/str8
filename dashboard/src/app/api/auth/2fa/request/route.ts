@@ -1,4 +1,4 @@
-import { clientIpFromCf, originAllowed } from "../../../../../lib/requestGuard.ts";
+import { clientIpFromCf, fleetBaseUrl, originAllowed } from "../../../../../lib/requestGuard.ts";
 import { resolveAuthorizedSession } from "../../../../../lib/session.ts";
 import {
   generateOtp,
@@ -40,8 +40,33 @@ export async function POST(request: Request): Promise<Response> {
 
   const adminEmail = (session.email || process.env.ADMIN_EMAIL || "").trim();
   const resendKey = (process.env.RESEND_API_KEY ?? "").trim();
-  const tgToken = (process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
-  const tgChatId = (process.env.TELEGRAM_CHAT_ID ?? "").trim();
+  let tgToken = (process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
+  let tgChatId = (process.env.TELEGRAM_CHAT_ID ?? "").trim();
+  if (!tgToken || !tgChatId) {
+    const commandToken = (process.env.FLEET_COMMAND_TOKEN ?? "").trim();
+    if (commandToken) {
+      try {
+        const rtRes = await fetch(`${fleetBaseUrl()}/api/settings/runtime-config`, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${commandToken}`,
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(3_000),
+        });
+        if (rtRes.ok) {
+          const rtData = (await rtRes.json()) as {
+            telegram?: { bot_token?: string; chat_id?: string };
+          };
+          if (!tgToken && rtData.telegram?.bot_token) tgToken = String(rtData.telegram.bot_token).trim();
+          if (!tgChatId && rtData.telegram?.chat_id) tgChatId = String(rtData.telegram.chat_id).trim();
+        }
+      } catch {
+        // Fallback silently to env-only values
+      }
+    }
+  }
 
   const otpCode = generateOtp();
   storeOtp(otpKey, otpCode);

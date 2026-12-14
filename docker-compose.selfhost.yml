@@ -309,6 +309,8 @@ services:
     environment:
       - ORCHESTRATOR_ENGINE=soar-flow
       - SOAR_FLOW_BASE_URL=http://soar-flow:7700
+      - FLEET_URL=http://fleet-monitor:8080
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:?Run install.sh or set FLEET_COMMAND_TOKEN}
       - SOAR_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET:?Run install.sh or set SOAR_WEBHOOK_SECRET}
       - N8N_WEBHOOK_SECRET=${SOAR_WEBHOOK_SECRET}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}

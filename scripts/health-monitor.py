@@ -55,8 +55,8 @@ def _resolve_orchestrator_health_url(environ=None):
 
 def _cfg():
     return {
-        "token": os.environ["TELEGRAM_BOT_TOKEN"],
-        "chat_id": os.environ["TELEGRAM_CHAT_ID"],
+        "token": os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
+        "chat_id": os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
         "wazuh_url": os.environ.get("WAZUH_API_URL", "https://127.0.0.1:55000").rstrip("/"),
         "wazuh_user": os.environ.get("WAZUH_API_USER", "wazuh-wui"),
         "wazuh_pass": os.environ.get("WAZUH_API_PASS", ""),
@@ -276,8 +276,34 @@ def _fmt(transitions):
     return "\n".join(lines)
 
 
+def _refresh_runtime_telegram(cfg):
+    fleet_base = (cfg.get("fleet_url") or "").rstrip("/")
+    token = (cfg.get("fleet_token") or "").strip()
+    if not fleet_base or not token:
+        return
+    try:
+        with _get(
+            f"{fleet_base}/api/settings/runtime-config",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=5,
+        ) as r:
+            data = json.load(r)
+        tg = data.get("telegram") or {}
+        if isinstance(tg, dict):
+            rt_tok = str(tg.get("bot_token") or "").strip()
+            rt_chat = str(tg.get("chat_id") or "").strip()
+            if rt_tok:
+                cfg["token"] = rt_tok
+            if rt_chat:
+                cfg["chat_id"] = rt_chat
+    except Exception:
+        pass
+
+
 def send_telegram(cfg, text):
     """Kirim pesan plain text ke Telegram. Return True jika sukses (ok=true)."""
+    if not (cfg.get("token") or "").strip() or not (cfg.get("chat_id") or "").strip():
+        return False
     body = json.dumps(
         {
             "chat_id": cfg["chat_id"],
@@ -363,9 +389,11 @@ def run_tick(cfg, prev, streaks):
 
 def main():
     cfg = _cfg()
+    _refresh_runtime_telegram(cfg)
     prev, streaks = _load_state(cfg["state_file"])
     print(f"health-monitor start (interval={cfg['interval']}s, threshold={cfg['fail_threshold']})", flush=True)
     while True:
+        _refresh_runtime_telegram(cfg)
         prev, streaks, _ = run_tick(cfg, prev, streaks)
         time.sleep(cfg["interval"])
 

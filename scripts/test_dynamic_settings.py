@@ -175,7 +175,6 @@ class TestDynamicSettings(unittest.TestCase):
         self.assertIn("Simulasi respons inferensi berhasil", res["response"])
 
     def test_08_openai_and_anthropic_real_http_dispatch(self):
-        import io
         import json as _json
         from unittest.mock import patch
 
@@ -517,6 +516,55 @@ class TestDynamicSettings(unittest.TestCase):
         self.assertNotIn("max_tokens", sent_bodies[0])
         self.assertEqual(sent_bodies[0]["max_completion_tokens"], 512)
         self.assertNotIn("temperature", sent_bodies[1])
+
+    def test_09_telegram_config_encryption_masking_and_runtime_resolution(self):
+        fake_bot_token = "test-tg-bot-token-" + ("z" * 16)
+        res = fm._update_system_settings(
+            {
+                "telegram_config": {
+                    "enabled": True,
+                    "bot_token": fake_bot_token,
+                    "chat_id": "-100999888777",
+                    "allowed_chat_ids": "-100999888777",
+                    "allowed_user_ids": "11223344",
+                }
+            },
+            updated_by="admin",
+        )
+        tg_masked = res["telegram_config"]
+        self.assertTrue(tg_masked["enabled"])
+        self.assertTrue(tg_masked["has_bot_token"])
+        self.assertIn("••••", tg_masked["bot_token"])
+        self.assertNotIn(fake_bot_token, tg_masked["bot_token"])
+
+        rt = fm._resolve_runtime_telegram_config()
+        self.assertTrue(rt["enabled"])
+        self.assertEqual(rt["bot_token"], fake_bot_token)
+        self.assertEqual(rt["chat_id"], "-100999888777")
+        self.assertEqual(rt["allowed_user_ids"], "11223344")
+
+        # Updating other fields with masked token preserves stored token
+        res2 = fm._update_system_settings(
+            {"telegram_config": {"bot_token": tg_masked["bot_token"], "chat_id": "-100111222333"}},
+            updated_by="admin",
+        )
+        self.assertTrue(res2["telegram_config"]["has_bot_token"])
+        self.assertEqual(fm._resolve_runtime_telegram_config()["bot_token"], fake_bot_token)
+        self.assertEqual(fm._resolve_runtime_telegram_config()["chat_id"], "-100111222333")
+
+        # Test connection redacts token on HTTP errors
+        import urllib.error
+        import urllib.request
+
+        def fake_urlopen(req, timeout=10):
+            raise urllib.error.HTTPError(
+                req.full_url, 401, "Unauthorized", None, __import__("io").BytesIO(b"bad token")
+            )
+
+        with unittest.mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+            with self.assertRaises(ValueError) as ctx:
+                fm._test_telegram_connection(bot_token=fake_bot_token, chat_id="-100111222333")
+        self.assertNotIn(fake_bot_token, str(ctx.exception))
 
 
 if __name__ == "__main__":

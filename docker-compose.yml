@@ -62,6 +62,8 @@ services:
       - .env
     environment:
       - N8N_WEBHOOK=${N8N_WEBHOOK:-http://127.0.0.1:5678/webhook/tg-callback}
+      - FLEET_URL=http://127.0.0.1:8080
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:-}
       - SOAR_FLOW_BASE_URL=${SOAR_FLOW_BASE_URL:-}
       - SOAR_FLOW_WEBHOOK_URL=${SOAR_FLOW_WEBHOOK_URL:-}
       - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}

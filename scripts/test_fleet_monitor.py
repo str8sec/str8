@@ -1404,6 +1404,60 @@ class WazuhCutoverTahap3Tests(_ApiTestCase):
         mock_worker.assert_called_once()
         fake_server.serve_forever.assert_called_once()
 
+    def test_indexer_search_after_pagination_above_1000(self):
+        from fleet import indexer as fleet_indexer
+
+        total_docs = 25
+        docs = [
+            {
+                "_id": f"doc-{i}",
+                "_source": {
+                    "@timestamp": f"2026-12-01T00:{59 - i:02d}:00Z",
+                    "rule": {"id": "100001", "level": 7, "description": f"alert {i}"},
+                    "agent": {"id": "003", "name": "linux-host"},
+                    "data": {"path": f"/tmp/f-{i}"},
+                },
+                "sort": [1796083200000 - i * 1000, total_docs - i],
+            }
+            for i in range(total_docs)
+        ]
+
+        seen_bodies = []
+
+        def fake_post(body):
+            seen_bodies.append(body)
+            sz = body["size"]
+            cursor = body.get("search_after")
+            if cursor is None:
+                start = 0
+            else:
+                start = next(
+                    (idx + 1 for idx, d in enumerate(docs) if d["sort"] == cursor),
+                    len(docs),
+                )
+            return {
+                "hits": {
+                    "total": {"value": total_docs},
+                    "hits": docs[start : start + sz],
+                }
+            }
+
+        # Batch size cap=10, request size=22 -> 3 batches (10 + 10 + 2) via search_after
+        hits, ok, matched = fleet_indexer.indexer_search_full(
+            fake_post,
+            search_max=10,
+            since="2026-11-30T00:00:00Z",
+            until="2026-12-02T00:00:00Z",
+            size=22,
+        )
+        self.assertTrue(ok)
+        self.assertEqual(matched, 25)
+        self.assertEqual(len(hits), 22)
+        self.assertEqual(len(seen_bodies), 3)
+        self.assertNotIn("search_after", seen_bodies[0])
+        self.assertEqual(seen_bodies[1]["search_after"], docs[9]["sort"])
+        self.assertEqual(seen_bodies[2]["search_after"], docs[19]["sort"])
+
 
 if __name__ == "__main__":
     unittest.main()
