@@ -286,6 +286,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: str8sec/str8-flow
+          ref: 62a289762d85e4b248c577fc828228f700f3f571
           path: str8-flow-src
 
       - id: repo
