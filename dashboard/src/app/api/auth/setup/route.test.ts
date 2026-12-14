@@ -12,7 +12,7 @@ const originalFetch = globalThis.fetch;
 
 test.beforeEach(() => {
   process.env.DASHBOARD_ALLOWED_ORIGINS = "http://localhost:3000";
-  process.env.DASHBOARD_LOGIN_TOKEN = "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0";
+  process.env.DASHBOARD_LOGIN_TOKEN = "setup-test-secret-token-" + "x".repeat(32);
   process.env.FLEET_COMMAND_TOKEN = "test-command-token-1234567890";
   process.env.FLEET_API_URL = "http://fleet.test";
 });
