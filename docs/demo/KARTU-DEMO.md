@@ -1,4 +1,4 @@
-# KARTU CONTEKAN DEMO - SOAR Ringan Berbasis Rust
+# KARTU DEMO SISTEM - str8 (Native Rust SOAR Core)
 
 **Rancang Bangun Sistem SOAR Ringan Berbasis Rust untuk Deteksi dan Respons Ancaman Malware dan Phishing dengan Mitigasi Aktif Human-in-the-Loop (Studi Kasus: CV Bali Handmade)**
 
@@ -6,152 +6,150 @@ Ravi Arnan Irianto (2305551076)
 
 ---
 
-## 0. PRE-FLIGHT (±5 menit sebelum tampil)
+## 0. PRE-FLIGHT (5 Menit Sebelum Tampil)
 
 ```bash
 cd ~/Projects/soar-project
-# 1. Nyalakan stack (lewati jika sudah hidup / habis reboot otomatis hidup)
-docker compose up -d
-cd wazuh-docker/single-node && docker compose up -d && cd ../..
+# 1. Pastikan seluruh layanan Native Rust Core berjalan sehat
+docker compose ps
+docker compose exec -T fleet-monitor wget -qO- http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:3000/api/config/public
 
-# 2. Pastikan 2 agent Active
-docker exec single-node-wazuh.manager-1 /var/ossec/bin/agent_control -l
+# 2. Pastikan agen endpoint aktif (soar-agent Linux/Windows)
+curl -fsS -H "Authorization: Bearer $FLEET_COMMAND_TOKEN" \
+  http://127.0.0.1:8080/api/fleet | python3 -m json.tool | head -n 30
 
-# 3. WAJIB: pastikan HCNSEC_API_KEY ada di .env (analisis LLM via API)
-grep -q HCNSEC_API_KEY .env || echo "ISI HCNSEC_API_KEY di .env!"
+# 3. Opsional: buka Dashboard Terminal (TUI) parity dengan WUI
+python3 scripts/fleet-tui.py --url http://127.0.0.1:8080 --token "$FLEET_COMMAND_TOKEN"
 
-# 4. Tes 1x sebelum tampil (pastikan Telegram nyampe)
-printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > ~/Downloads/eicar-cek.com
+# 4. Pemanasan Telegram + pipeline (uji cepat dari Settings WUI atau EICAR)
+#    Buka Settings -> Telegram HITL -> klik "Test Bot & Kirim Pesan"
 ```
 
-Cek di n8n (`http://localhost:5678`) → 3 workflow **Active**. Dashboard Wazuh: `https://localhost:443`.
+Layar presentasi yang disiapkan:
+1. **str8 WUI** (`https://soar.raviarnan.dev` atau `http://127.0.0.1:3000`): Overview, Security Events, Quarantine Vault, Settings.
+2. **Telegram**: Bot notifikasi + inline HITL buttons.
+3. **Terminal** (opsional): `fleet-tui.py` atau log container (`docker compose logs -f soar-flow fleet-monitor tg-callback-poller`).
 
 ---
 
-## 1. ALUR SISTEM (tunjukkan diagram ini)
+## 1. ALUR SISTEM (Ringkasan Cerita)
 
-![](diagrams/demo-hybrid-flow.png){width=3.1in}
+**Inti arsitektur:** respons berjenjang berbasis tingkat keyakinan (*Confidence-to-Autonomy*) di atas **Native Rust SOAR Core** (`soar-agent` + `soar-indexer-rs` + `str8-flow`), menghemat ~2,6 GiB RAM dibandingkan stack SIEM/JVM tradisional sambil tetap menyediakan jalur komparasi baseline Wazuh/n8n.
 
-**Inti cerita:** respons berjenjang sesuai **tingkat keyakinan**. Sistem yakin → bertindak otomatis. Sistem ragu → menyerahkan keputusan ke analis (human-in-the-loop). Semua dibangun dari perangkat **open-source**.
-
-**Prinsip kunci (anti false-positive):** otoritas deteksi adalah **VirusTotal** (60+ antivirus), bukan sekadar "ada file baru" dari Wazuh FIM. Sistem **hanya bersuara saat VirusTotal benar-benar mendeteksi (malicious ≥ 1)**:
-
-| Hasil VirusTotal | Tindakan |
-|------------------|----------|
-| **≥ 20** terdeteksi | 🆘 Auto-isolasi (tanpa tombol) |
-| **1–19** terdeteksi | 🚨 Tombol Telegram — analis memutuskan |
-| **0** (bersih / hash tak dikenal) | ✅ Diam — tidak ada notifikasi |
-
-Artefak sementara (temp browser `.org.chromium.*`, unduhan separuh `.crdownload`, file kosong) **difilter sebelum** menyentuh VirusTotal.
+| Hasil Evaluasi & Intel | Tingkat Otonomi | Tindakan |
+|---|---|---|
+| **CRITICAL** (`VT >= 20`, MalwareBazaar, MISP, Canary, `T1490`) | `auto-critical` | Auto-karantina seketika + Notif Telegram + Tombol Review/Restore |
+| **HIGH** (Malware terverifikasi / URL Phishing GSB) | `auto-high` | Auto-karantina / *sinkhole* + Notif Telegram + Tombol Review/Restore |
+| **HIGH - Chain / MEDIUM** (Rantai proses `110001-110055`, VT 1-19, eksekutabel tak dikenal) | `hitl-chain` / `hitl-review` | *Non-Destructive Default* (*Pending Decision* ber-SLA 15 menit) + Tombol Telegram & WUI |
+| **INFO / BENIGN** (`VT = 0` / media jinak) | `observe` | Dicatat ke SQLite & `soar-indexer-rs` tanpa notifikasi Telegram |
 
 ---
 
-## 2. SKENARIO 1 — AUTO-ISOLATE (keyakinan tinggi)
+## 2. SKENARIO 1: MALWARE AUTO-ISOLATE (Keyakinan Tinggi)
 
-**Aksi:**
+**Aksi (simulasi aman EICAR pada endpoint terpasang `soar-agent`):**
+
 ```bash
 printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > ~/Downloads/malware-demo.com
 ```
 
-**Yang terjadi (±15–30 dtk):** Wazuh FIM deteksi → VirusTotal **≈59 dari 70+ antivirus malicious** (≥ 20) → severity KRITIS → AI (HCNSEC) analisis → **file otomatis dikarantina** → Telegram: **"OTOMATIS DIISOLASI"** (tanpa tombol).
+**Yang terjadi:**
+- `soar-agent` mendeteksi perubahan FIM, menghitung SHA-256 tanpa mengirim file utuh, dan mengirim event JSON (~1-2 KB) ke `str8-flow`.
+- VirusTotal / cache mengonfirmasi malicious (`>= 20`), AI menyusun ringkasan analisis + pemetaan MITRE ATT&CK, dan `fleet-monitor` mengantrekan perintah `quarantine`.
+- Telegram menerima notifikasi auto-karantina (`quarantined`), sedangkan `soar-agent` mengunci berkas ke `~/.soar-quarantine/` (`chmod 0000`) dan mengirim ACK (`succeeded`).
 
-**Buktikan:**
+**Bukti:**
+
 ```bash
-ls ~/Downloads/malware-demo.com           # sudah HILANG
-sudo ls -l /var/ossec/quarantine/         # file ada di sini, mode 000
+ls -la ~/Downloads/malware-demo.com       # sudah tidak ada di Downloads
+ls -la ~/.soar-quarantine/                # berkas terkunci 0000
+cat ~/.soar-quarantine/manifest.json      # tercatat di manifest & tersinkron ke WUI Quarantine Vault
 ```
-
-**Narasi:** *"VirusTotal sangat yakin ini malware (65 dari 67 antivirus). Untuk ancaman seperti ini, menunggu manusia hanya menambah risiko, jadi SOAR langsung mengkarantina otomatis — MTTR mendekati nol."*
 
 ---
 
-## 3. SKENARIO 2 — HUMAN-IN-THE-LOOP (ancaman ambigu)
+## 3. SKENARIO 2: HUMAN-IN-THE-LOOP (Ancaman Ambigu & Vault Restore)
 
-**Kapan jalur ini aktif di produksi:** VirusTotal mendeteksi **1–19 antivirus** — mencurigakan tapi belum pasti. Sistem tidak bertindak buta, malah meminta keputusan analis.
+**Aksi:** jatuhkan berkas biner/skrip uji atau pemicu review:
 
-**Aksi (demo reproducible lewat FIM asli):** jatuhkan file dengan penanda demo `demoreview` pada namanya:
 ```bash
-echo "dokumen kerja yang sah" > ~/Downloads/demoreview-laporan-rapat.txt
+printf '#!/bin/sh\necho "simulasi review"\n' > ~/Downloads/demoreview-script.sh
+chmod +x ~/Downloads/demoreview-script.sh
 ```
-> Penanda `demoreview` memaksa jalur konfirmasi agar bisa diperagakan kapan saja tanpa perlu sampel malware deteksi-rendah. File biasa lain tetap di-suppress bila VirusTotal bersih. Hapus penanda untuk perilaku produksi murni.
 
-**Yang terjadi:** Wazuh FIM deteksi file baru → pipeline → analisis LLM → Telegram **dengan tombol [Isolasi File] [Abaikan (False Positive)]**.
-
-**Aksi di HP:** klik salah satu tombol.
-- **Isolasi File** → pesan jadi "DIISOLASI", file dikarantina.
-- **Abaikan** → pesan jadi "FALSE POSITIVE", file dibiarkan.
-
-**Narasi:** *"Untuk deteksi rendah atau ambigu, daripada salah mengkarantina file kerja yang sah, sistem menyerahkan keputusan ke analis lewat satu klik di Telegram — ini human-in-the-loop, masukan dari dosen pembimbing: hindari isolasi buta."*
+**Yang terjadi:**
+- Sistem masuk ke mode *Non-Destructive Default* (`hitl-review` / *Pending Decision*), mendaftarkan tiket SLA 15 menit ke `alert-log`, lalu mengirim tombol keputusan ke Telegram serta menampilkannya di **HITL Approval Queue** pada WUI.
+- Analis dapat menekan **Karantina** (berkas dipindah ke `~/.soar-quarantine/`) atau **False Positive**, dan bila perlu memulihkannya kembali satu klik melalui tab **Quarantine Vault** di WUI (`restore` dengan verifikasi SHA-256).
 
 ---
 
-## 3b. SKENARIO 3 — FILE BERSIH (bukti anti false-positive) ⭐
+## 4. SKENARIO 3: FILE BERSIH (Anti False-Positive)
 
-**Aksi:** unduh/buat file biasa seperti foto atau dokumen:
+**Aksi:**
+
 ```bash
 echo "foto liburan biasa" > ~/Downloads/foto-liburan.jpg
 ```
 
-**Yang terjadi:** Wazuh tetap mencatat file baru, tapi VirusTotal **bersih (0 deteksi)** → **TIDAK ADA notifikasi sama sekali**. Telegram tetap sunyi.
-
-**Narasi:** *"Sebelumnya setiap unduhan — foto, ISO, file config — dianggap malware. Itu false positive yang memicu alert fatigue: analis membanjiri inbox lalu mengabaikan semuanya. Sekarang sistem hanya bersuara saat VirusTotal benar-benar menemukan sesuatu. Inilah yang membedakan SOAR matang dari sekadar penerus alert."*
-
----
-
-## 4. KOMPONEN (untuk sesi tanya-jawab)
-
-| Komponen | Peran |
-|----------|-------|
-| **Wazuh** | SIEM + HIDS: File Integrity Monitoring, korelasi aturan, eksekusi Active Response |
-| **n8n** | Mesin orkestrasi (otak SOAR): playbook deteksi → pengayaan → keputusan |
-| **VirusTotal** | Threat intelligence: reputasi hash/URL terhadap 60+ antivirus |
-| **HCNSEC (DeepSeek-V4-Flash)** | Analisis LLM via API penyedia |
-| **Telegram Bot** | Kanal notifikasi + antarmuka keputusan dua arah |
-| **tg-callback-poller** | Meneruskan klik tombol ke n8n (aman di balik NAT, long-poll) |
-| **Tailscale** | Mesh VPN: agent tetap terhubung walau beda jaringan |
-
-**Multi-agent:** 2 endpoint lintas distribusi — Ubuntu (ravi-zorin) + Rocky Linux 9 (rocky-server), lapor ke 1 manager.
+**Yang terjadi:**
+- Event tercatat senyap di SQLite dan `soar-indexer-rs` (`INFO` / `observe`), sementara Telegram tetap sunyi (0 notifikasi spam).
 
 ---
 
-## 5. POIN JUAL / KEBARUAN
-1. **SOAR penuh dari open-source** — kapabilitas yang biasanya hanya di Cortex XSOAR / Splunk (mahal).
-2. **Respons berjenjang (confidence-based):** auto untuk keyakinan tinggi, human-in-the-loop untuk ambigu.
-3. **Deteksi berbasis intelijen, bukan kebisingan FIM** → keputusan diikat ke konsensus VirusTotal (60+ engine), sehingga **false positive ditekan** dan tidak ada alert fatigue.
-4. **AI via API** (HCNSEC): hash dan path ringkas terkirim ke penyedia — kompromi yang diambil untuk skala 100 PC.
-5. **Lintas distribusi + resilient** (Tailscale).
+## 5. SKENARIO 4: TELEMETRI PROCESS-CHAIN LINUX (`/proc`, `110051-110055`)
 
----
+**Aksi (simulasi non-destruktif pola perilaku proses):**
 
-## 6. TROUBLESHOOTING CEPAT
-| Gejala | Tindakan |
-|--------|----------|
-| Telegram lama (>1 mnt) | Wajar bila VT lambat — jelaskan; LLM API 1-3 dtk |
-| Notifikasi tidak muncul | Cek workflow Active di n8n; cek `docker logs n8n --tail 20` |
-| Banyak alert serentak error | Sudah dimitigasi (timeout 300s) — picu **1 alert per kali** |
-| Agent tidak Active | `sudo systemctl restart wazuh-agent` di endpoint |
-| Tombol diklik tak ada efek | Cek `docker logs tg-callback-poller --tail 10` (harus "forwarded callback_query") |
-
-**Cadangan (jika FIM/agent rewel)** — picu pipeline langsung via webhook.
-
-Auto-isolasi (EICAR):
 ```bash
-curl -X POST http://localhost:5678/webhook/wazuh-alert -H 'Content-Type: application/json' \
- -d '{"rule":{"id":"554","level":7,"description":"File added."},"agent":{"id":"001","name":"ravi-zorin"},"syscheck":{"path":"/home/ravi/Downloads/malware-demo.com","sha256_after":"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f","event":"added"}}'
+# Pola base64 decode ke shell atau staging eksekusi di /dev/shm (hanya echo aman)
+printf '#!/bin/sh\necho "benign-chain-test"\n' > /dev/shm/soar-chain-test.sh
+chmod +x /dev/shm/soar-chain-test.sh && /dev/shm/soar-chain-test.sh
+rm -f /dev/shm/soar-chain-test.sh
 ```
 
-Human-in-the-loop (tombol) — penanda `demoreview` di path:
-```bash
-curl -X POST http://localhost:5678/webhook/wazuh-alert -H 'Content-Type: application/json' \
- -d '{"rule":{"id":"554","level":7,"description":"File added."},"agent":{"id":"001","name":"ravi-zorin"},"syscheck":{"path":"/home/ravi/Downloads/demoreview-uji.txt","sha256_after":"f9120c06aad5aa4add1b646456199fd34b4fa72c6eb8ba4d37d85a59d7cac478","event":"added"}}'
-```
+**Yang terjadi:**
+- Pemindai `/proc` di `soar-agent` mendeteksi perilaku sesuai rule `110055` (`T1059` / `T1105`) dan mengirim alert ke pipeline dengan klasifikasi `hitl-chain` (menunggu konfirmasi analis tanpa membunuh proses OS secara membabi buta).
 
 ---
 
-## 7. VERIFIKASI CEPAT (saat ditanya bukti)
+## 6. SKENARIO 5: PHISHING REAKTIF & SINKHOLE DOMAIN
+
+**Aksi:**
+
 ```bash
-# Alert tercatat di Wazuh
-docker exec single-node-wazuh.manager-1 grep malware-demo /var/ossec/logs/alerts/alerts.json | tail -1
-# Eksekusi n8n (buka tab Executions di UI) + log Active Response
-sudo tail -5 /var/ossec/logs/active-responses.log
+bash scripts/test-phishing.sh "http://testsafebrowsing.appspot.com/s/phishing.html"
+```
+
+**Yang terjadi:**
+- Ekstraksi URL diverifikasi lewat Google Safe Browsing / URLScan.io, lalu perintah `sinkhole` memetakan domain beserta alias `www.` ke `0.0.0.0` di `/etc/hosts` dengan status ACK di WUI.
+
+---
+
+## 7. BUKTI AUDIT, PAGINATION >1.000 EVENT & TROUBLESHOOTING
+
+- **Integritas Rantai Audit SHA-256**:
+
+```bash
+curl -fsS -H "Authorization: Bearer $FLEET_COMMAND_TOKEN" \
+  "http://127.0.0.1:8080/api/audit?verify=1" | python3 -m json.tool | head -n 30
+```
+
+- **Pagination Keyset `search_after` (>1.000 Event)**:
+
+```bash
+curl -fsS -H "Authorization: Bearer $FLEET_COMMAND_TOKEN" \
+  "http://127.0.0.1:8080/api/events/history?limit=10&offset=1050" | python3 -m json.tool | head -n 25
+```
+
+- **Troubleshooting Cepat**:
+  - Jika Telegram Settings baru diubah lewat WUI, tunggu siklus sinkronisasi (atau jalankan tombol **Test Bot & Kirim Pesan** di Settings).
+  - Cek log sinkronisasi: `docker compose logs --tail=20 fleet-monitor soar-flow soar-indexer tg-callback-poller`.
+  - Jika ingin memicu demo cadangan saat sensor endpoint belum aktif, kirim event sintetis ke `/webhook-log` dengan token `FLEET_COMMAND_TOKEN`.
+
+## 8. BERSIH-BERSIH SETELAH DEMO
+
+```bash
+sudo sed -i '/soar-sinkhole/d;/WAZUH-SOAR-SINKHOLE/d' /etc/hosts
+rm -f ~/Downloads/malware-demo.com ~/Downloads/demoreview-script.sh ~/Downloads/foto-liburan.jpg
 ```

@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Fleet Monitor TUI — kembaran terminal dari fleet-monitor.py (GUI web).
+"""str8 Fleet Monitor TUI — terminal dashboard parity dengan GUI web (fleet-monitor).
 
 Sumber data SAMA: GET /api/fleet + GET /api/events dari fleet-monitor (port 8080).
-Jadi GUI dan TUI selalu menampilkan data yang identik — user bebas pilih mana.
 Stdlib only (curses + urllib), tanpa dependency tambahan.
 
 Jalankan di laptop admin atau via SSH ke server:
 
-    python3 scripts/fleet-tui.py                          # default 127.0.0.1:8080
-    python3 scripts/fleet-tui.py --url http://100.95.198.108:8080
-    FLEET_URL=http://100.95.198.108:8080 python3 scripts/fleet-tui.py
+    python3 scripts/fleet-tui.py --token "$FLEET_COMMAND_TOKEN"
+    FLEET_URL=http://100.95.198.108:8080 FLEET_COMMAND_TOKEN=... python3 scripts/fleet-tui.py
 
 Keys:
   1 2 3 4 / Tab   pindah view: overview, agents, threat events, health
@@ -102,22 +100,56 @@ _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE
 
 
-def _get_json(url, timeout=6):
-    req = urllib.request.Request(url, headers={"User-Agent": "fleet-tui/0.1"})
+def _build_headers(token="", extra=None):
+    headers = {"User-Agent": "str8-fleet-tui/1.3"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if extra:
+        headers.update(extra)
+    return headers
+
+
+def resolve_token(cli_token="", env=None):
+    src = env if env is not None else os.environ
+    for val in (cli_token, src.get("FLEET_COMMAND_TOKEN", ""), src.get("SOAR_API_KEY", "")):
+        cleaned = (val or "").strip()
+        if cleaned:
+            return cleaned
+    return ""
+
+
+def _get_json(url, timeout=6, token=""):
+    req = urllib.request.Request(url, headers=_build_headers(token))
     with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
         return json.load(r)
 
 
-def _post_json(url, payload, timeout=6):
+def _post_json(url, payload, timeout=6, token=""):
     data = json.dumps(payload).encode()
     req = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}
+        url, data=data, headers=_build_headers(token, {"Content-Type": "application/json"})
     )
     with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
         return json.load(r)
 
 
-def simulate(base):
+def resolve_health_rows(health):
+    h = health or {}
+    engine = h.get("orchestrator_engine") or "str8-flow"
+    indexer_engine = h.get("indexer_engine") or "soar-indexer-rs"
+    rows = [
+        (f"Orkestrator ({engine})", bool(h.get("n8n"))),
+        (f"Indexer ({indexer_engine})", bool(h.get("indexer"))),
+        ("MISP OSINT Index", bool(h.get("misp"))),
+        ("Alert-Log SLA Registry", bool(h.get("alert_log"))),
+        ("AI Provider Key", bool(h.get("gemini"))),
+    ]
+    if h.get("wazuh_enabled"):
+        rows.append(("Wazuh API (Legacy)", bool(h.get("wazuh_api"))))
+    return rows
+
+
+def simulate(base, token=""):
     """Sama dengan tombol 'Simulasi 100 PC' di GUI (agent 004..100)."""
     for i in range(4, 101):
         try:
@@ -127,8 +159,9 @@ def simulate(base):
                     "id": str(i),
                     "name": f"rust-agent-lab-{i}",
                     "ip": f"192.168.18.{100 + i}",
-                    "version": "0.1.0",
+                    "version": "0.4.0",
                 },
+                token=token,
             )
         except Exception:
             pass
@@ -137,10 +170,11 @@ def simulate(base):
 # ---------------------------------------------------------------- drawing
 
 class Ui:
-    def __init__(self, stdscr, base, interval):
+    def __init__(self, stdscr, base, interval, token=""):
         self.scr = stdscr
         self.base = base.rstrip("/")
         self.interval = interval
+        self.token = token
         self.view = 0
         self.countdown = 0
         self.filter = ""
@@ -155,8 +189,8 @@ class Ui:
 
     def refetch(self):
         try:
-            self.fleet = _get_json(self.base + "/api/fleet")
-            self.events = _get_json(self.base + "/api/events").get("events", [])
+            self.fleet = _get_json(self.base + "/api/fleet", token=self.token)
+            self.events = _get_json(self.base + "/api/events", token=self.token).get("events", [])
             self.err = None
             self.last_fetch = time.strftime("%H:%M:%S")
         except Exception as e:
@@ -187,7 +221,7 @@ class Ui:
 
     def draw_header(self):
         self.hline(0, curses.color_pair(C_HEAD) | curses.A_BOLD)
-        title = " WAZUH. Fleet Monitor [TUI] "
+        title = " str8 Fleet Monitor [TUI] "
         view = VIEWS[self.view]
         right = f"view: {view}  refresh: {self.countdown}s"
         self.w(0, 1, title, curses.color_pair(C_HEAD) | curses.A_BOLD)
@@ -261,9 +295,9 @@ class Ui:
         y += 1
         for ev in self.events[:5]:
             self.w(y, 4, str(ev.get("ts", ""))[11:19], curses.color_pair(C_MUTED))
-            self.w(y, 13, str(ev.get("agent", "-"))[:18])
-            self.w(y, x, left_trunc(str(ev.get("path", "-")), width - 55))
-            self.w(y, width - 20, str(ev.get("severity", "INFO")), sev_attr(ev.get("severity", "INFO")))
+            self.w(y, 13, str(ev.get("agent", "-"))[:16])
+            self.w(y, 31, left_trunc(str(ev.get("path", "-")), max(12, width - 52)))
+            self.w(y, max(35, width - 19), str(ev.get("severity", "INFO")), sev_attr(ev.get("severity", "INFO")))
             y += 1
         return y
 
@@ -392,20 +426,15 @@ class Ui:
         h = f.get("health", {})
         self.w(y, 2, "Komponen inti", curses.A_BOLD | curses.A_UNDERLINE)
         y += 2
-        rows = [
-            ("n8n (otak orkestrasi)", h.get("n8n")),
-            ("Gemini API key", h.get("gemini")),
-            ("Wazuh API", h.get("wazuh_api")),
-        ]
-        for name, ok in rows:
-            self.w(y, 4, name.ljust(26))
+        for name, ok in resolve_health_rows(h):
+            self.w(y, 4, name.ljust(28))
             if ok:
-                self.w(y, 32, "● OK", curses.color_pair(C_OK) | curses.A_BOLD)
+                self.w(y, 34, "OK", curses.color_pair(C_OK) | curses.A_BOLD)
             else:
-                self.w(y, 32, "● DOWN", curses.color_pair(C_BAD) | curses.A_BOLD)
+                self.w(y, 34, "DOWN", curses.color_pair(C_BAD) | curses.A_BOLD)
             y += 1
         y += 1
-        self.w(y, 2, "Catatan: GUI web tersedia di port yang sama (browser -> /).", curses.color_pair(C_MUTED))
+        self.w(y, 2, "Catatan: GUI web tersedia di http/https dashboard.", curses.color_pair(C_MUTED))
         return y
 
     def draw(self):
@@ -459,7 +488,7 @@ class Ui:
                 self.refetch()
                 self.w(2, 2, "mengirim simulasi 004..100 ...", curses.color_pair(C_WARN) | curses.A_BOLD)
                 self.scr.refresh()
-                simulate(self.base)
+                simulate(self.base, token=self.token)
                 self.refetch()
             return
         if ch == ord("e"):
@@ -491,7 +520,10 @@ def main():
                     help="base URL fleet-monitor (default $FLEET_URL atau http://127.0.0.1:8080)")
     ap.add_argument("--interval", type=float, default=float(os.environ.get("TUI_INTERVAL", "5")),
                     help="detik antar refresh (default 5)")
+    ap.add_argument("--token", default="",
+                    help="Bearer token fleet-monitor (default $FLEET_COMMAND_TOKEN atau $SOAR_API_KEY)")
     args = ap.parse_args()
+    args.resolved_token = resolve_token(args.token)
 
     try:
         curses.wrapper(lambda scr: _run(scr, args))
@@ -503,7 +535,7 @@ def main():
 def _run(scr, args):
     curses.curs_set(0)
     init_colors()
-    Ui(scr, args.url, args.interval).run()
+    Ui(scr, args.url, args.interval, token=getattr(args, "resolved_token", "")).run()
 
 
 if __name__ == "__main__":

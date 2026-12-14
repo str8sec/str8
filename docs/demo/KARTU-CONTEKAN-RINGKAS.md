@@ -1,78 +1,76 @@
-# 🎴 KARTU CONTEKAN DEMO SOAR — 1 HALAMAN
+# KARTU CONTEKAN DEMO SOAR (1 HALAMAN) - str8 Native Rust Core
 
-> Aturan emas: **1 skenario per kali**, tunggu hasil muncul sebelum lanjut. Layar: n8n (tab Executions) + Telegram di HP.
+Aturan emas: jalankan **1 skenario per kali**, tunggu respons selesai sebelum lanjut. Layar utama: **str8 WUI** + **Telegram HP** (+ opsional `fleet-tui.py`).
 
 ---
 
-## ⏱️ PREFLIGHT (5 mnt sebelum tampil)
+## PREFLIGHT (5 Menit Sebelum Tampil)
+
 ```bash
-cd ~/Projects/soar-project && docker compose start
-cd wazuh-docker/single-node && docker compose start && cd ../..
-grep -q HCNSEC_API_KEY .env || echo "ISI HCNSEC_API_KEY di .env!"   # analisis LLM via HCNSEC API
-docker exec single-node-wazuh.manager-1 /var/ossec/bin/agent_control -l       # 2 agent Active?
-docker exec single-node-wazuh.manager-1 grep block-domain /var/ossec/etc/shared/ar.conf  # ada?
+cd ~/Projects/soar-project && docker compose ps
+docker compose exec -T fleet-monitor wget -qO- http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:3000/api/config/public
+# Opsional TUI:
+python3 scripts/fleet-tui.py --url http://127.0.0.1:8080 --token "$FLEET_COMMAND_TOKEN"
 ```
-Pemanasan: picu 1 EICAR lalu hapus. (block-domain hilang? → `sudo bash scripts/deploy-block-domain.sh`)
+
+Pemanasan Telegram: buka **Settings -> Telegram HITL** di WUI lalu tekan **Test Bot & Kirim Pesan**.
 
 ---
 
-## 1️⃣ MALWARE — AUTO-ISOLATE (keyakinan tinggi)
+## 1. MALWARE AUTO-ISOLATE (Keyakinan Tinggi)
+
 ```bash
 printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > ~/Downloads/malware-demo.com
 ```
-→ ~15–30 dtk → Telegram **"OTOMATIS DIISOLASI"** (tanpa tombol). Bukti: `ls ~/Downloads/malware-demo.com` → **HILANG**.
-🗣️ *"VT yakin (≈59/70). Tunggu manusia = nambah risiko → karantina otomatis, MTTR ≈ 0."*
 
-## 2️⃣ MALWARE — TOMBOL (ambigu, human-in-the-loop)
+Hasil: `soar-agent` menghitung hash SHA-256 -> `str8-flow` + VirusTotal -> karantina otomatis ke `~/.soar-quarantine/` (`chmod 0000`, ACK `succeeded`) -> notifikasi Telegram + tercatat di **Quarantine Vault** WUI.
+Bukti cepat: `ls ~/Downloads/malware-demo.com` (hilang) dan `cat ~/.soar-quarantine/manifest.json`.
+
+## 2. HUMAN-IN-THE-LOOP & VAULT RESTORE (Ambigu)
+
 ```bash
-echo "dokumen kerja yang sah" > ~/Downloads/demoreview-laporan-rapat.txt
+printf '#!/bin/sh\necho "simulasi review"\n' > ~/Downloads/demoreview-script.sh && chmod +x ~/Downloads/demoreview-script.sh
 ```
-→ Telegram **[Isolasi File] [Abaikan]** → **TAP "Isolasi File"** → jadi "DIISOLASI", file terkarantina.
-🗣️ *"Deteksi ambigu → keputusan ke analis lewat 1 klik. Hindari isolasi buta (masukan pembimbing)."*
 
-## 3️⃣ FILE BERSIH — ANTI FALSE-POSITIVE ⭐
+Hasil: masuk mode *Non-Destructive Default* (`hitl-review`, tiket SLA 15 menit) -> Telegram tombol **[Karantina] [Abaikan]** + antrean HITL di WUI. Tap **Karantina**, lalu tunjukkan tombol **Restore** di tab **Quarantine Vault**.
+
+## 3. FILE BERSIH (Anti False-Positive)
+
 ```bash
 echo "foto liburan biasa" > ~/Downloads/foto-liburan.jpg
 ```
-→ Telegram **TETAP SUNYI** (VT bersih).
-🗣️ *"Dulu tiap unduhan dianggap malware = alert fatigue. Sekarang hanya bersuara saat VT benar menemukan sesuatu."*
 
-## 4️⃣ PHISHING — AUTO-BLOCK
+Hasil: tercatat `INFO` (`observe`) di Security Events WUI dan `soar-indexer-rs`, **0 notifikasi** ke Telegram.
+
+## 4. PROCESS-CHAIN LINUX (`/proc` Rule `110055`)
+
+```bash
+printf '#!/bin/sh\necho "benign-chain"\n' > /dev/shm/soar-chain-test.sh && chmod +x /dev/shm/soar-chain-test.sh && /dev/shm/soar-chain-test.sh && rm -f /dev/shm/soar-chain-test.sh
+```
+
+Hasil: pemindai `/proc` menangkap eksekusi dari `/dev/shm` (`hitl-chain`, `T1059`/`T1105`) dan menunggu keputusan analis tanpa memutus proses OS secara membabi buta.
+
+## 5. PHISHING AUTO-BLOCK (Sinkhole)
+
 ```bash
 bash scripts/test-phishing.sh "http://testsafebrowsing.appspot.com/s/phishing.html"
 ```
-→ ~40 dtk (URLScan) → Telegram info + sinkhole. Bukti: `grep testsafebrowsing /etc/hosts` → `0.0.0.0 ...`.
-🗣️ *"GSB tandai phishing → domain di-sinkhole otomatis, korban tak bisa akses."*
 
-## 5️⃣ PHISHING — TOMBOL BLOKIR
-```bash
-bash scripts/test-phishing.sh "http://demoreview-phish-test.example.org/login"
-```
-→ Telegram **[Blokir] [Abaikan]** → **TAP "Blokir"** → sinkhole di `/etc/hosts`.
-🗣️ *"Sama seperti malware — phishing ambigu juga bisa diserahkan ke analis."*
+Hasil: GSB/URLScan menandai berbahaya -> `soar-agent` men-sinkhole domain ke `0.0.0.0` pada `/etc/hosts`.
 
 ---
 
-## 🔎 BUKTI (saat ditanya)
+## BUKTI CEPAT AUDIT & PAGINATION (>1.000 EVENT)
+
 ```bash
-docker exec single-node-wazuh.manager-1 grep malware-demo /var/ossec/logs/alerts/alerts.json | tail -1
-sudo tail -5 /var/ossec/logs/active-responses.log
+curl -fsS -H "Authorization: Bearer $FLEET_COMMAND_TOKEN" "http://127.0.0.1:8080/api/audit?verify=1" | head -c 400
+curl -fsS -H "Authorization: Bearer $FLEET_COMMAND_TOKEN" "http://127.0.0.1:8080/api/events/history?limit=10&offset=1050" | head -c 400
 ```
 
-## 🆘 TROUBLESHOOTING CEPAT
-| Gejala | Tindakan |
-|--------|----------|
-| Telegram lama (>1 mnt) | VT lambat — wajar, jelaskan (AI cloud 1-3 dtk) |
-| Notifikasi tak muncul | Cek workflow Active di n8n; `docker logs n8n --tail 20` |
-| Tombol diklik tak ada efek | `docker logs tg-callback-poller --tail 10` (harus "forwarded callback_query") |
-| Agent tak Active | `sudo systemctl restart wazuh-agent` |
-| **FIM rewel** → picu via webhook | lihat `docs/demo/KARTU-DEMO.md` §6 |
+## BERSIH-BERSIH PASCA-DEMO
 
-## 🧹 BERSIH-BERSIH SETELAH DEMO
 ```bash
-sudo sed -i '/WAZUH-SOAR-SINKHOLE/d' /etc/hosts
-rm -f ~/Downloads/malware-demo.com ~/Downloads/demoreview-*.txt ~/Downloads/foto-liburan.jpg
+sudo sed -i '/soar-sinkhole/d;/WAZUH-SOAR-SINKHOLE/d' /etc/hosts
+rm -f ~/Downloads/malware-demo.com ~/Downloads/demoreview-script.sh ~/Downloads/foto-liburan.jpg
 ```
-
----
-**Komponen:** Wazuh (SIEM/HIDS+AR) · n8n (orkestrasi) · VirusTotal/GSB/URLScan (intel) · HCNSEC (AI via API) · Telegram (notif+keputusan) · Tailscale (mesh). **2 agent:** ravi-zorin (Ubuntu) + rocky-server (Rocky 9).

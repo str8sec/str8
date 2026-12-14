@@ -12,8 +12,11 @@ Jalankan:
 """
 
 import importlib.util
+import io
+import json
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).with_name("fleet-tui.py")
 SPEC = importlib.util.spec_from_file_location("fleet_tui", MODULE_PATH)
@@ -99,6 +102,60 @@ class TestFleetTui(unittest.TestCase):
         res = ui.filter_events(events)
         self.assertEqual(len(res), 1)
         self.assertEqual(res[0]["severity"], "HIGH")
+
+    def test_token_resolution_and_bearer_headers(self):
+        class _DummyResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        env = {"FLEET_COMMAND_TOKEN": "cmd-tok", "SOAR_API_KEY": "soar_live_tok"}
+        self.assertEqual(T.resolve_token("cli-tok", env), "cli-tok")
+        self.assertEqual(T.resolve_token("", env), "cmd-tok")
+        self.assertEqual(T.resolve_token("", {"SOAR_API_KEY": "soar_live_tok"}), "soar_live_tok")
+        self.assertEqual(T.resolve_token("", {}), "")
+
+        captured = []
+
+        def fake_urlopen(req, timeout=0, context=None):
+            captured.append((req.full_url, dict(req.header_items())))
+            return _DummyResp(json.dumps({"ok": True}).encode("utf-8"))
+
+        with patch.object(T.urllib.request, "urlopen", side_effect=fake_urlopen):
+            res1 = T._get_json("http://127.0.0.1:8080/api/fleet", token="tui-bearer-token")
+            res2 = T._post_json("http://127.0.0.1:8080/api/heartbeat", {"id": "004"}, token="tui-bearer-token")
+
+        self.assertEqual(res1, {"ok": True})
+        self.assertEqual(res2, {"ok": True})
+        self.assertEqual(captured[0][1].get("Authorization"), "Bearer tui-bearer-token")
+        self.assertEqual(captured[1][1].get("Authorization"), "Bearer tui-bearer-token")
+
+    def test_resolve_health_rows_native_and_wazuh(self):
+        native_rows = dict(
+            T.resolve_health_rows(
+                {
+                    "n8n": True,
+                    "orchestrator_engine": "soar-flow",
+                    "indexer": True,
+                    "indexer_engine": "soar-indexer-rs",
+                    "misp": True,
+                    "alert_log": True,
+                    "gemini": True,
+                    "wazuh_enabled": False,
+                }
+            )
+        )
+        self.assertTrue(native_rows["Orkestrator (soar-flow)"])
+        self.assertTrue(native_rows["Indexer (soar-indexer-rs)"])
+        self.assertNotIn("Wazuh API (Legacy)", native_rows)
+
+        legacy_rows = dict(
+            T.resolve_health_rows({"wazuh_enabled": True, "wazuh_api": False, "n8n": True})
+        )
+        self.assertIn("Wazuh API (Legacy)", legacy_rows)
+        self.assertFalse(legacy_rows["Wazuh API (Legacy)"])
 
 
 if __name__ == "__main__":

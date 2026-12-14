@@ -7,7 +7,7 @@
 **Autonomous AI-Driven Security Orchestration, Automation, and Response Platform Built on Native Rust Core (`soar-agent` + `soar-indexer-rs` + `soar-flow`), Legacy Compatibility, and Human-in-the-Loop Governance**
 
 [![Status](https://img.shields.io/badge/status-active-success)](#)
-[![Release](https://img.shields.io/badge/release-v1.2.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v1.2.0)
+[![Release](https://img.shields.io/badge/release-v1.3.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v1.3.0)
 [![CI](https://github.com/str8sec/str8/actions/workflows/ci.yml/badge.svg)](https://github.com/str8sec/str8/actions/workflows/ci.yml)
 [![Architecture](https://img.shields.io/badge/architecture-Rust_Native_SOAR-006BB4)](#architecture)
 [![Orchestrator](https://img.shields.io/badge/str8--flow-Rust-000000?logo=rust&logoColor=white)](https://github.com/str8sec/str8-flow)
@@ -111,7 +111,7 @@ Four core architectural layers:
 
 | Layer | Components & Responsibilities |
 |-------|-------------------------------|
-| **Endpoint Fleet** | `soar-agent` v0.4.0 (Rust: FIM for `~/Downloads`, `~/Desktop`, USB; native `process_chain.rs` Sysmon Event ID 1 rules `110001-110044`; SHA-256 hashing; local Quarantine Vault + manifest heartbeat sync; on-demand scan; command ACKs) and optional `Wazuh Agent` (legacy/hybrid mode when `WAZUH_ENABLED=true`). |
+| **Endpoint Fleet** | `soar-agent` v0.4.0 (Rust: FIM for `~/Downloads`, `~/Desktop`, USB; cross-platform `process_chain.rs` Sysmon & Linux `/proc` rules `110001-110055`; SHA-256 hashing; local Quarantine Vault + manifest heartbeat sync; on-demand scan; command ACKs) and optional `Wazuh Agent` (legacy/hybrid mode when `WAZUH_ENABLED=true`). |
 | **Agentic Orchestration & AI** | `str8-flow` (Native Rust orchestrator, `5.49 MiB` idle RAM) / `n8n` (legacy compatibility), Multi-Provider AI Engine (dynamic Primary + Fallback LLM routing), and `soar_mcp_server.py` (MCP interface for external AI agents). |
 | **Control Plane & Threat Intel** | `fleet-monitor` (Python stdlib + modular [`scripts/fleet/`](scripts/fleet/): SQLite durable event store, differential TTL verdict cache, Active Response command queue, RBAC with `token_version` revalidation, M2M API keys), `soar-indexer-rs` (Rust Axum + SQLite WAL/FTS5 `:9200` indexer), `misp-index` (CIRCL OSINT feed), VirusTotal, MalwareBazaar, AlienVault OTX, Google Safe Browsing, and URLScan.io. |
 | **Dashboard & HITL Interface** | Next.js 16.5 `str8` Web UI (`WUI`), public zero-config agent installer portal (`/install`), `fleet-tui.py` (SSH curses TUI), and bidirectional Telegram Bot (`tg-callback-poller.py` + `alert-log.py`). |
