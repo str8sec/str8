@@ -10,12 +10,12 @@
 # (.node glibc) build di glibc, tidak di alpine/musl (layer cache lama di
 # alpine rusak -> "Cannot find module lightningcss.linux-x64-musl.node").
 # Runner tetap alpine (kecil): output standalone hanya JS, tanpa native exec.
-FROM node:24-slim AS deps
+FROM --platform=$BUILDPLATFORM node:24-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:24-slim AS builder
+FROM --platform=$BUILDPLATFORM node:24-slim AS builder
 ARG FLEET_API_URL=http://host.docker.internal:8080
 ARG CACHEBUST=1
 WORKDIR /app

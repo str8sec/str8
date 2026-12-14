@@ -33,11 +33,37 @@ Supported flags in [`deploy/selfhost/install.sh`](../../deploy/selfhost/install.
 - `--domain <fqdn>`: Enables the `caddy` profile (`80`/`443` automatic HTTPS) and sets `PUBLIC_SOAR_URL=https://<fqdn>`
 - `--port <port>` / `--bind <addr>`: Host port and bind address in HTTP mode (defaults `3000` / `127.0.0.1`)
 - `--email <email>`: Initial admin email (default `admin@str8.local`)
-- `--version <tag>` / `--registry <url>`: Container image tag and registry (defaults `latest` / `ghcr.io/str8sec`)
+- `--version <tag>` / `--registry <url>`: Container image tag and registry (defaults `latest` / `ghcr.io/str8sec`; pin a SemVer tag such as `--version 1.2.0` for production)
 - `--with-telegram`: Enables the `telegram` profile (`tg-callback-poller` and `health-monitor`)
 - `--no-start`: Generates `docker-compose.yml`, `Caddyfile`, and `.env` without pulling or starting containers
 
-All internal tokens are generated automatically into `.env` (`chmod 600`) and preserved across re-runs.
+Pre-built GHCR images support `linux/amd64` and `linux/arm64` hosts and bundle `soar-agent` binaries for Linux (`x86_64`), Windows (`x86_64`), and macOS (`arm64` and `x86_64`). All internal tokens are generated automatically into `.env` (`chmod 600`) and preserved across re-runs.
+
+### Backup & Restore (Self-Host Volumes)
+
+All persistent runtime state lives in `/opt/str8/.env` and three Docker named volumes (`str8_str8_state`, `str8_str8_indexer_data`, `str8_str8_flow_data` when installed in `/opt/str8`):
+
+```bash
+# Backup (run from /opt/str8, stop stack briefly for a clean SQLite snapshot)
+docker compose down
+mkdir -p /opt/str8-backups && cp .env /opt/str8-backups/.env
+PROJECT="$(basename "$PWD")"
+for vol in str8_state str8_indexer_data str8_flow_data; do
+  docker run --rm -v "${PROJECT}_${vol}:/src:ro" -v /opt/str8-backups:/dst alpine \
+    tar -czf "/dst/${vol}.tar.gz" -C /src .
+done
+docker compose up -d
+
+# Restore onto a fresh host (after running install.sh --no-start)
+cp /opt/str8-backups/.env /opt/str8/.env && chmod 600 /opt/str8/.env
+cd /opt/str8 && docker compose create
+PROJECT="$(basename "$PWD")"
+for vol in str8_state str8_indexer_data str8_flow_data; do
+  docker run --rm -v "${PROJECT}_${vol}:/dst" -v /opt/str8-backups:/src alpine \
+    tar -xzf "/src/${vol}.tar.gz" -C /dst
+done
+docker compose up -d
+```
 
 ## 2B. Source / Legacy Server Bootstrap (Wazuh + n8n)
 

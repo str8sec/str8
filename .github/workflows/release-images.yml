@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build-agent-binaries:
-    name: Build Endpoint Agent Binaries
+    name: Build Linux & Windows Agent Binaries
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -46,18 +46,52 @@ jobs:
           cargo build --release --target x86_64-pc-windows-gnu --manifest-path agent-rs/Cargo.toml
           cp agent-rs/target/x86_64-pc-windows-gnu/release/soar-agent.exe dist-bundle/soar-agent.exe
 
-      - name: Upload agent bundle artifact
+      - name: Upload Linux/Windows agent bundle
         uses: actions/upload-artifact@v4
         with:
-          name: soar-agent-bundle
+          name: soar-agent-bundle-linux-win
           path: dist-bundle/
           if-no-files-found: error
 
+  build-macos-agent-binaries:
+    name: Build macOS Agent Binaries
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain (arm64 + x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent-rs
+
+      - name: Build macOS universal binaries
+        run: |
+          mkdir -p dist-bundle-macos
+          cargo build --release --target aarch64-apple-darwin --manifest-path agent-rs/Cargo.toml
+          cp agent-rs/target/aarch64-apple-darwin/release/soar-agent dist-bundle-macos/soar-agent-macos-arm64
+          cp agent-rs/target/aarch64-apple-darwin/release/soar-agent dist-bundle-macos/soar-agent-macos
+          cargo build --release --target x86_64-apple-darwin --manifest-path agent-rs/Cargo.toml
+          cp agent-rs/target/x86_64-apple-darwin/release/soar-agent dist-bundle-macos/soar-agent-macos-x86_64
+
+      - name: Upload macOS agent bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: soar-agent-bundle-macos
+          path: dist-bundle-macos/
+          if-no-files-found: error
+
   publish-dashboard:
-    name: Publish str8-dashboard
+    name: Publish str8-dashboard (multi-arch)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - uses: docker/setup-qemu-action@v3
 
       - uses: docker/setup-buildx-action@v3
 
@@ -82,6 +116,7 @@ jobs:
         with:
           context: ./dashboard
           file: dashboard/Dockerfile
+          platforms: linux/amd64,linux/arm64
           build-args: |
             FLEET_API_URL=http://fleet-monitor:8080
           push: true
@@ -90,56 +125,29 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  publish-indexer:
-    name: Publish str8-indexer
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/str8-indexer
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=ref,event=tag
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=${{ inputs.tag || 'latest' }},enable=${{ github.event_name == 'workflow_dispatch' }}
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: ./soar-indexer-rs
-          file: soar-indexer-rs/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
   publish-control-plane:
-    name: Publish str8-control-plane
+    name: Publish str8-control-plane (multi-arch)
     runs-on: ubuntu-latest
-    needs: [build-agent-binaries]
+    needs: [build-agent-binaries, build-macos-agent-binaries]
     steps:
       - uses: actions/checkout@v7
 
-      - name: Download agent binaries
+      - name: Download Linux and Windows agent binaries
         uses: actions/download-artifact@v4
         with:
-          name: soar-agent-bundle
+          name: soar-agent-bundle-linux-win
           path: deploy/bundle
 
-      - name: Set executable bit on Linux agent binary
-        run: chmod +x deploy/bundle/soar-agent || true
+      - name: Download macOS agent binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: soar-agent-bundle-macos
+          path: deploy/bundle
+
+      - name: Set executable permissions on Unix agent binaries
+        run: chmod +x deploy/bundle/soar-agent deploy/bundle/soar-agent-macos* || true
+
+      - uses: docker/setup-qemu-action@v3
 
       - uses: docker/setup-buildx-action@v3
 
@@ -164,6 +172,7 @@ jobs:
         with:
           context: .
           file: deploy/selfhost/Dockerfile.control-plane
+          platforms: linux/amd64,linux/arm64
           build-args: |
             AGENT_BUNDLE_DIR=deploy/bundle
           push: true
@@ -172,9 +181,106 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  publish-flow:
-    name: Publish str8-flow
+  build-indexer:
+    name: Build str8-indexer (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: repo
+        run: echo "image=ghcr.io/$(printf '%s' '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/str8-indexer" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./soar-indexer-rs
+          file: soar-indexer-rs/Dockerfile
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=indexer-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=indexer-${{ matrix.platform }}
+
+      - name: Export image digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-indexer-${{ strategy.job-index }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-indexer:
+    name: Merge str8-indexer manifest
     runs-on: ubuntu-latest
+    needs: [build-indexer]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-indexer-*
+          path: /tmp/digests
+          merge-multiple: true
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/str8-indexer
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=tag
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=${{ inputs.tag || 'latest' }},enable=${{ github.event_name == 'workflow_dispatch' }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Create and push multi-arch manifest list
+        run: |
+          set -euo pipefail
+          IMAGE="$(jq -r '.tags[0] | split(":")[0]' <<< "$DOCKER_METADATA_OUTPUT_JSON")"
+          mapfile -t TAG_ARGS < <(jq -r '.tags[] | ("-t", .)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          SOURCES=()
+          for f in /tmp/digests/*; do
+            SOURCES+=("${IMAGE}@sha256:$(basename "$f")")
+          done
+          docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCES[@]}"
+
+  build-flow:
+    name: Build str8-flow (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
     steps:
       - name: Checkout str8sec/str8-flow
         uses: actions/checkout@v7
@@ -182,7 +288,50 @@ jobs:
           repository: str8sec/str8-flow
           path: str8-flow-src
 
+      - id: repo
+        run: echo "image=ghcr.io/$(printf '%s' '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/str8-flow" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./str8-flow-src
+          file: str8-flow-src/Dockerfile
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=flow-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=flow-${{ matrix.platform }}
+
+      - name: Export image digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-flow-${{ strategy.job-index }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-flow:
+    name: Merge str8-flow manifest
+    runs-on: ubuntu-latest
+    needs: [build-flow]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-flow-*
+          path: /tmp/digests
+          merge-multiple: true
 
       - uses: docker/login-action@v3
         with:
@@ -201,12 +350,15 @@ jobs:
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=${{ inputs.tag || 'latest' }},enable=${{ github.event_name == 'workflow_dispatch' }}
 
-      - uses: docker/build-push-action@v6
-        with:
-          context: ./str8-flow-src
-          file: str8-flow-src/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Create and push multi-arch manifest list
+        run: |
+          set -euo pipefail
+          IMAGE="$(jq -r '.tags[0] | split(":")[0]' <<< "$DOCKER_METADATA_OUTPUT_JSON")"
+          mapfile -t TAG_ARGS < <(jq -r '.tags[] | ("-t", .)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          SOURCES=()
+          for f in /tmp/digests/*; do
+            SOURCES+=("${IMAGE}@sha256:$(basename "$f")")
+          done
+          docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCES[@]}"

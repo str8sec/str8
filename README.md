@@ -7,7 +7,7 @@
 **Autonomous AI-Driven Security Orchestration, Automation, and Response Platform Built on Native Rust Core (`soar-agent` + `soar-indexer-rs` + `soar-flow`), Legacy Compatibility, and Human-in-the-Loop Governance**
 
 [![Status](https://img.shields.io/badge/status-active-success)](#)
-[![Release](https://img.shields.io/badge/release-v1.1.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v1.1.0)
+[![Release](https://img.shields.io/badge/release-v1.2.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v1.2.0)
 [![CI](https://github.com/str8sec/str8/actions/workflows/ci.yml/badge.svg)](https://github.com/str8sec/str8/actions/workflows/ci.yml)
 [![Architecture](https://img.shields.io/badge/architecture-Rust_Native_SOAR-006BB4)](#architecture)
 [![Orchestrator](https://img.shields.io/badge/str8--flow-Rust-000000?logo=rust&logoColor=white)](https://github.com/str8sec/str8-flow)
@@ -176,7 +176,7 @@ curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/i
 curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | sudo bash -s -- --domain str8.yourcompany.com
 ```
 
-To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. Day-2 updates run with:
+To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. To pin a specific SemVer release instead of `latest`, pass `--version 1.2.0` (multi-arch `linux/amd64` and `linux/arm64`, with bundled Linux, Windows, and macOS endpoint binaries). Day-2 updates run with:
 
 ```bash
 docker compose pull && docker compose up -d
