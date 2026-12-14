@@ -31,6 +31,14 @@ echo "============================================================"
 
 HOSTNAME_VAL="$(hostname | tr -cd 'a-zA-Z0-9._-' | cut -c1-48)"
 ARCH_VAL="$(uname -m)"
+case "$ARCH_VAL" in
+  x86_64|amd64) BIN_ASSET="soar-agent" ;;
+  aarch64|arm64) BIN_ASSET="soar-agent-linux-arm64" ;;
+  *)
+    echo "[x] Arsitektur Linux '$ARCH_VAL' belum didukung (tersedia: x86_64, aarch64/arm64)."
+    exit 1
+    ;;
+esac
 
 kv_get() {{
   printf '%s\\n' "$1" | sed -n "s/^$2=//p" | head -n 1
@@ -76,11 +84,11 @@ if [ -z "$AGENT_ID" ] || [ -z "$POLL_TOKEN" ]; then
   exit 1
 fi
 
-echo "[3/5] Mengunduh & memverifikasi binary soar-agent..."
+echo "[3/5] Mengunduh & memverifikasi binary ${{BIN_ASSET}} (${{ARCH_VAL}})..."
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
-curl -fsSL -o "${{TMP_DIR}}/soar-agent" "${{SERVER_URL}}/api/installer/download/soar-agent"
-EXPECTED_SHA="$(curl -fsSL "${{SERVER_URL}}/api/installer/checksum/soar-agent" | tr -d '[:space:]')"
+curl -fsSL -o "${{TMP_DIR}}/soar-agent" "${{SERVER_URL}}/api/installer/download/${{BIN_ASSET}}"
+EXPECTED_SHA="$(curl -fsSL "${{SERVER_URL}}/api/installer/checksum/${{BIN_ASSET}}" | tr -d '[:space:]')"
 if ! printf '%s' "$EXPECTED_SHA" | grep -qE '^[0-9a-fA-F]{{64}}$'; then
   echo "[x] Gagal mengambil checksum SHA-256 yang valid dari server."
   exit 1
@@ -347,11 +355,21 @@ if [ ! -f "$BINARY_PATH" ] && [ ! -f "${{TOKEN_DIR}}/fleet.token" ]; then
   exit 1
 fi
 
-echo "[1/4] Mengunduh & memverifikasi biner soar-agent versi terbaru..."
+ARCH_VAL="$(uname -m)"
+case "$ARCH_VAL" in
+  x86_64|amd64) BIN_ASSET="soar-agent" ;;
+  aarch64|arm64) BIN_ASSET="soar-agent-linux-arm64" ;;
+  *)
+    echo "[x] Arsitektur Linux '$ARCH_VAL' belum didukung (tersedia: x86_64, aarch64/arm64)."
+    exit 1
+    ;;
+esac
+
+echo "[1/4] Mengunduh & memverifikasi biner ${{BIN_ASSET}} (${{ARCH_VAL}}) versi terbaru..."
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
-curl -fsSL -o "${{TMP_DIR}}/soar-agent" "${{SERVER_URL}}/api/installer/download/soar-agent"
-EXPECTED_SHA="$(curl -fsSL "${{SERVER_URL}}/api/installer/checksum/soar-agent" | tr -d '[:space:]')"
+curl -fsSL -o "${{TMP_DIR}}/soar-agent" "${{SERVER_URL}}/api/installer/download/${{BIN_ASSET}}"
+EXPECTED_SHA="$(curl -fsSL "${{SERVER_URL}}/api/installer/checksum/${{BIN_ASSET}}" | tr -d '[:space:]')"
 if ! printf '%s' "$EXPECTED_SHA" | grep -qE '^[0-9a-fA-F]{{64}}$'; then
   echo "[x] Gagal mengambil checksum SHA-256 yang valid dari server."
   exit 1

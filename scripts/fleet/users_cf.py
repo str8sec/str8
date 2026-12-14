@@ -25,6 +25,16 @@ CF_SYNC_STATE = {
 }
 
 
+def web_first_run_setup_allowed():
+    """Return True when empty-user WUI onboarding is explicitly enabled."""
+    return os.environ.get("FLEET_WEB_FIRST_RUN_SETUP", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
 def init_default_users(conn, events_db_path, hash_password_fn=_fleet_sec.hash_password):
     try:
         cur = conn.execute("SELECT count(*) FROM users")
@@ -41,6 +51,12 @@ def init_default_users(conn, events_db_path, hash_password_fn=_fleet_sec.hash_pa
             or os.environ.get("ADMIN_INITIAL_PASSWORD")
             or ""
         ).strip()
+        if not init_pw and web_first_run_setup_allowed():
+            print(
+                "FIRST-RUN SETUP MODE: no users configured; waiting for WUI admin account setup",
+                flush=True,
+            )
+            return
         generated = False
         if not init_pw:
             init_pw = secrets.token_urlsafe(18)
@@ -119,6 +135,79 @@ def user_by_identity(db_fn, email="", username=""):
     except Exception as e:
         print(f"user_by_identity error: {e}", flush=True)
         return None
+
+
+def user_setup_status(db_fn):
+    """Return whether browser first-run admin setup is currently required."""
+    try:
+        with closing(db_fn()) as conn:
+            count = int(conn.execute("SELECT count(*) FROM users").fetchone()[0])
+        return {
+            "setup_required": bool(count == 0 and web_first_run_setup_allowed()),
+            "user_count": count,
+        }
+    except Exception as e:
+        print(f"user_setup_status error: {e}", flush=True)
+        return {"setup_required": False, "user_count": -1}
+
+
+def user_setup_create_first_admin(
+    db_fn,
+    username,
+    password,
+    email="",
+    name="",
+    hash_password_fn=_fleet_sec.hash_password,
+):
+    """Atomically create the initial admin user when the users table is empty."""
+    if not web_first_run_setup_allowed():
+        raise PermissionError("Setup admin melalui web tidak diaktifkan")
+    clean_username = (username or "").strip().lower()
+    if not re.fullmatch(r"^[a-zA-Z0-9_.-]{3,32}$", clean_username):
+        raise ValueError("Username harus 3-32 karakter alfanumerik (._- diperbolehkan)")
+    if not password or len(password) < 8:
+        raise ValueError("Password minimal 8 karakter")
+    clean_email = (email or "").strip().lower()[:120]
+    if clean_email and not re.fullmatch(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
+        raise ValueError("Format email tidak valid")
+    clean_name = (name or clean_username).strip()[:100]
+    now_iso = datetime.now(WITA).isoformat()
+    pass_hash = hash_password_fn(password)
+
+    with closing(db_fn()) as conn:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            count = int(conn.execute("SELECT count(*) FROM users").fetchone()[0])
+            if count > 0:
+                conn.execute("ROLLBACK")
+                raise RuntimeError("Setup awal sudah selesai karena akun admin sudah tersedia")
+            conn.execute(
+                """INSERT INTO users (id, username, password_hash, role, email, name, created_at, last_login_at, active)
+                VALUES (?, ?, ?, 'admin', ?, ?, ?, ?, 1)""",
+                ("usr_admin", clean_username, pass_hash, clean_email, clean_name, now_iso, now_iso),
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+
+    return {
+        "id": "usr_admin",
+        "username": clean_username,
+        "role": "admin",
+        "email": clean_email,
+        "name": clean_name,
+        "created_at": now_iso,
+        "last_login_at": now_iso,
+        "active": True,
+        "totp_enabled": False,
+        "totp_enabled_at": None,
+        "token_version": 1,
+    }
 
 
 def user_list(db_fn):

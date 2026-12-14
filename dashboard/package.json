@@ -20,9 +20,10 @@
     "test:2fa": "node --test --experimental-strip-types src/app/api/auth/2fa/route.test.ts",
     "test:mfa": "node --test --experimental-strip-types src/app/api/auth/mfa/route.test.ts",
     "test:logout": "node --test --experimental-strip-types src/app/api/auth/logout/route.test.ts",
+    "test:setup": "node --test --experimental-strip-types src/app/api/auth/setup/route.test.ts",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "check": "npm run test:commands && npm run test:placeholder && npm run test:events && npm run test:session && npm run test:session-rate && npm run test:rbac && npm run test:2fa && npm run test:mfa && npm run test:logout && npm run lint && npm run typecheck && npm run build"
+    "check": "npm run test:commands && npm run test:placeholder && npm run test:events && npm run test:session && npm run test:session-rate && npm run test:rbac && npm run test:2fa && npm run test:mfa && npm run test:logout && npm run test:setup && npm run lint && npm run typecheck && npm run build"
   },
   "dependencies": {
     "next": "^16.5.0",

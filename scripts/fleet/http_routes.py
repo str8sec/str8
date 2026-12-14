@@ -330,6 +330,12 @@ def handle_get(h, parsed, fm):
         username = qs.get("username", [""])[0].strip()
         h._json(200, {"user": fm._user_by_identity(email=email, username=username)})
         return
+    if path == "/api/auth/setup":
+        if not fm._bearer_matches(h.headers, fm.FLEET_COMMAND_TOKEN):
+            h._unauthorized()
+            return
+        h._json(200, fm._user_setup_status())
+        return
     if path == "/api/auth/mfa/status":
         if not fm._bearer_matches(h.headers, fm.FLEET_COMMAND_TOKEN):
             h._unauthorized()
@@ -427,6 +433,7 @@ def _get_enroll_and_settings(h, parsed, fm):
         return True
     if path in (
         "/api/installer/download/soar-agent",
+        "/api/installer/download/soar-agent-linux-arm64",
         "/api/installer/download/soar-agent.exe",
         "/api/installer/download/soar-agent-macos",
         "/api/installer/download/soar-agent-macos-arm64",
@@ -447,6 +454,7 @@ def _get_enroll_and_settings(h, parsed, fm):
         return True
     if path in (
         "/api/installer/checksum/soar-agent",
+        "/api/installer/checksum/soar-agent-linux-arm64",
         "/api/installer/checksum/soar-agent.exe",
         "/api/installer/checksum/soar-agent-macos",
         "/api/installer/checksum/soar-agent-macos-arm64",
@@ -510,7 +518,7 @@ def handle_post(h, parsed, fm):
         _post_keys(h, path, fm)
     elif path == "/api/users":
         _post_users(h, fm)
-    elif path in ("/api/auth/login", "/api/auth/mfa/setup", "/api/auth/mfa/verify"):
+    elif path in ("/api/auth/setup", "/api/auth/login", "/api/auth/mfa/setup", "/api/auth/mfa/verify"):
         _post_auth(h, path, fm)
     elif path in (
         "/api/enroll/request",
@@ -1133,6 +1141,45 @@ def _post_auth(h, path, fm):
         return
     data, err = h._read_json(max_bytes=8192)
     if err:
+        return
+    if path == "/api/auth/setup":
+        actor_ip = str(data.get("actor_ip") or h.client_address[0])
+        rl_key = f"setup:{actor_ip}"
+        if not fm._check_login_rate_limit(rl_key):
+            h._json(429, {"error": "Terlalu banyak percobaan setup awal. Coba lagi nanti."})
+            return
+        try:
+            username = str(data.get("username", "admin")).strip() or "admin"
+            password = str(data.get("password", ""))
+            email = str(data.get("email", "")).strip()
+            name = str(data.get("name", "")).strip()
+            user = fm._user_setup_create_first_admin(
+                username=username,
+                password=password,
+                email=email,
+                name=name,
+            )
+            fm._clear_login_failures(rl_key)
+            fm._record_audit(
+                "auth.setup.first_admin",
+                target=user.get("username", username),
+                status="ok",
+                actor=user.get("email") or user.get("username") or username,
+                role="admin",
+                ip=actor_ip,
+            )
+            h._json(201, {"success": True, "user": user})
+        except PermissionError as pe:
+            fm._record_login_failure(rl_key)
+            h._json(403, {"error": str(pe)})
+        except RuntimeError as re_err:
+            fm._record_login_failure(rl_key)
+            h._json(409, {"error": str(re_err)})
+        except ValueError as ve:
+            fm._record_login_failure(rl_key)
+            h._json(400, {"error": str(ve)})
+        except Exception as e:
+            h._json(500, {"error": str(e)})
         return
     if path == "/api/auth/login":
         try:

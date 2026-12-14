@@ -13,6 +13,7 @@
 #   --port <port>        Dashboard host port for HTTP mode (default: 3000)
 #   --bind <addr>        Dashboard bind address for HTTP mode (default: 127.0.0.1)
 #   --email <email>      Initial admin email (default: admin@str8.local)
+#   --web-setup          Create the first admin account in the browser WUI instead of generating a password
 #   --version <tag>      Container image tag (default: latest)
 #   --registry <url>     Container image registry prefix (default: ghcr.io/str8sec)
 #   --with-telegram      Enable Telegram HITL poller and health-monitor profile
@@ -40,6 +41,7 @@ ADMIN_EMAIL="admin@str8.local"
 IMAGE_VERSION="latest"
 IMAGE_REGISTRY="ghcr.io/str8sec"
 WITH_TELEGRAM=0
+WEB_SETUP=0
 NO_PULL=0
 NO_START=0
 
@@ -101,6 +103,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --with-telegram)
       WITH_TELEGRAM=1
+      shift
+      ;;
+    --web-setup)
+      WEB_SETUP=1
       shift
       ;;
     --no-pull)
@@ -265,9 +271,14 @@ CUR_ADMIN_PW="$(read_env_val STR8_ADMIN_PASSWORD)"
 ADMIN_PW_GENERATED=0
 if [ -n "$CUR_ADMIN_PW" ]; then
   STR8_ADMIN_PASSWORD="$CUR_ADMIN_PW"
+  FLEET_WEB_FIRST_RUN_SETUP="false"
+elif [ "$WEB_SETUP" -eq 1 ]; then
+  STR8_ADMIN_PASSWORD=""
+  FLEET_WEB_FIRST_RUN_SETUP="true"
 else
   STR8_ADMIN_PASSWORD="$(rand_alnum20)"
   ADMIN_PW_GENERATED=1
+  FLEET_WEB_FIRST_RUN_SETUP="true"
 fi
 
 CUR_POLL_TOKENS="$(read_env_val FLEET_AGENT_POLL_TOKENS_JSON)"
@@ -375,6 +386,7 @@ STR8_RETENTION_DAYS=${RETENTION_DAYS}
 # --- Initial Dashboard Admin Account ---
 STR8_ADMIN_EMAIL=${ADMIN_EMAIL}
 STR8_ADMIN_PASSWORD=${STR8_ADMIN_PASSWORD}
+FLEET_WEB_FIRST_RUN_SETUP=${FLEET_WEB_FIRST_RUN_SETUP}
 
 # --- Auto-Generated Internal Secrets ---
 FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN}
@@ -457,11 +469,15 @@ printf '============================================================\n'
 printf '  str8 Self-Host Stack is Ready\n'
 printf '============================================================\n'
 printf '  Dashboard URL : %s\n' "$PUBLIC_SOAR_URL"
-printf '  Admin Username: admin (or %s)\n' "$ADMIN_EMAIL"
-if [ "$ADMIN_PW_GENERATED" -eq 1 ]; then
-  printf '  Admin Password: %s\n' "$STR8_ADMIN_PASSWORD"
+if [ "$WEB_SETUP" -eq 1 ] && [ -z "$STR8_ADMIN_PASSWORD" ]; then
+  printf '  Admin Setup   : Open %s in your browser to create the first admin account\n' "$PUBLIC_SOAR_URL"
 else
-  printf '  Admin Password: (unchanged from existing .env)\n'
+  printf '  Admin Username: admin (or %s)\n' "$ADMIN_EMAIL"
+  if [ "$ADMIN_PW_GENERATED" -eq 1 ]; then
+    printf '  Admin Password: %s\n' "$STR8_ADMIN_PASSWORD"
+  else
+    printf '  Admin Password: (unchanged from existing .env)\n'
+  fi
 fi
 printf '  Agent Portal  : %s/install\n' "$PUBLIC_SOAR_URL"
 printf '  Install Dir   : %s\n' "$TARGET_DIR"

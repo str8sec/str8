@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
-import { AuthProvider, LoginGate, MfaChallengeGate, useAuth } from '@/components/AuthContext';
+import { AuthProvider, FirstRunSetupGate, LoginGate, MfaChallengeGate, useAuth } from '@/components/AuthContext';
 import { Str8Header } from '@/components/str8/Str8Header';
 import { Str8Sidebar } from '@/components/str8/Str8Sidebar';
 import { ModulesHub } from '@/components/str8/ModulesHub';
@@ -107,7 +107,7 @@ export default function Home() {
 }
 
 function DashboardShell() {
-  const { authenticated, mfaRequired, loading: authLoading, role } = useAuth();
+  const { authenticated, mfaRequired, setupRequired, loading: authLoading, role } = useAuth();
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#FAFBFD] flex items-center justify-center text-[13px] text-[#535966]">
@@ -117,6 +117,9 @@ function DashboardShell() {
   }
   if (mfaRequired) {
     return <MfaChallengeGate />;
+  }
+  if (setupRequired) {
+    return <FirstRunSetupGate />;
   }
   if (!authenticated || !role) {
     return <LoginGate />;

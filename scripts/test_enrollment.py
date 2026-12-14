@@ -126,7 +126,8 @@ class TestAgentEnrollment(unittest.TestCase):
         # Test update scripts
         sh_update = fm._generate_linux_update_script(origin)
         self.assertIn(origin, sh_update)
-        self.assertIn("/api/installer/download/soar-agent", sh_update)
+        self.assertIn("/api/installer/download/${BIN_ASSET}", sh_update)
+        self.assertIn('BIN_ASSET="soar-agent"', sh_update)
         self.assertIn("systemctl restart soar-agent", sh_update)
         self.assertNotIn("/api/enroll/request", sh_update)
 
@@ -236,6 +237,60 @@ class TestAgentEnrollment(unittest.TestCase):
             txt = (repo_root / rel).read_text(encoding="utf-8")
             for flag in required_flags:
                 self.assertIn(flag, txt, msg=f"Missing {flag} in {rel}")
+
+    def test_linux_arm64_installer_and_update_scripts(self):
+        import hashlib
+        import subprocess
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        origin = "https://str8.example.com"
+        for script in (
+            fm._generate_linux_installer_script(origin),
+            fm._generate_linux_update_script(origin),
+            fm._generate_macos_installer_script(origin),
+            fm._generate_macos_update_script(origin),
+        ):
+            res = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+        linux_install = fm._generate_linux_installer_script(origin)
+        linux_update = fm._generate_linux_update_script(origin)
+        self.assertIn("soar-agent-linux-arm64", linux_install)
+        self.assertIn("soar-agent-linux-arm64", linux_update)
+        self.assertIn("aarch64|arm64", linux_install)
+        self.assertIn("aarch64|arm64", linux_update)
+
+        with tempfile.TemporaryDirectory() as bin_dir:
+            arm64_bin = Path(bin_dir) / "soar-agent-linux-arm64"
+            payload = b"#!/bin/sh\necho arm64-test\n"
+            arm64_bin.write_bytes(payload)
+            expected_sha = hashlib.sha256(payload).hexdigest()
+
+            orig_finder = fm._find_installer_binary
+            fm._find_installer_binary = lambda name: str(arm64_bin) if name == "soar-agent-linux-arm64" else None
+            server = ThreadingHTTPServer(("127.0.0.1", 0), fm.Handler)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/api/installer/download/soar-agent-linux-arm64",
+                    timeout=5,
+                ) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.read(), payload)
+                with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/api/installer/checksum/soar-agent-linux-arm64",
+                    timeout=5,
+                ) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.read().decode("ascii").strip(), expected_sha)
+            finally:
+                fm._find_installer_binary = orig_finder
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":

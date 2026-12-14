@@ -250,6 +250,20 @@ class SelfHostInstallerTests(unittest.TestCase):
             self.assertEqual(env2["PUBLIC_ENROLL_URL"], "http://20.11.58.25:3000")
             self.assertIn("http://20.11.58.25:3000", env2["DASHBOARD_ALLOWED_ORIGINS"])
 
+    def test_web_setup_leaves_admin_password_empty_and_enables_first_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "str8-web-setup"
+            res = subprocess.run(
+                ["bash", str(INSTALL_SH), "--dir", str(target), "--web-setup", "--no-start"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
+            env = _parse_env(target / ".env")
+            self.assertEqual(env["STR8_ADMIN_PASSWORD"], "")
+            self.assertEqual(env["FLEET_WEB_FIRST_RUN_SETUP"], "true")
+
     def test_readme_has_no_personal_domain(self) -> None:
         readme = README_PATH.read_text(encoding="utf-8")
         self.assertNotIn("raviarnan.dev", readme)

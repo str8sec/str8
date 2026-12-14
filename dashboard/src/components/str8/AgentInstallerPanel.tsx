@@ -47,11 +47,11 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
   > = {
     linux: {
       code: `curl -sSL ${installerOrigin}/api/enroll/script?os=linux | sudo bash`,
-      helper: 'Jalankan sebagai root atau sudo. Otomatis memasang unit systemd/OpenRC dan menunggu approval Admin.',
+      helper: 'Jalankan sebagai root atau sudo. Mendukung x86_64 & ARM64 (aarch64), otomatis memasang unit systemd/OpenRC dan menunggu approval Admin.',
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'install-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
-      binLabel: 'soar-agent (Linux x86_64)',
+      binLabel: 'soar-agent (Linux x86_64 / ARM64)',
     },
     windows: {
       code: `irm ${installerOrigin}/api/enroll/script?os=windows | iex`,
@@ -84,11 +84,11 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
   > = {
     linux: {
       code: `curl -sSL ${installerOrigin}/api/enroll/script?os=linux&action=update | sudo bash`,
-      helper: 'Jalankan sebagai root atau sudo. Memperbarui biner soar-agent di /usr/local/bin/soar-agent dan me-restart service tanpa mengubah token atau meminta persetujuan ulang.',
+      helper: 'Jalankan sebagai root atau sudo. Mendukung x86_64 & ARM64 (aarch64), memperbarui biner soar-agent di /usr/local/bin/soar-agent dan me-restart service tanpa mengubah token.',
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'update-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
-      binLabel: 'soar-agent (Linux x86_64)',
+      binLabel: 'soar-agent (Linux x86_64 / ARM64)',
     },
     windows: {
       code: `irm ${installerOrigin}/api/enroll/script?os=windows&action=update | iex`,

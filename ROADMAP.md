@@ -225,15 +225,22 @@ Hasil tes end-to-end 16 Sep: semua workflow n8n (Deteksi Malware, Deteksi Phishi
 | Kecil | **Hash event tidak link ke VT/OTX** — tiap event punya `hash`, dashboard belum buat tautan `https://virustotal.com/gui/file/<hash>` | I | 1 baris | ✅ **SELESAI (2026-09-16)** — kolom "Hash (VT)" link ke VirusTotal di SecurityEventsDashboard |
 | Rendah (berat) | **SCA module `soon`** (`ModulesHub.tsx`) — butuh polling Wazuh SCA endpoint, tapi soar-agent bukan Wazuh agent (tak ada isi SCA) | I/G | sedang | ⬜ Arsipkan; SCA relevan kalau ada agent Wazuh sungguhan |
 
-## Milestone v1.3.0 (Backlog Pasca-TA)
+## Milestone v1.3.0 (Backlog & Progres Pasca-TA)
 
 Catatan arsitektur dan pemeliharaan untuk milestone pasca-sidang Tugas Akhir:
 
 - **Quick win selesai (v1.2.0)**: pinning commit SHA `str8sec/str8-flow` (`62a289762d85e4b248c577fc828228f700f3f571`) di `.github/workflows/release-images.yml` agar build multi-arch deterministik dan bebas version drift.
-- **Modularisasi file inti**: pecah `agent-rs/src/main.rs` (~3.255 baris) ke modul terpisah (`fim.rs`, `quarantine.rs`, `canary.rs`, `comms.rs`, `sinkhole.rs`) dan tuntaskan ekstraksi modul tersisa di `scripts/fleet-monitor.py` (~3.007 baris).
+- **Modularisasi file inti (Selesai sebagian besar)**:
+  - `agent-rs/src/main.rs` (`3.255` -> `1.400` baris, termasuk unit test) dipecah ke modul `fim.rs`, `canary.rs`, `phishing.rs`, `sinkhole.rs`, `quarantine.rs`, `scanner.rs`, dan `comms.rs`.
+  - `scripts/fleet-monitor.py` (`3.017` -> `~2.530` baris) mengekstrak `scripts/fleet/api_keys.py` dan `scripts/fleet/settings_store.py` (melengkapi `indexer.py`, `http_routes.py`, `users_cf.py`, `enrollment.py`, `soc_ops.py`, `ai_providers.py`, `scan_enrichment.py`).
+- **Peningkatan self-host & onboarding**:
+  - **Selesai**: *First-Run Create Admin Account* langsung di WUI (`FirstRunSetupGate`, `GET/POST /api/auth/setup`, `install.sh --web-setup`, `FLEET_WEB_FIRST_RUN_SETUP=true` default di `docker-compose.selfhost.yml`).
+  - **Selesai**: target binary endpoint `linux/arm64` (`aarch64`) di `release-images.yml`, `http_routes.py`, dan deteksi arsitektur otomatis di `installers.py` + `AgentInstallerPanel.tsx`.
+  - **Sisa**: dukungan konfigurasi Telegram HITL langsung via WUI tanpa akses SSH (menunggu dukungan runtime-config di `str8-flow`).
+- **Threat model & lisensi**:
+  - **Selesai**: dokumentasi threat model dan batasan user-space agent (`docs/en/THREAT-MODEL.md`, mencakup DoH, IP hardcoded, batas tamper protection tanpa kernel driver/eBPF, dan trust boundaries control plane).
+  - **Sisa**: evaluasi kebijakan lisensi (dual-license, AGPL-3.0, atau CLA) bila menerima PR eksternal atau meluncurkan str8 Cloud.
 - **Deprekasi jalur legacy**: pisahkan atau deprecate jalur `n8n` + `Wazuh` setelah sidang TA selesai (dipertahankan sementara sebagai baseline pembanding BAB IV).
-- **Peningkatan self-host & onboarding**: tambahkan *First-Run Create Admin Account* langsung di WUI browser (ala n8n), tambah target binary endpoint `linux/arm64` (`aarch64`), serta dukung konfigurasi Telegram HITL tanpa akses SSH.
-- **Threat model & lisensi**: dokumentasikan batasan user-space agent secara eksplisit (DNS-over-HTTPS, IP hardcoded, tamper protection tanpa kernel driver/eBPF), serta evaluasi kebijakan lisensi (dual-license, AGPL-3.0, atau CLA) bila menerima PR eksternal atau meluncurkan str8 Cloud.
 
 ## Prinsip arah tesis
 > SOAR open-source yang **confidence-based, transparan, dan sadar-degradasi** untuk menekan alert fatigue tanpa silent-failure — dengan human-in-the-loop yang dapat dipertanggungjawabkan.

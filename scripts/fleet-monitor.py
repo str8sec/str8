@@ -46,6 +46,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from fleet import ai_providers as _fleet_ai  # noqa: E402
+from fleet import api_keys as _fleet_api_keys  # noqa: E402
 from fleet import enrollment as _fleet_enroll  # noqa: E402
 from fleet import http_routes as _fleet_routes  # noqa: E402
 from fleet import indexer as _fleet_indexer  # noqa: E402
@@ -53,6 +54,7 @@ from fleet import installers as _fleet_installers  # noqa: E402
 from fleet import locks as _fleet_locks  # noqa: E402
 from fleet import scan_enrichment as _fleet_scan  # noqa: E402
 from fleet import security as _fleet_sec  # noqa: E402
+from fleet import settings_store as _fleet_settings  # noqa: E402
 from fleet import soc_ops as _fleet_soc  # noqa: E402
 from fleet import totp as _fleet_totp  # noqa: E402
 from fleet import users_cf as _fleet_users  # noqa: E402
@@ -1768,330 +1770,52 @@ def _event_store_query(since=None, until=None, severity=None, agent_id=None, q=N
 
 
 def _hash_api_key(token):
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return _fleet_api_keys.hash_api_key(token)
 
 
 def _api_key_create(name, scopes):
-    clean_name = (name or "AI Agent").strip()[:100]
-    valid_scopes = [
-        s.strip()
-        for s in (scopes or [])
-        if s.strip() in ("read:fleet", "read:intel", "write:actions", "write:investigations", "*")
-    ]
-    if not valid_scopes:
-        valid_scopes = ["read:fleet", "read:intel"]
-    scopes_str = ",".join(valid_scopes)
-
-    raw_token = f"soar_live_{secrets.token_hex(24)}"
-    key_hash = _hash_api_key(raw_token)
-    prefix = f"{raw_token[:16]}...{raw_token[-4:]}"
-    key_id = f"key_{uuid.uuid4().hex[:12]}"
-    created_at = datetime.now(WITA).isoformat()
-
-    with closing(_db()) as conn, conn:
-        conn.execute(
-            """INSERT INTO api_keys
-            (id, name, key_hash, prefix, scopes, created_at, last_used_at, revoked)
-            VALUES (?, ?, ?, ?, ?, ?, NULL, 0)""",
-            (key_id, clean_name, key_hash, prefix, scopes_str, created_at),
-        )
-
-    return {
-        "id": key_id,
-        "name": clean_name,
-        "token": raw_token,
-        "prefix": prefix,
-        "scopes": valid_scopes,
-        "created_at": created_at,
-    }
+    return _fleet_api_keys.api_key_create(_db, name, scopes)
 
 
 def _api_key_list(include_revoked=False):
-    try:
-        where_clause = "" if include_revoked else "WHERE revoked = 0"
-        with closing(_db()) as conn:
-            rows = conn.execute(
-                f"""SELECT id, name, prefix, scopes, created_at, last_used_at, revoked
-                FROM api_keys {where_clause} ORDER BY created_at DESC"""
-            ).fetchall()
-        return [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "prefix": r["prefix"],
-                "scopes": [s.strip() for s in r["scopes"].split(",") if s.strip()],
-                "created_at": r["created_at"],
-                "last_used_at": r["last_used_at"],
-                "revoked": bool(r["revoked"]),
-            }
-            for r in rows
-        ]
-    except Exception as e:
-        print(f"api_key_list error: {e}", flush=True)
-        return []
+    return _fleet_api_keys.api_key_list(_db, include_revoked=include_revoked)
 
 
 def _api_key_revoke(key_id):
-    try:
-        with closing(_db()) as conn, conn:
-            cur = conn.execute("UPDATE api_keys SET revoked = 1 WHERE id = ?", (str(key_id),))
-            return cur.rowcount > 0
-    except Exception as e:
-        print(f"api_key_revoke error: {e}", flush=True)
-        return False
+    return _fleet_api_keys.api_key_revoke(_db, key_id)
 
 
 def _api_key_rotate(key_id):
-    try:
-        raw_token = f"soar_live_{secrets.token_hex(24)}"
-        new_hash = _hash_api_key(raw_token)
-        new_prefix = f"{raw_token[:16]}...{raw_token[-4:]}"
-        new_id = f"key_{uuid.uuid4().hex[:12]}"
-        created_at = datetime.now(WITA).isoformat()
-
-        with closing(_db()) as conn, conn:
-            row = conn.execute(
-                "SELECT id, name, prefix, scopes, revoked FROM api_keys WHERE id = ?",
-                (str(key_id),),
-            ).fetchone()
-            if not row or row["revoked"]:
-                return None
-            scopes_str = row["scopes"]
-            scopes_list = [s.strip() for s in scopes_str.split(",") if s.strip()]
-            conn.execute("UPDATE api_keys SET revoked = 1 WHERE id = ?", (str(key_id),))
-            conn.execute(
-                """INSERT INTO api_keys
-                (id, name, key_hash, prefix, scopes, created_at, last_used_at, revoked)
-                VALUES (?, ?, ?, ?, ?, ?, NULL, 0)""",
-                (new_id, row["name"], new_hash, new_prefix, scopes_str, created_at),
-            )
-            return {
-                "id": new_id,
-                "name": row["name"],
-                "token": raw_token,
-                "prefix": new_prefix,
-                "scopes": scopes_list,
-                "created_at": created_at,
-                "rotated_from": str(key_id),
-                "old_prefix": row["prefix"],
-            }
-    except Exception as e:
-        print(f"api_key_rotate error: {e}", flush=True)
-        return None
+    return _fleet_api_keys.api_key_rotate(_db, key_id)
 
 
 def _verify_api_key(headers, required_scope=""):
-    auth = headers.get("Authorization", "").strip()
-    x_api_key = headers.get("X-API-Key", "").strip()
-    token = ""
-    if auth.startswith("Bearer "):
-        token = auth[7:].strip()
-    elif x_api_key:
-        token = x_api_key
-
-    if not token or not token.startswith("soar_live_"):
-        return False, None
-
-    key_hash = _hash_api_key(token)
-    try:
-        with closing(_db()) as conn:
-            row = conn.execute(
-                "SELECT id, name, scopes, revoked FROM api_keys WHERE key_hash = ?",
-                (key_hash,),
-            ).fetchone()
-        if not row or row["revoked"]:
-            return False, None
-
-        scopes = [s.strip() for s in row["scopes"].split(",") if s.strip()]
-        if required_scope and ("*" not in scopes and required_scope not in scopes):
-            return False, None
-
-        now_ts = time.time()
-        should_touch = False
-        with _fleet_locks.API_KEY_TOUCH_LOCK:
-            last_t = _API_KEY_LAST_TOUCH.get(row["id"], 0.0)
-            if now_ts - last_t >= 60.0:
-                _API_KEY_LAST_TOUCH[row["id"]] = now_ts
-                should_touch = True
-        if should_touch:
-            now_iso = datetime.now(WITA).isoformat()
-            with closing(_db()) as conn, conn:
-                conn.execute(
-                    "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
-                    (now_iso, row["id"]),
-                )
-
-        return True, {"id": row["id"], "name": row["name"], "scopes": scopes}
-    except Exception as e:
-        print(f"verify_api_key error: {e}", flush=True)
-        return False, None
+    return _fleet_api_keys.verify_api_key(_db, _API_KEY_LAST_TOUCH, headers, required_scope=required_scope)
 
 
-INVESTIGATION_MAX_ROWS = 2000
+INVESTIGATION_MAX_ROWS = _fleet_api_keys.INVESTIGATION_MAX_ROWS
 
 
 def _clean_str_list(val, max_items=25):
-    if isinstance(val, str):
-        items = [x.strip() for x in val.split(",") if x.strip()]
-    elif isinstance(val, list):
-        items = [str(x).strip() for x in val if str(x).strip()]
-    else:
-        items = []
-    seen = []
-    for item in items:
-        clean = item[:256]
-        if clean and clean not in seen:
-            seen.append(clean)
-        if len(seen) >= max_items:
-            break
-    return seen
+    return _fleet_api_keys.clean_str_list(val, max_items=max_items)
 
 
 def _investigation_row_to_dict(row):
-    d = dict(row)
-    for field in ("mitre_techniques", "target_agent_ids", "target_hashes", "target_paths"):
-        raw = d.get(field) or "[]"
-        try:
-            parsed = json.loads(raw)
-            d[field] = parsed if isinstance(parsed, list) else []
-        except Exception:
-            d[field] = []
-    return d
+    return _fleet_api_keys.investigation_row_to_dict(row)
 
 
 def _investigation_create(data, created_by="external-agent"):
-    if not isinstance(data, dict):
-        raise ValueError("Payload investigasi harus berupa JSON object")
-    title = str(data.get("title", "")).strip()[:200]
-    summary = str(data.get("summary", "")).strip()[:2000]
-    analysis = str(data.get("analysis", "")).strip()[:12000] or summary
-    if not title:
-        raise ValueError("title wajib diisi")
-    if not summary:
-        raise ValueError("summary wajib diisi")
-
-    verdict = str(data.get("verdict", "NEEDS_REVIEW")).strip().upper()
-    if verdict not in ("MALICIOUS", "SUSPICIOUS", "BENIGN", "NEEDS_REVIEW"):
-        verdict = "NEEDS_REVIEW"
-
-    severity = str(data.get("severity", "MEDIUM")).strip().upper()
-    if severity not in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"):
-        severity = "MEDIUM"
-
-    agent_source = str(data.get("agent_source", "agy")).strip()[:80] or "agy"
-    model = str(data.get("model", "")).strip()[:120]
-    recommendations = str(data.get("recommendations", "")).strip()[:4000]
-
-    mitre = _clean_str_list(data.get("mitre_techniques"))
-    agent_ids = _clean_str_list(data.get("target_agent_ids"))
-    hashes = _clean_str_list(data.get("target_hashes"))
-    paths = _clean_str_list(data.get("target_paths"))
-
-    inv_id = f"inv_{uuid.uuid4().hex[:12]}"
-    ts = datetime.now(WITA).isoformat()
-    actor = (str(data.get("created_by") or created_by or "external-agent")).strip()[:120]
-
-    with closing(_db()) as conn, conn:
-        conn.execute(
-            """INSERT INTO agent_investigations
-            (id, ts, title, agent_source, model, verdict, severity, summary, analysis,
-             recommendations, mitre_techniques, target_agent_ids, target_hashes, target_paths, created_by)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                inv_id,
-                ts,
-                title,
-                agent_source,
-                model,
-                verdict,
-                severity,
-                summary,
-                analysis,
-                recommendations,
-                json.dumps(mitre),
-                json.dumps(agent_ids),
-                json.dumps(hashes),
-                json.dumps(paths),
-                actor,
-            ),
-        )
-        conn.execute(
-            "DELETE FROM agent_investigations WHERE id IN ("
-            "SELECT id FROM agent_investigations ORDER BY ts DESC LIMIT -1 OFFSET ?)",
-            (INVESTIGATION_MAX_ROWS,),
-        )
-
-    return {
-        "id": inv_id,
-        "ts": ts,
-        "title": title,
-        "agent_source": agent_source,
-        "model": model,
-        "verdict": verdict,
-        "severity": severity,
-        "summary": summary,
-        "analysis": analysis,
-        "recommendations": recommendations,
-        "mitre_techniques": mitre,
-        "target_agent_ids": agent_ids,
-        "target_hashes": hashes,
-        "target_paths": paths,
-        "created_by": actor,
-    }
+    return _fleet_api_keys.investigation_create(_db, data, created_by=created_by)
 
 
 def _investigation_list(limit=50, verdict=None, severity=None, q=None, agent_source=None):
-    try:
-        limit = max(1, min(int(limit), 200))
-    except (TypeError, ValueError):
-        limit = 50
-
-    where = []
-    params = []
-    if verdict and verdict.upper() != "ALL":
-        where.append("verdict = ?")
-        params.append(verdict.upper())
-    if severity and severity.upper() != "ALL":
-        where.append("severity = ?")
-        params.append(severity.upper())
-    if agent_source and agent_source.lower() != "all":
-        where.append("LOWER(agent_source) = ?")
-        params.append(agent_source.lower())
-    if q:
-        like = f"%{q}%"
-        where.append(
-            "(title LIKE ? OR summary LIKE ? OR analysis LIKE ? OR recommendations LIKE ?"
-            " OR agent_source LIKE ? OR model LIKE ? OR mitre_techniques LIKE ?"
-            " OR target_agent_ids LIKE ? OR target_hashes LIKE ? OR target_paths LIKE ?)"
-        )
-        params.extend([like] * 10)
-
-    clause = (" WHERE " + " AND ".join(where)) if where else ""
-    try:
-        with closing(_db()) as conn:
-            total = conn.execute(
-                f"SELECT COUNT(*) FROM agent_investigations{clause}", params
-            ).fetchone()[0]
-            rows = conn.execute(
-                f"SELECT * FROM agent_investigations{clause} ORDER BY ts DESC LIMIT ?",
-                [*params, limit],
-            ).fetchall()
-        return {"investigations": [_investigation_row_to_dict(r) for r in rows], "total": total}
-    except Exception as e:
-        print(f"investigation list error: {e}", flush=True)
-        return {"investigations": [], "total": 0}
+    return _fleet_api_keys.investigation_list(
+        _db, limit=limit, verdict=verdict, severity=severity, q=q, agent_source=agent_source
+    )
 
 
 def _investigation_delete(inv_id):
-    if not inv_id:
-        return False
-    try:
-        with closing(_db()) as conn, conn:
-            cur = conn.execute("DELETE FROM agent_investigations WHERE id = ?", (inv_id,))
-            return cur.rowcount > 0
-    except Exception as e:
-        print(f"investigation delete error: {e}", flush=True)
-        return False
+    return _fleet_api_keys.investigation_delete(_db, inv_id)
 
 
 def _hash_password(password, salt=None):
@@ -2120,6 +1844,16 @@ def _user_by_identity(email="", username=""):
 
 def _user_list():
     return _fleet_users.user_list(_db)
+
+
+def _user_setup_status():
+    return _fleet_users.user_setup_status(_db)
+
+
+def _user_setup_create_first_admin(username, password, email="", name=""):
+    return _fleet_users.user_setup_create_first_admin(
+        _db, username, password, email=email, name=name, hash_password_fn=_hash_password
+    )
 
 
 def _user_create(username, password, role="viewer", email="", name=""):
@@ -2312,254 +2046,45 @@ def _resolve_ai_key(inline_key, saved_key_id, stored_ai, slot_key_field="api_key
     return _fleet_ai.resolve_ai_key(inline_key, saved_key_id, stored_ai, slot_key_field=slot_key_field, provider=provider)
 
 
-DEFAULT_THREAT_INTEL_CONFIG = {
-    "consensus_mode": "ensemble",
-    "sources": {
-        "virustotal": {
-            "enabled": True,
-            "min_engines_high": 2,
-            "min_engines_critical": 10,
-            "api_key": "",
-        },
-        "malwarebazaar": {
-            "enabled": True,
-            "auto_escalate": True,
-            "api_key": "",
-        },
-        "alienvault_otx": {
-            "enabled": True,
-            "min_pulses": 1,
-            "api_key": "",
-        },
-        "misp": {
-            "enabled": True,
-            "sync_osint": True,
-        },
-    },
-    "cache_ttl": {
-        "malicious_days": 7,
-        "clean_hours": 24,
-        "unknown_hours": 6,
-    },
-}
+DEFAULT_THREAT_INTEL_CONFIG = _fleet_settings.DEFAULT_THREAT_INTEL_CONFIG
 
 
 def _mask_secret(val):
-    if not val or not isinstance(val, str):
-        return ""
-    val = val.strip()
-    if len(val) <= 8:
-        return "••••••••"
-    return f"{val[:4]}••••••••{val[-4:]}"
+    return _fleet_settings.mask_secret(val)
 
 
 def _init_default_settings(conn):
-    try:
-        now_iso = datetime.now(WITA).isoformat()
-        row_ai = conn.execute("SELECT key FROM system_settings WHERE key = 'ai_config'").fetchone()
-        if not row_ai:
-            conn.execute(
-                "INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
-                ("ai_config", json.dumps(DEFAULT_AI_CONFIG), now_iso, "system_init"),
-            )
-        row_ti = conn.execute("SELECT key FROM system_settings WHERE key = 'threat_intel_config'").fetchone()
-        if not row_ti:
-            conn.execute(
-                "INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
-                ("threat_intel_config", json.dumps(DEFAULT_THREAT_INTEL_CONFIG), now_iso, "system_init"),
-            )
-    except Exception as e:
-        print(f"init_default_settings error: {e}", flush=True)
+    return _fleet_settings.init_default_settings(
+        conn, default_ai_config=DEFAULT_AI_CONFIG, default_ti_config=DEFAULT_THREAT_INTEL_CONFIG
+    )
 
 
 def _transform_settings_secrets(key, value, fn):
-    if not isinstance(value, dict):
-        return value
-    copied = json.loads(json.dumps(value))
-    if key == "ai_config":
-        for f in ("api_key", "fallback_api_key"):
-            if copied.get(f):
-                copied[f] = fn(copied[f])
-        for item in copied.get("saved_api_keys") or []:
-            if isinstance(item, dict) and item.get("api_key"):
-                item["api_key"] = fn(item["api_key"])
-    elif key == "threat_intel_config":
-        sources = copied.get("sources")
-        if isinstance(sources, dict):
-            for sval in sources.values():
-                if isinstance(sval, dict) and sval.get("api_key"):
-                    sval["api_key"] = fn(sval["api_key"])
-    return copied
+    return _fleet_settings.transform_settings_secrets(key, value, fn)
 
 
 def _get_system_setting(key, default=None):
-    try:
-        with closing(_db()) as conn:
-            row = conn.execute("SELECT value FROM system_settings WHERE key = ?", (key,)).fetchone()
-            if row:
-                parsed = json.loads(row[0])
-                return _transform_settings_secrets(key, parsed, _fleet_sec.decrypt_secret)
-    except Exception as e:
-        print(f"get_system_setting error ({key}): {e}", flush=True)
-    return default
+    return _fleet_settings.get_system_setting(_db, key, default=default)
 
 
 def _set_system_setting(key, value, updated_by="admin"):
-    now_iso = datetime.now(WITA).isoformat()
-    secured = _transform_settings_secrets(key, value, _fleet_sec.encrypt_secret)
-    val_str = json.dumps(secured)
-    with closing(_db()) as conn, conn:
-        conn.execute(
-            """INSERT INTO system_settings (key, value, updated_at, updated_by)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(key) DO UPDATE SET
-            value = excluded.value,
-            updated_at = excluded.updated_at,
-            updated_by = excluded.updated_by""",
-            (key, val_str, now_iso, updated_by),
-        )
-    return True
+    return _fleet_settings.set_system_setting(_db, key, value, updated_by=updated_by)
 
 
 def _get_masked_settings():
-    ai = _merge_ai_defaults(_get_system_setting("ai_config", DEFAULT_AI_CONFIG))
-    ti = _get_system_setting("threat_intel_config", DEFAULT_THREAT_INTEL_CONFIG)
-
-    ai_safe = dict(ai)
-    primary_key = (ai_safe.get("api_key") or "").strip() or _resolve_provider_env_key(ai_safe.get("provider"))
-    ai_safe["has_api_key"] = bool(primary_key)
-    ai_safe["api_key_masked"] = _mask_secret(primary_key)
-    ai_safe["api_key"] = ai_safe["api_key_masked"]
-
-    fb_key = (ai_safe.get("fallback_api_key") or "").strip() or _resolve_provider_env_key(ai_safe.get("fallback_provider"))
-    ai_safe["has_fallback_api_key"] = bool(fb_key)
-    ai_safe["fallback_api_key_masked"] = _mask_secret(fb_key)
-    ai_safe["fallback_api_key"] = ai_safe["fallback_api_key_masked"]
-
-    masked_saved = []
-    for item in ai_safe.get("saved_api_keys") or []:
-        if not isinstance(item, dict):
-            continue
-        raw_k = str(item.get("api_key") or "").strip()
-        masked_k = _mask_secret(raw_k)
-        masked_saved.append(
-            {
-                "id": str(item.get("id") or ""),
-                "name": str(item.get("name") or "Saved Key"),
-                "provider": str(item.get("provider") or "google"),
-                "model": str(item.get("model") or ""),
-                "base_url": str(item.get("base_url") or ""),
-                "has_api_key": bool(raw_k),
-                "api_key_masked": masked_k,
-                "api_key": masked_k,
-                "models": _sanitize_discovered_models(item.get("models") or []),
-                "models_updated_at": str(item.get("models_updated_at") or ""),
-            }
-        )
-    ai_safe["saved_api_keys"] = masked_saved
-
-    ti_safe = json.loads(json.dumps(ti))
-    sources = ti_safe.get("sources", {})
-    if "virustotal" in sources:
-        vt_key = sources["virustotal"].get("api_key") or os.environ.get("VIRUSTOTAL_API_KEY") or ""
-        sources["virustotal"]["has_api_key"] = bool(vt_key)
-        sources["virustotal"]["api_key_masked"] = _mask_secret(vt_key)
-        sources["virustotal"]["api_key"] = sources["virustotal"]["api_key_masked"]
-
-    if "malwarebazaar" in sources:
-        mb_key = sources["malwarebazaar"].get("api_key") or os.environ.get("MALWAREBAZAAR_API_KEY") or ""
-        sources["malwarebazaar"]["has_api_key"] = bool(mb_key)
-        sources["malwarebazaar"]["api_key_masked"] = _mask_secret(mb_key)
-        sources["malwarebazaar"]["api_key"] = sources["malwarebazaar"]["api_key_masked"]
-
-    if "alienvault_otx" in sources:
-        otx_key = sources["alienvault_otx"].get("api_key") or os.environ.get("OTX_API_KEY") or ""
-        sources["alienvault_otx"]["has_api_key"] = bool(otx_key)
-        sources["alienvault_otx"]["api_key_masked"] = _mask_secret(otx_key)
-        sources["alienvault_otx"]["api_key"] = sources["alienvault_otx"]["api_key_masked"]
-
-    return {
-        "ai_config": ai_safe,
-        "threat_intel_config": ti_safe,
-    }
+    return _fleet_settings.get_masked_settings(
+        _db, default_ai_config=DEFAULT_AI_CONFIG, default_ti_config=DEFAULT_THREAT_INTEL_CONFIG
+    )
 
 
 def _update_system_settings(payload, updated_by="admin"):
-    curr_ai = _merge_ai_defaults(_get_system_setting("ai_config", DEFAULT_AI_CONFIG))
-    curr_ti = _get_system_setting("threat_intel_config", DEFAULT_THREAT_INTEL_CONFIG)
-
-    if "ai_config" in payload and isinstance(payload["ai_config"], dict):
-        new_ai = payload["ai_config"]
-        existing_saved = {
-            str(k.get("id") or ""): k
-            for k in (curr_ai.get("saved_api_keys") or [])
-            if isinstance(k, dict) and k.get("id")
-        }
-        if "saved_api_keys" in new_ai and isinstance(new_ai["saved_api_keys"], list):
-            next_saved = []
-            for raw_item in new_ai["saved_api_keys"][:30]:
-                cleaned_item = _sanitize_saved_key_entry(raw_item, existing_saved)
-                if cleaned_item:
-                    next_saved.append(cleaned_item)
-            curr_ai["saved_api_keys"] = next_saved
-
-        for field in (
-            "enabled",
-            "provider",
-            "model",
-            "temperature",
-            "max_tokens",
-            "system_instruction",
-            "custom_base_url",
-            "primary_saved_key_id",
-            "fallback_enabled",
-            "fallback_provider",
-            "fallback_model",
-            "fallback_base_url",
-            "fallback_saved_key_id",
-        ):
-            if field in new_ai:
-                curr_ai[field] = new_ai[field]
-
-        if new_ai.get("clear_api_key"):
-            curr_ai["api_key"] = ""
-        elif "api_key" in new_ai and new_ai["api_key"] and "•" not in str(new_ai["api_key"]):
-            curr_ai["api_key"] = str(new_ai["api_key"]).strip()
-        elif new_ai.get("primary_saved_key_id"):
-            saved_p = _find_saved_key(curr_ai.get("saved_api_keys"), new_ai.get("primary_saved_key_id"))
-            if saved_p and saved_p.get("api_key"):
-                curr_ai["api_key"] = saved_p["api_key"]
-
-        if new_ai.get("clear_fallback_api_key"):
-            curr_ai["fallback_api_key"] = ""
-        elif "fallback_api_key" in new_ai and new_ai["fallback_api_key"] and "•" not in str(new_ai["fallback_api_key"]):
-            curr_ai["fallback_api_key"] = str(new_ai["fallback_api_key"]).strip()
-        elif new_ai.get("fallback_saved_key_id"):
-            saved_fb = _find_saved_key(curr_ai.get("saved_api_keys"), new_ai.get("fallback_saved_key_id"))
-            if saved_fb and saved_fb.get("api_key"):
-                curr_ai["fallback_api_key"] = saved_fb["api_key"]
-
-        _set_system_setting("ai_config", curr_ai, updated_by)
-
-    if "threat_intel_config" in payload and isinstance(payload["threat_intel_config"], dict):
-        new_ti = payload["threat_intel_config"]
-        if "consensus_mode" in new_ti:
-            curr_ti["consensus_mode"] = str(new_ti["consensus_mode"]).strip()
-        if "cache_ttl" in new_ti and isinstance(new_ti["cache_ttl"], dict):
-            curr_ti["cache_ttl"].update(new_ti["cache_ttl"])
-        if "sources" in new_ti and isinstance(new_ti["sources"], dict):
-            for sname, sval in new_ti["sources"].items():
-                if sname in curr_ti.get("sources", {}) and isinstance(sval, dict):
-                    target = curr_ti["sources"][sname]
-                    for k, v in sval.items():
-                        if k == "api_key":
-                            if v and "•" not in str(v):
-                                target["api_key"] = str(v).strip()
-                        else:
-                            target[k] = v
-        _set_system_setting("threat_intel_config", curr_ti, updated_by)
-
-    return _get_masked_settings()
+    return _fleet_settings.update_system_settings(
+        _db,
+        payload,
+        updated_by=updated_by,
+        default_ai_config=DEFAULT_AI_CONFIG,
+        default_ti_config=DEFAULT_THREAT_INTEL_CONFIG,
+    )
 
 
 _OPENAI_COMPAT_BASES = _fleet_ai.OPENAI_COMPAT_BASES

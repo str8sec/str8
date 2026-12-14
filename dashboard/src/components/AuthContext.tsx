@@ -21,6 +21,7 @@ interface AuthContextValue {
   role: AuthRole | null;
   authenticated: boolean;
   mfaRequired: boolean;
+  setupRequired: boolean;
   loading: boolean;
   refreshAuth: () => Promise<void>;
   setAuthenticatedUser: (user: AuthUser | null) => void;
@@ -33,6 +34,7 @@ const AuthContext = createContext<AuthContextValue>({
   role: null,
   authenticated: false,
   mfaRequired: false,
+  setupRequired: false,
   loading: true,
   refreshAuth: async () => {},
   setAuthenticatedUser: () => {},
@@ -44,7 +46,13 @@ export function useAuth(): AuthContextValue {
 }
 
 type SessionProbeResult =
-  | { status: 'ok'; user: AuthUser | null; mfaRequired: boolean; pendingUser: AuthUser | null }
+  | {
+      status: 'ok';
+      user: AuthUser | null;
+      mfaRequired: boolean;
+      setupRequired: boolean;
+      pendingUser: AuthUser | null;
+    }
   | { status: 'redirect' };
 
 async function probeSession(): Promise<SessionProbeResult> {
@@ -53,20 +61,22 @@ async function probeSession(): Promise<SessionProbeResult> {
     return { status: 'redirect' };
   }
   if (!res.ok) {
-    return { status: 'ok', user: null, mfaRequired: false, pendingUser: null };
+    return { status: 'ok', user: null, mfaRequired: false, setupRequired: false, pendingUser: null };
   }
   const data = (await res.json()) as {
     authenticated?: boolean;
     mfa_required?: boolean;
+    setup_required?: boolean;
     user?: AuthUser | null;
   };
   if (data.mfa_required && data.user) {
-    return { status: 'ok', user: null, mfaRequired: true, pendingUser: data.user };
+    return { status: 'ok', user: null, mfaRequired: true, setupRequired: false, pendingUser: data.user };
   }
   return {
     status: 'ok',
     user: data.authenticated && data.user ? data.user : null,
     mfaRequired: false,
+    setupRequired: Boolean(!data.authenticated && data.setup_required),
     pendingUser: null,
   };
 }
@@ -75,12 +85,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [pendingUser, setPendingUser] = useState<AuthUser | null>(null);
   const [mfaRequired, setMfaRequired] = useState(false);
+  const [setupRequired, setSetupRequired] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const applyProbe = useCallback((result: Exclude<SessionProbeResult, { status: 'redirect' }>) => {
     setUser(result.user);
     setPendingUser(result.pendingUser);
     setMfaRequired(result.mfaRequired);
+    setSetupRequired(result.setupRequired);
     setLoading(false);
   }, []);
 
@@ -96,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setPendingUser(null);
       setMfaRequired(false);
+      setSetupRequired(false);
       setLoading(false);
     }
   }, [applyProbe]);
@@ -105,6 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (nextUser) {
       setPendingUser(null);
       setMfaRequired(false);
+      setSetupRequired(false);
     }
   }, []);
 
@@ -179,6 +193,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: user?.role ?? null,
         authenticated: Boolean(user),
         mfaRequired,
+        setupRequired,
         loading,
         refreshAuth,
         setAuthenticatedUser,
@@ -477,6 +492,148 @@ export function LoginGate() {
           </button>
         </form>
       )}
+    </AuthGateShell>
+  );
+}
+
+export function FirstRunSetupGate() {
+  const { setAuthenticatedUser, refreshAuth } = useAuth();
+  const [name, setName] = useState('str8 Administrator');
+  const [username, setUsername] = useState('admin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError('Password minimal 8 karakter');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Konfirmasi password tidak cocok');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          username: username.trim(),
+          email: email.trim(),
+          password,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        user?: AuthUser;
+        error?: string;
+      };
+      if (!res.ok || !data.success || !data.user) {
+        setError(data.error || `Gagal membuat akun admin awal (HTTP ${res.status})`);
+        return;
+      }
+      setAuthenticatedUser(data.user);
+      await refreshAuth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menghubungi server autentikasi');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <AuthGateShell
+      title="Buat Akun Admin Pertama"
+      description="Belum ada akun terdaftar. Buat akun Administrator untuk mulai mengelola str8 Control Plane."
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        {error && <WuiCallOut tone="danger">{error}</WuiCallOut>}
+        <div>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Nama Lengkap</label>
+          <input
+            type="text"
+            placeholder="str8 Administrator"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="w-full h-9 px-3 text-[13px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#3595F9]"
+          />
+        </div>
+        <div>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Username Admin</label>
+          <input
+            type="text"
+            required
+            minLength={3}
+            maxLength={32}
+            autoComplete="username"
+            placeholder="admin"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            className="w-full h-9 px-3 text-[13px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#3595F9]"
+          />
+        </div>
+        <div>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Email (opsional)</label>
+          <input
+            type="email"
+            autoComplete="email"
+            placeholder="admin@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full h-9 px-3 text-[13px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#3595F9]"
+          />
+        </div>
+        <div>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Password (min. 8 karakter)</label>
+          <div className="flex items-center h-9 bg-white border border-[#D3DAE6] rounded-[4px] focus-within:border-[#3595F9] overflow-hidden">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              placeholder="Minimal 8 karakter"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full h-full px-3 text-[13px] bg-transparent focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+              className="h-full px-3 bg-[#F3F6FA] hover:bg-[#E7ECF4] border-l border-[#D3DAE6] text-[#2580E8] flex items-center justify-center cursor-pointer"
+            >
+              <WuiIcon type={showPassword ? 'eyeClosed' : 'eye'} size="s" />
+            </button>
+          </div>
+        </div>
+        <div>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Konfirmasi Password</label>
+          <input
+            type={showPassword ? 'text' : 'password'}
+            required
+            minLength={8}
+            autoComplete="new-password"
+            placeholder="Ulangi password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            className="w-full h-9 px-3 text-[13px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#3595F9]"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full h-9 px-4 text-[13px] font-medium text-white bg-[#3595F9] hover:bg-[#2282EA] disabled:bg-[#82B9FA] disabled:cursor-not-allowed rounded-[4px] transition-colors cursor-pointer"
+        >
+          {submitting ? 'Menyimpan...' : 'Buat Akun Admin & Masuk'}
+        </button>
+      </form>
     </AuthGateShell>
   );
 }

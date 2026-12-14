@@ -57,6 +57,13 @@ docs/
 | `UPGRADE-VERSI-2026-10.md` | Runbook upgrade n8n/Wazuh |
 | `TAILSCALE-SETUP.md` | Setup akses remote via Tailscale (arsip rencana) |
 
+## en/
+| Dokumen | Isi |
+|---|---|
+| `ARCHITECTURE.md` | Arsitektur sistem str8 (bahasa Inggris) |
+| `DEPLOYMENT.md` | Panduan self-host dan enrollment agen (bahasa Inggris) |
+| `THREAT-MODEL.md` | Threat model, batas keamanan user-space agent, dan trust boundaries control plane |
+
 ## agen-ringan/
 | Dokumen | Isi |
 |---|---|

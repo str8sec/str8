@@ -271,6 +271,7 @@ English guides live in [`docs/en/`](docs/en/), while extended evaluation and eng
 |----------|----------|---------|
 | [`docs/en/ARCHITECTURE.md`](docs/en/ARCHITECTURE.md) | English | v1.1.0+ architecture, control plane, MCP, and tiered autonomy model |
 | [`docs/en/DEPLOYMENT.md`](docs/en/DEPLOYMENT.md) | English | Server bootstrap, `.env` configuration, endpoint enrollment, and verification |
+| [`docs/en/THREAT-MODEL.md`](docs/en/THREAT-MODEL.md) | English | Threat model, user-space endpoint boundaries, and control plane trust model |
 | [`docs/evaluasi/EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) | Indonesian | Quantitative evaluation methodology, MTTR, FP/FN, throughput, and LLM tests |
 | [`docs/ilmiah/N8N-VS-SHUFFLE.md`](docs/ilmiah/N8N-VS-SHUFFLE.md) | Indonesian | Empirical scoring and trade-off analysis between n8n and Shuffle |
 | [`docs/ilmiah/PERBANDINGAN-PENELITIAN.md`](docs/ilmiah/PERBANDINGAN-PENELITIAN.md) | Indonesian | Literature and open-source SOAR feature matrix (15 reference systems) |
@@ -287,15 +288,15 @@ str8/
 ├── LICENSE                         # GNU GPL v2.0 license
 ├── docker-compose.yml              # soar-flow, fleet-monitor, dashboard, soar-indexer, health-monitor, poller, misp-index
 ├── wazuh-docker/single-node/       # Optional legacy Wazuh manager + indexer + dashboard
-├── agent-rs/                       # soar-agent v0.4.0 (Rust): FIM, process_chain.rs, Quarantine Vault, scan
+├── agent-rs/                       # soar-agent v0.4.0 (Rust): modular FIM, canary, quarantine, sinkhole, scanner, process_chain.rs
 ├── soar-indexer-rs/                # Native Rust OpenSearch-compatible indexer (Axum + SQLite WAL/FTS5)
 ├── soar-flow-workflows/            # Declarative playbooks for str8-flow (native Rust orchestrator)
 ├── n8n-workflows/                  # Legacy n8n baseline playbooks
-├── dashboard/                      # Next.js 16.5 str8 Web UI (OUI primitives, /install, API proxies)
-├── deploy/                         # setup-server.sh, soar-flow-setup.py, n8n-setup.py, OS installers, Ansible, NixOS
+├── dashboard/                      # Next.js 16.5 str8 Web UI (OUI primitives, /install, first-run setup, API proxies)
+├── deploy/                         # setup-server.sh, selfhost/install.sh, soar-flow-setup.py, n8n-setup.py, Ansible, NixOS
 ├── scripts/
 │   ├── fleet-monitor.py            # Control plane API, SQLite store, VT/OSINT cache, RBAC, API keys
-│   ├── fleet/                      # Modular control-plane packages (ai_providers, users_cf, enrollment, soc_ops, security, totp, installers, scan_enrichment)
+│   ├── fleet/                      # Modular control-plane packages (ai_providers, api_keys, settings_store, users_cf, enrollment, soc_ops, security, totp, installers, scan_enrichment, indexer, http_routes)
 │   ├── soar_mcp_server.py          # JSON-RPC 2.0 stdio MCP server for external AI agents
 │   ├── fleet-tui.py                # Terminal dashboard (curses)
 │   ├── health-monitor.py           # Pipeline & container health monitor

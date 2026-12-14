@@ -53,6 +53,33 @@ jobs:
           path: dist-bundle/
           if-no-files-found: error
 
+  build-linux-arm64-agent-binary:
+    name: Build Linux ARM64 Agent Binary
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent-rs
+
+      - name: Build Linux ARM64 agent binary
+        run: |
+          mkdir -p dist-bundle-linux-arm64
+          cargo build --release --manifest-path agent-rs/Cargo.toml
+          cp agent-rs/target/release/soar-agent dist-bundle-linux-arm64/soar-agent-linux-arm64
+
+      - name: Upload Linux ARM64 agent bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: soar-agent-bundle-linux-arm64
+          path: dist-bundle-linux-arm64/
+          if-no-files-found: error
+
   build-macos-agent-binaries:
     name: Build macOS Agent Binaries
     runs-on: macos-latest
@@ -128,7 +155,7 @@ jobs:
   publish-control-plane:
     name: Publish str8-control-plane (multi-arch)
     runs-on: ubuntu-latest
-    needs: [build-agent-binaries, build-macos-agent-binaries]
+    needs: [build-agent-binaries, build-linux-arm64-agent-binary, build-macos-agent-binaries]
     steps:
       - uses: actions/checkout@v7
 
@@ -138,6 +165,12 @@ jobs:
           name: soar-agent-bundle-linux-win
           path: deploy/bundle
 
+      - name: Download Linux ARM64 agent binary
+        uses: actions/download-artifact@v4
+        with:
+          name: soar-agent-bundle-linux-arm64
+          path: deploy/bundle
+
       - name: Download macOS agent binaries
         uses: actions/download-artifact@v4
         with:
@@ -145,7 +178,7 @@ jobs:
           path: deploy/bundle
 
       - name: Set executable permissions on Unix agent binaries
-        run: chmod +x deploy/bundle/soar-agent deploy/bundle/soar-agent-macos* || true
+        run: chmod +x deploy/bundle/soar-agent deploy/bundle/soar-agent-linux-arm64 deploy/bundle/soar-agent-macos* || true
 
       - uses: docker/setup-qemu-action@v3
 
