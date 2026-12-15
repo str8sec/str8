@@ -607,7 +607,7 @@ export const Str8Header = React.memo(function Str8Header({
                       }}
                     >
                       <div className="flex items-start gap-2.5">
-                        <WuiIcon type="securityAnalyticsApp" size="m" className="ouiIcon--mono text-[#BD271E] mt-0.5" />
+                        <WuiIcon type="securityAnalyticsApp" size="m" className="ouiIcon--mono text-[#006BB4] mt-0.5" />
                         <div className="flex-1">
                           <div className="font-semibold text-[#1A1C21] flex items-center justify-between">
                             <span>Alerts Keamanan Kritis</span>
@@ -670,7 +670,7 @@ export const Str8Header = React.memo(function Str8Header({
                       }}
                     >
                       <div className="flex items-start gap-2.5">
-                        <WuiIcon type="spacesApp" size="m" className="ouiIcon--mono text-[#017D73] mt-0.5" />
+                        <WuiIcon type="spacesApp" size="m" className="ouiIcon--mono text-[#006BB4] mt-0.5" />
                         <div>
                           <div className="font-semibold text-[#1A1C21]">
                             {stats?.active || 0} dari {stats?.total || 0} Agent Aktif
