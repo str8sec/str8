@@ -46,7 +46,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
     }
   > = {
     linux: {
-      code: `curl -sSL ${installerOrigin}/api/enroll/script?os=linux | sudo bash`,
+      code: `curl -sSL "${installerOrigin}/api/enroll/script?os=linux" | sudo bash`,
       helper: 'Jalankan sebagai root atau sudo. Mendukung x86_64 & ARM64 (aarch64), otomatis memasang unit systemd/OpenRC dan menunggu approval Admin.',
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'install-soar-agent.sh',
@@ -54,7 +54,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       binLabel: 'soar-agent (Linux x86_64 / ARM64)',
     },
     windows: {
-      code: `irm ${installerOrigin}/api/enroll/script?os=windows | iex`,
+      code: `irm "${installerOrigin}/api/enroll/script?os=windows" | iex`,
       helper: 'Buka PowerShell sebagai Administrator. Otomatis mengunduh binary, mengunci token, dan mendaftarkan Scheduled Task SYSTEM.',
       verify: 'Get-ScheduledTask -TaskName "SOAR Agent"',
       scriptLabel: 'install-soar-agent.ps1',
@@ -62,7 +62,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       binLabel: 'soar-agent.exe (Windows x64)',
     },
     macos: {
-      code: `curl -sSL ${installerOrigin}/api/enroll/script?os=macos | sudo bash`,
+      code: `curl -sSL "${installerOrigin}/api/enroll/script?os=macos" | sudo bash`,
       helper: 'Jalankan di Terminal dengan sudo. Mendukung Apple Silicon (arm64) dan Intel (x86_64) melalui LaunchDaemon launchd.',
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'install-soar-agent-macos.sh',
@@ -83,7 +83,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
     }
   > = {
     linux: {
-      code: `curl -sSL ${installerOrigin}/api/enroll/script?os=linux&action=update | sudo bash`,
+      code: `curl -sSL "${installerOrigin}/api/enroll/script?os=linux&action=update" | sudo bash`,
       helper: 'Jalankan sebagai root atau sudo. Mendukung x86_64 & ARM64 (aarch64), memperbarui biner soar-agent di /usr/local/bin/soar-agent dan me-restart service tanpa mengubah token.',
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'update-soar-agent.sh',
@@ -91,7 +91,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       binLabel: 'soar-agent (Linux x86_64 / ARM64)',
     },
     windows: {
-      code: `irm ${installerOrigin}/api/enroll/script?os=windows&action=update | iex`,
+      code: `irm "${installerOrigin}/api/enroll/script?os=windows&action=update" | iex`,
       helper: 'Buka PowerShell sebagai Administrator. Menghentikan sementara Scheduled Task, mengganti soar-agent.exe di Program Files, dan menjalankan kembali task tanpa menyentuh token.',
       verify: 'Get-ScheduledTask -TaskName "SOAR Agent"',
       scriptLabel: 'update-soar-agent.ps1',
@@ -99,7 +99,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       binLabel: 'soar-agent.exe (Windows x64)',
     },
     macos: {
-      code: `curl -sSL ${installerOrigin}/api/enroll/script?os=macos&action=update | sudo bash`,
+      code: `curl -sSL "${installerOrigin}/api/enroll/script?os=macos&action=update" | sudo bash`,
       helper: 'Jalankan di Terminal dengan sudo. Memperbarui biner LaunchDaemon dan memuat ulang service tanpa mengubah token pendaftaran.',
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'update-soar-agent-macos.sh',
