@@ -79,6 +79,10 @@ export interface FleetEvent {
   inode?: string | number;
   md5?: string;
   sha1?: string;
+  // Field forensik process_chain (110001..110099)
+  command_line?: string;
+  parent_image?: string;
+  parent_command_line?: string;
   // Field triage lifecycle (v1.1 / WS6)
   triage_status?: 'new' | 'investigating' | 'contained' | 'false_positive' | 'resolved' | string;
   triage_assignee?: string;

@@ -645,6 +645,79 @@ def _post_heartbeat(h, fm):
         h._json(400, {"error": str(e)})
 
 
+def _extract_chain_fields(payload):
+    """Ambil (command_line, parent_image, parent_command_line, image, rule_id) dari payload alert."""
+    if not isinstance(payload, dict):
+        return "", "", "", "", ""
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    win = data.get("win") if isinstance(data.get("win"), dict) else {}
+    ed = win.get("eventdata") if isinstance(win.get("eventdata"), dict) else {}
+    pc = data.get("process_chain") if isinstance(data.get("process_chain"), dict) else {}
+    ch = payload.get("chain") if isinstance(payload.get("chain"), dict) else {}
+    rule = payload.get("rule") if isinstance(payload.get("rule"), dict) else {}
+
+    def pick(*keys):
+        for src in (ch, ed, pc, data, payload):
+            for k in keys:
+                val = src.get(k)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()[:2048]
+        return ""
+
+    cmd_line = pick("command_line", "commandLine")
+    parent_img = pick("parent_image", "parentImage")
+    parent_cmd = pick("parent_command_line", "parentCommandLine")
+    image = pick("image", "path", "filepath")
+    rule_id = str(payload.get("rule_id") or rule.get("id") or "").strip()[:32]
+    return cmd_line, parent_img, parent_cmd, image, rule_id
+
+
+def _cache_chain_context(fm, agent_id, rule_id, image, cmd_line, parent_img, parent_cmd):
+    if not agent_id or not (cmd_line or parent_img or parent_cmd):
+        return
+    cache = getattr(fm, "CHAIN_CONTEXT_CACHE", None)
+    if not isinstance(cache, dict):
+        return
+    now = time.time()
+    ttl = getattr(fm, "CHAIN_CONTEXT_TTL", 300)
+    max_items = getattr(fm, "CHAIN_CONTEXT_MAX", 500)
+    ctx = {
+        "ts": now,
+        "command_line": cmd_line,
+        "parent_image": parent_img,
+        "parent_command_line": parent_cmd,
+    }
+    keys = [(agent_id, rule_id, image), (agent_id, rule_id, "")]
+    with _fleet_locks.EVENTS_LOCK:
+        stale = [k for k, v in cache.items() if now - v.get("ts", 0) > ttl]
+        for k in stale:
+            cache.pop(k, None)
+        for k in keys:
+            if k[1] or k[2]:
+                cache[k] = ctx
+        while len(cache) > max_items:
+            oldest = min(cache.items(), key=lambda kv: kv[1].get("ts", 0))[0]
+            cache.pop(oldest, None)
+
+
+def _lookup_chain_context(fm, agent_id, rule_id, path_val):
+    cache = getattr(fm, "CHAIN_CONTEXT_CACHE", None)
+    if not isinstance(cache, dict) or not agent_id:
+        return "", "", ""
+    now = time.time()
+    ttl = getattr(fm, "CHAIN_CONTEXT_TTL", 300)
+    with _fleet_locks.EVENTS_LOCK:
+        for k in ((agent_id, rule_id, path_val), (agent_id, rule_id, ""), (agent_id, "", path_val)):
+            item = cache.get(k)
+            if item and now - item.get("ts", 0) <= ttl:
+                return (
+                    item.get("command_line", ""),
+                    item.get("parent_image", ""),
+                    item.get("parent_command_line", ""),
+                )
+    return "", "", ""
+
+
 def _post_webhook_log(h, fm):
     if not fm._bearer_matches(h.headers, fm.FLEET_COMMAND_TOKEN):
         h._unauthorized()
@@ -654,19 +727,27 @@ def _post_webhook_log(h, fm):
         return
     try:
         sc = j.get("syscheck") or {}
+        aid_val = str(j.get("agent_id") or "-")
+        path_val = j.get("path") or sc.get("path") or "-"
+        rule_id_val = str(j.get("rule_id") or "")
+        cmd_line, parent_img, parent_cmd, _, _ = _extract_chain_fields(j)
+        if not (cmd_line or parent_img or parent_cmd):
+            cmd_line, parent_img, parent_cmd = _lookup_chain_context(
+                fm, aid_val, rule_id_val, str(path_val)
+            )
         ev = {
             "id": uuid.uuid4().hex,
             "ts": j.get("ts") or datetime.now(fm.WITA).isoformat(),
             "agent": j.get("agent", "-"),
-            "agent_id": j.get("agent_id", "-"),
-            "path": j.get("path") or sc.get("path") or "-",
+            "agent_id": aid_val,
+            "path": path_val,
             "hash": j.get("hash") or sc.get("sha256_after") or sc.get("sha256") or "",
             "severity": j.get("severity", "INFO"),
             "status": j.get("status", "alerted"),
             "ai": j.get("ai", ""),
             "url": j.get("url", ""),
             "verdict": j.get("verdict", ""),
-            "rule_id": str(j.get("rule_id") or ""),
+            "rule_id": rule_id_val,
             "rule_level": j.get("rule_level"),
             "rule_desc": str(j.get("rule_desc") or ""),
             "size": str(j.get("size") or sc.get("size_after") or sc.get("size") or ""),
@@ -679,6 +760,9 @@ def _post_webhook_log(h, fm):
             "inode": str(j.get("inode") if j.get("inode") is not None else sc.get("inode_after") or sc.get("inode") or ""),
             "md5": str(j.get("md5") or sc.get("md5_after") or sc.get("md5") or ""),
             "sha1": str(j.get("sha1") or sc.get("sha1_after") or sc.get("sha1") or ""),
+            "command_line": cmd_line,
+            "parent_image": parent_img,
+            "parent_command_line": parent_cmd,
         }
         with _fleet_locks.EVENTS_LOCK:
             fm.EVENTS.append(ev)
@@ -1836,6 +1920,9 @@ def _post_agent_webhook_relay(h, path, fm):
     if not fm._is_agent_or_command_authorized(h.headers, aid):
         h._unauthorized()
         return
+    cmd_line, parent_img, parent_cmd, chain_img, chain_rule = _extract_chain_fields(data)
+    if cmd_line or parent_img or parent_cmd:
+        _cache_chain_context(fm, aid, chain_rule, chain_img, cmd_line, parent_img, parent_cmd)
     hook_slug = "wazuh-phishing" if path.endswith("/phishing") else "wazuh-alert"
     explicit_engine = (
         os.environ.get("ORCHESTRATOR_ENGINE", "").strip().lower()

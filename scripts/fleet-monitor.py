@@ -117,6 +117,12 @@ HEARTBEAT_TTL = (
 # Ring buffer event (max 200): alert file dari agent / n8n webhook-log
 EVENTS = []
 EVENTS_MAX = 200
+# Cache sementara metadata process_chain (commandLine, parentImage, parentCommandLine)
+# dari relay webhook sebelum dipersist lewat /webhook-log (mencegah kehilangan
+# argumen jika orchestrator memangkas log).
+CHAIN_CONTEXT_CACHE = {}
+CHAIN_CONTEXT_MAX = 500
+CHAIN_CONTEXT_TTL = 300
 
 # Riwayat event durable (SQLite) untuk view "minggu/bulan/custom" dashboard.
 # Ring EVENTS di atas hanya 200 & hilang saat restart; event pipeline SOAR
@@ -974,6 +980,9 @@ def _event_row(ev):
         str(ev.get("inode") or ""),
         str(ev.get("md5") or ""),
         str(ev.get("sha1") or ""),
+        str(ev.get("command_line") or ""),
+        str(ev.get("parent_image") or ""),
+        str(ev.get("parent_command_line") or ""),
     )
 
 
@@ -1001,10 +1010,25 @@ def _event_store_init():
                     source TEXT NOT NULL DEFAULT 'soar',
                     size TEXT, perm TEXT, uname TEXT, uid TEXT,
                     gname TEXT, gid TEXT, mtime TEXT, inode TEXT,
-                    md5 TEXT, sha1 TEXT
+                    md5 TEXT, sha1 TEXT,
+                    command_line TEXT, parent_image TEXT, parent_command_line TEXT
                 )"""
             )
-            for col in ("size", "perm", "uname", "uid", "gname", "gid", "mtime", "inode", "md5", "sha1"):
+            for col in (
+                "size",
+                "perm",
+                "uname",
+                "uid",
+                "gname",
+                "gid",
+                "mtime",
+                "inode",
+                "md5",
+                "sha1",
+                "command_line",
+                "parent_image",
+                "parent_command_line",
+            ):
                 try:
                     conn.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
                 except Exception:

@@ -422,6 +422,48 @@ fn is_agy_parent_image(path_lower: &str) -> bool {
     under_program_files || under_local_appdata
 }
 
+/// Allowlist ketat untuk Python resmi per-user yang menjalankan skrip helper
+/// asisten dev lokal (mis. `C:\Users\<user>\.gemini\statusline.py`) tanpa flag
+/// eksekusi inline/obfuscated atau parent PowerShell hidden/bypass.
+fn is_benign_dev_assistant_python(
+    img_lower: &str,
+    cmd_lower: &str,
+    pimg_lower: &str,
+    pcmd_lower: &str,
+) -> bool {
+    if !is_official_user_python_image(img_lower) {
+        return false;
+    }
+    if matches_powershell_suspicious_args(pcmd_lower)
+        || matches_powershell_suspicious_args(cmd_lower)
+        || has_ws_prefixed_token(cmd_lower, "-c")
+        || cmd_lower.contains("http://")
+        || cmd_lower.contains("https://")
+        || cmd_lower.contains("\\downloads\\")
+        || cmd_lower.contains("\\temp\\")
+        || cmd_lower.contains("..")
+    {
+        return false;
+    }
+    // Pastikan parent memang shell/IDE normal (cmd/powershell/agy), bukan binary temp/office.
+    let known_parent = is_windows_system_dir_exe(pimg_lower, "cmd.exe")
+        || is_ps_binary(pimg_lower)
+        || is_agy_parent_image(pimg_lower);
+    if !known_parent {
+        return false;
+    }
+    const ASSISTANT_DIRS: &[&str] = &[
+        "\\.gemini\\",
+        "\\.claude\\",
+        "\\.codex\\",
+        "\\.cursor\\",
+        "\\.agy\\",
+    ];
+    cmd_lower.contains("\\users\\")
+        && ASSISTANT_DIRS.iter().any(|d| cmd_lower.contains(d))
+        && contains_with_boundary(cmd_lower, ".py", false, true)
+}
+
 /// Cek pola `-e\s+[A-Za-z0-9+/=]{16,}` untuk PowerShell encoded command.
 fn has_ps_short_encoded_flag(cmd_lower: &str) -> bool {
     let bytes = cmd_lower.as_bytes();
@@ -552,6 +594,7 @@ pub fn evaluate_process_event(ev: &ProcessCreateEvent) -> Option<RuleMatch> {
             &["\\temp\\", "\\appdata\\", "\\roaming\\", "\\users\\", "\\downloads\\", "\\desktop\\"],
         )
         && image_ends_with_any(&img, &["\\python.exe", "\\python", "\\python3.exe", "\\python3"])
+        && !is_benign_dev_assistant_python(&img, &cmd, &pimg, &pcmd)
     {
         matches.push((
             12,
@@ -586,7 +629,8 @@ pub fn evaluate_process_event(ev: &ProcessCreateEvent) -> Option<RuleMatch> {
             && (is_windows_system_dir_exe(&pimg, "msiexec.exe")
                 || contains_ws_pair(&pcmd, "-m", "ensurepip", true)
                 || is_agy_parent_image(&pimg)
-                || has_ws_prefixed_token(&cmd, "--version"));
+                || has_ws_prefixed_token(&cmd, "--version")
+                || is_benign_dev_assistant_python(&img, &cmd, &pimg, &pcmd));
 
         if !allowlisted_110004 {
             matches.push((
@@ -1740,6 +1784,41 @@ mod tests {
             "",
         );
         assert_eq!(evaluate_process_event(&fake_py).unwrap().rule_id, "110004");
+
+        // Allowlist: official Python running local AI/IDE helper (.gemini/statusline.py)
+        let gemini_cmd = mk_event(
+            r"C:\Users\Microsoft\AppData\Local\Programs\Python\Python312\python.exe",
+            r"C:\Users\Microsoft\AppData\Local\Programs\Python\Python312\python.exe C:\Users\Microsoft\.gemini\statusline.py",
+            r"C:\Windows\System32\cmd.exe",
+            r#"cmd /c "C:\Users\Microsoft\AppData\Local\Programs\Python\Python312\python.exe C:\Users\Microsoft\.gemini\statusline.py""#,
+        );
+        assert_eq!(evaluate_process_event(&gemini_cmd), None);
+
+        let gemini_ps = mk_event(
+            r"C:\Users\Microsoft\AppData\Local\Programs\Python\Python312\python.exe",
+            r#""C:\Users\Microsoft\AppData\Local\Programs\Python\Python312\python.exe" C:\Users\Microsoft\.gemini\statusline.py"#,
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            "",
+        );
+        assert_eq!(evaluate_process_event(&gemini_ps), None);
+
+        // Negative guard: PowerShell hidden/bypass + official Python still caught by 110003
+        let evil_ps_hidden = mk_event(
+            r"C:\Users\Microsoft\AppData\Local\Programs\Python\Python312\python.exe",
+            r"python.exe C:\Users\Microsoft\.gemini\statusline.py",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            "powershell.exe -NoP -W Hidden -Enc ZXZpbA==",
+        );
+        assert_eq!(evaluate_process_event(&evil_ps_hidden).unwrap().rule_id, "110003");
+
+        // Negative guard: official Python with inline -c or script in Downloads still caught
+        let evil_inline = mk_event(
+            r"C:\Users\Microsoft\AppData\Local\Programs\Python\Python312\python.exe",
+            r#"python.exe -c "import urllib.request""#,
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            "",
+        );
+        assert_eq!(evaluate_process_event(&evil_inline).unwrap().rule_id, "110003");
     }
 
     #[test]

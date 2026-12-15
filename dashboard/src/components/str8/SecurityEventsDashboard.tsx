@@ -313,6 +313,9 @@ export function SecurityEventsDashboard({
             hash: e.hash || '',
             rawPath: e.path && e.path !== '-' ? e.path : '',
             rawUrl: e.url || '',
+            commandLine: e.command_line || '',
+            parentImage: e.parent_image || '',
+            parentCommandLine: e.parent_command_line || '',
             source: e.source || 'soar',
             description: e.ai
               ? `${e.path || '-'} - ${e.ai}`
@@ -1299,6 +1302,9 @@ export function SecurityEventsDashboard({
                                 { key: 'rule.level', val: String(row.level) },
                                 { key: 'rule.description', val: row.description },
                                 { key: 'file.path', val: row.rawPath || '-' },
+                                ...(row.commandLine ? [{ key: 'process.command_line', val: row.commandLine }] : []),
+                                ...(row.parentImage ? [{ key: 'process.parent.image', val: row.parentImage }] : []),
+                                ...(row.parentCommandLine ? [{ key: 'process.parent.command_line', val: row.parentCommandLine }] : []),
                                 { key: 'network.url', val: row.rawUrl || '-' },
                                 { key: 'hash.sha256', val: row.hash || '-' },
                                 { key: 'telemetry.source', val: row.source === 'wazuh' ? 'str8-indexer' : 'soar-agent pipeline' },

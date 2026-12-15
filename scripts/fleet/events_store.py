@@ -43,8 +43,9 @@ def event_store_insert(
                 """INSERT OR IGNORE INTO events
                 (id, ts, agent, agent_id, path, hash, severity, status, ai, url,
                  verdict, rule_id, rule_level, rule_desc, source,
-                 size, perm, uname, uid, gname, gid, mtime, inode, md5, sha1)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 size, perm, uname, uid, gname, gid, mtime, inode, md5, sha1,
+                 command_line, parent_image, parent_command_line)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 event_row_fn(ev),
             )
         insert_count += 1
@@ -104,9 +105,9 @@ def event_store_query(
         like = f"%{token}%"
         where.append(
             "(path LIKE ? OR hash LIKE ? OR url LIKE ? OR agent LIKE ?"
-            " OR ai LIKE ? OR rule_desc LIKE ?)"
+            " OR ai LIKE ? OR rule_desc LIKE ? OR command_line LIKE ? OR parent_image LIKE ?)"
         )
-        params.extend([like] * 6)
+        params.extend([like] * 8)
     safe_limit = max(1, min(int(limit or max_limit), max_limit))
     sql = "SELECT * FROM events WHERE " + " AND ".join(where) + " ORDER BY ts DESC LIMIT ?"
     params.append(safe_limit)

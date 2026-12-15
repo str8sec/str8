@@ -425,8 +425,11 @@ Write-Host "  SOAR Endpoint Agent Updater (Windows)"
 Write-Host "  Control Plane: $ServerUrl"
 Write-Host "============================================================"
 
-if (-not (Test-Path $BinPath) -and -not (Test-Path $TokenFile)) {{
-    throw "SOAR Agent belum terpasang di sistem ini. Gunakan perintah instalasi baru untuk mendaftarkan endpoint."
+if (-not (Test-Path $BinPath)) {{
+    throw "SOAR Agent belum terpasang di sistem ini ($BinPath tidak ditemukan). Gunakan instalasi baru: irm `"$ServerUrl/api/enroll/script?os=windows`" | iex"
+}}
+if (-not (Test-Path $TokenFile)) {{
+    throw "Token agent ($TokenFile) belum ditemukan (instalasi legacy v0.2.0). Gunakan instalasi baru agar endpoint terdaftar resmi: irm `"$ServerUrl/api/enroll/script?os=windows`" | iex"
 }}
 
 Write-Host "[1/4] Mengunduh & memverifikasi biner soar-agent.exe terbaru..."
@@ -454,6 +457,7 @@ Move-Item -Path $TempFile -Destination $BinPath -Force
 
 Write-Host "[4/4] Menjalankan kembali Scheduled Task..."
 try {{
+    [Environment]::SetEnvironmentVariable("SOAR_FLEET_POLL_TOKEN_FILE", $TokenFile, "Machine")
     $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
     Set-ScheduledTask -TaskName $TaskName -Settings $Settings | Out-Null
     Start-ScheduledTask -TaskName $TaskName

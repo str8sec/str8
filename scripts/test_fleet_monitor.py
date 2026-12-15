@@ -911,6 +911,78 @@ class SecurityHardeningTests(_ApiTestCase):
         self.assertIn("/api/agent/webhook/alert", win_script)
         self.assertNotIn(":5678", win_script)
 
+        with urlopen(f"{self.base_url}/api/enroll/script/windows?action=update", timeout=2) as resp:
+            win_upd = resp.read().decode("utf-8")
+        self.assertIn("if (-not (Test-Path $TokenFile))", win_upd)
+        self.assertIn("SOAR_FLEET_POLL_TOKEN_FILE", win_upd)
+
+    def test_webhook_relay_and_log_preserve_process_chain_forensics(self):
+        agent_tok = fleet_monitor.FLEET_AGENT_POLL_TOKENS["009"]
+        cmd_line = r'C:\Users\Ravi\AppData\Local\Programs\Python\Python312\python.exe evil.py'
+        parent_img = r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        parent_cmd = 'powershell.exe -NoP -W Hidden -File run.ps1'
+
+        relay_payload = {
+            "agent_id": "009",
+            "agent_name": "nixbox",
+            "rule": {"id": "110003", "level": 12, "description": "chain"},
+            "data": {
+                "win": {
+                    "eventdata": {
+                        "image": r"C:\Users\Ravi\AppData\Local\Programs\Python\Python312\python.exe",
+                        "commandLine": cmd_line,
+                        "parentImage": parent_img,
+                        "parentCommandLine": parent_cmd,
+                    }
+                }
+            },
+        }
+        # Relay expects an upstream orchestrator; point to non-listening port so it returns 502 after caching
+        orig_base = getattr(fleet_monitor, "SOAR_FLOW_BASE_URL", None)
+        orig_n8n = getattr(fleet_monitor, "N8N_WEBHOOK_BASE", None)
+        fleet_monitor.SOAR_FLOW_BASE_URL = "http://127.0.0.1:1"
+        fleet_monitor.N8N_WEBHOOK_BASE = "http://127.0.0.1:1"
+        try:
+            st_relay, _, _ = self.request("POST", "/api/agent/webhook/alert", relay_payload, agent_tok)
+            self.assertEqual(st_relay, 502)
+        finally:
+            if orig_base is None:
+                fleet_monitor.__dict__.pop("SOAR_FLOW_BASE_URL", None)
+            else:
+                fleet_monitor.SOAR_FLOW_BASE_URL = orig_base
+            if orig_n8n is None:
+                fleet_monitor.__dict__.pop("N8N_WEBHOOK_BASE", None)
+            else:
+                fleet_monitor.N8N_WEBHOOK_BASE = orig_n8n
+
+        # Simulate orchestrator posting /webhook-log without full chain object
+        st_log, _, _ = self.request(
+            "POST",
+            "/webhook-log",
+            {
+                "agent_id": "009",
+                "agent": "nixbox",
+                "path": r"C:\Users\Ravi\AppData\Local\Programs\Python\Python312\python.exe",
+                "severity": "CRITICAL",
+                "status": "pending-hitl",
+                "rule_id": "110003",
+                "rule_level": 12,
+                "rule_desc": "chain",
+            },
+            fleet_monitor.FLEET_COMMAND_TOKEN,
+        )
+        self.assertEqual(st_log, 200)
+        st_hist, _, hist = self.request(
+            "GET",
+            "/api/events/history?agent_id=009&limit=5",
+            token=fleet_monitor.FLEET_COMMAND_TOKEN,
+        )
+        self.assertEqual(st_hist, 200)
+        ev = next(e for e in hist["events"] if e.get("rule_id") == "110003")
+        self.assertEqual(ev.get("command_line"), cmd_line)
+        self.assertEqual(ev.get("parent_image"), parent_img)
+        self.assertEqual(ev.get("parent_command_line"), parent_cmd)
+
         # 2. format=text pada enroll/request dan enroll/status
         req = Request(
             f"{self.base_url}/api/enroll/request?format=text",
