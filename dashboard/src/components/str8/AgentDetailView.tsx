@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { agentStatus, formatTimestamp, formatClock, severityLevel } from '@/lib/fleet';
+import { agentStatus, formatAgentOsDetail, formatTimestamp, formatClock, severityLevel } from '@/lib/fleet';
 import { postCommand } from '@/lib/commands';
 import { ExpandableCard } from './ExpandableCard';
 import { AgentCredentialLifecyclePanel, CommandQueueHistoryPanel } from './AuditAndCommandsView';
@@ -962,7 +962,7 @@ export function AgentDetailView({
         <div>
           <div className="text-[#8A94A6] text-[11px]">Operating system</div>
           <div className="font-medium text-[#1A1C21] mt-0.5">
-            {agent?.os && agent.os !== 'unknown' ? agent.os : '-'}
+            {formatAgentOsDetail(agent)}
           </div>
         </div>
 

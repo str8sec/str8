@@ -597,6 +597,8 @@ def _post_heartbeat(h, fm):
                 "ip": ip,
                 "version": j.get("version", "0.1.0"),
                 "os": j.get("os", "unknown"),
+                "os_detail": str(j.get("os_detail") or "").strip()[:128],
+                "arch": str(j.get("arch") or "").strip()[:32],
                 "last_hash": j.get("last_hash", ""),
                 "watch_paths": j.get("watch_paths", []),
                 "last_seen": _now,

@@ -738,6 +738,7 @@ def build_fleet(cfg):
 
     fleet = []
     for a in wazuh_agents:
+        short_os = _short_os(a)
         fleet.append(
             {
                 "id": a.get("id", "?"),
@@ -748,7 +749,9 @@ def build_fleet(cfg):
                 "version": a.get("version", "-"),
                 "lastKeepAlive": a.get("lastKeepAlive", "-"),
                 "regDate": a.get("dateAdd", "-"),
-                "os": _short_os(a),
+                "os": short_os,
+                "os_detail": short_os if short_os != "unknown" else "",
+                "arch": "",
                 "binary": "50 MB",
                 "ram": "~50 MB",
             }
@@ -767,6 +770,8 @@ def build_fleet(cfg):
             "name": hb.get("name", f"rust-agent-{hid}"),
             "type": "rust",
             "os": hb.get("os", "unknown"),
+            "os_detail": hb.get("os_detail", ""),
+            "arch": hb.get("arch", ""),
             "status": status,
             "ip": hb.get("ip", "-"),
             "version": hb.get("version", "0.1.0"),

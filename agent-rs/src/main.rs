@@ -296,6 +296,8 @@ async fn main() -> Result<()> {
         .iter()
         .map(|p| p.display().to_string())
         .collect();
+    let hb_os_detail = detect_os_detail();
+    let hb_arch = std::env::consts::ARCH.to_string();
     tokio::spawn(async move {
         let poll_token = hb_poll_token;
         let client = reqwest::Client::builder()
@@ -333,6 +335,8 @@ async fn main() -> Result<()> {
                 "name": hb_name,
                 "version": env!("CARGO_PKG_VERSION"),
                 "os": os,
+                "os_detail": hb_os_detail,
+                "arch": hb_arch,
                 "ip": "",
                 "watch_paths": hb_watch_paths,
                 "quarantined_files": quarantined_files,
@@ -1398,4 +1402,27 @@ mod tests {
         assert!(qfile.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn detect_os_detail_returns_non_empty_label() {
+        let detail = detect_os_detail();
+        assert!(!detail.trim().is_empty());
+    }
+}
+
+/// Mengambil nama distro Linux / edisi Windows / versi macOS untuk tampilan detail SOC.
+fn detect_os_detail() -> String {
+    if let Some(long) = System::long_os_version() {
+        let trimmed = long.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let name = System::name().unwrap_or_default();
+    let ver = System::os_version().unwrap_or_default();
+    let combined = format!("{} {}", name.trim(), ver.trim()).trim().to_string();
+    if !combined.is_empty() {
+        return combined;
+    }
+    std::env::consts::OS.to_string()
 }

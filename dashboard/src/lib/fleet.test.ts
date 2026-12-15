@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rangeToWindow, periodToWindow, buildHistoryQuery, agentRiskMeta } from './fleet.ts';
+import { rangeToWindow, periodToWindow, buildHistoryQuery, agentRiskMeta, formatAgentOsDetail } from './fleet.ts';
 
 test('rangeToWindow: preset 24h -> since 24 jam lalu, until null', () => {
   const now = new Date('2026-10-04T00:00:00.000Z');
@@ -108,4 +108,21 @@ test('agentRiskMeta: memetakan low/medium/high dan fallback default', () => {
     }),
     { level: 'high', label: 'Tinggi', tone: 'danger', activeAlerts: 3, resolved: 1 },
   );
+});
+
+test('formatAgentOsDetail: menampilkan os_detail + arch dan fallback ke os', () => {
+  assert.equal(
+    formatAgentOsDetail({ os: 'linux', os_detail: 'Debian GNU/Linux 13 (trixie)', arch: 'x86_64' }),
+    'Debian GNU/Linux 13 (trixie) (x86_64)',
+  );
+  assert.equal(
+    formatAgentOsDetail({ os: 'linux', os_detail: 'NixOS 27.05 (Axolotl)' }),
+    'NixOS 27.05 (Axolotl)',
+  );
+  assert.equal(
+    formatAgentOsDetail({ os: 'windows', os_detail: '', arch: 'x86_64' }),
+    'windows (x86_64)',
+  );
+  assert.equal(formatAgentOsDetail({ os: 'unknown' }), '-');
+  assert.equal(formatAgentOsDetail(undefined), '-');
 });

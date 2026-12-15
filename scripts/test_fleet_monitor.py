@@ -376,6 +376,38 @@ class RegistrationDateTests(_ApiTestCase):
         self.assertNotEqual(agent["regDate"], "-")
         self.assertEqual(agent["regDate"], expected)
 
+    def test_heartbeat_and_build_fleet_preserve_os_detail_and_arch(self):
+        tok = fleet_monitor.FLEET_AGENT_POLL_TOKENS["009"]
+        self.request(
+            "POST",
+            "/api/heartbeat",
+            {
+                "id": "009",
+                "name": "nixbox",
+                "os": "linux",
+                "os_detail": "NixOS 27.05 (Axolotl)",
+                "arch": "x86_64",
+            },
+            tok,
+        )
+
+        original_fetch = fleet_monitor.fetch_wazuh_agents
+        original_http = fleet_monitor.check_http
+        fleet_monitor.fetch_wazuh_agents = lambda cfg: []
+        fleet_monitor.check_http = lambda url: False
+        try:
+            data = fleet_monitor.build_fleet(
+                {"gemini_key": "", "n8n_url": "http://127.0.0.1:1"}
+            )
+        finally:
+            fleet_monitor.fetch_wazuh_agents = original_fetch
+            fleet_monitor.check_http = original_http
+
+        agent = next(a for a in data["agents"] if a["id"] == "009")
+        self.assertEqual(agent["os"], "linux")
+        self.assertEqual(agent["os_detail"], "NixOS 27.05 (Axolotl)")
+        self.assertEqual(agent["arch"], "x86_64")
+
 
 def _clear_events():
     conn = fleet_monitor._db()

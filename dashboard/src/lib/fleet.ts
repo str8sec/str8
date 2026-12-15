@@ -37,6 +37,8 @@ export interface FleetAgent {
   version: string;
   lastKeepAlive: string;
   os: string;
+  os_detail?: string;
+  arch?: string;
   binary: string;
   ram: string;
   last_hash?: string;
@@ -292,6 +294,24 @@ export function osType(os: string): 'linux' | 'windows' | 'mac' {
   return 'linux';
 }
 
+/** Label OS detail untuk view detail agent (distro Linux / edisi Windows + arsitektur). */
+export function formatAgentOsDetail(agent?: Pick<FleetAgent, 'os' | 'os_detail' | 'arch'> | null): string {
+  if (!agent) return '-';
+  const detail = (agent.os_detail || '').trim();
+  const baseOs = (agent.os || '').trim();
+  const label = detail && detail.toLowerCase() !== 'unknown'
+    ? detail
+    : baseOs && baseOs.toLowerCase() !== 'unknown'
+      ? baseOs
+      : '';
+  if (!label) return '-';
+  const arch = (agent.arch || '').trim();
+  if (arch && !label.toLowerCase().includes(arch.toLowerCase())) {
+    return `${label} (${arch})`;
+  }
+  return label;
+}
+
 /** 'active' | 'disconnected' | 'never_connected' - status koneksi endpoint. */
 export function agentStatus(status: string): 'active' | 'disconnected' | 'never_connected' {
   const s = (status || '').toLowerCase();
@@ -417,6 +437,9 @@ export function useFleet(pollMs = 5000): UseFleetResult {
               b &&
               a.id === b.id &&
               a.status === b.status &&
+              a.os === b.os &&
+              a.os_detail === b.os_detail &&
+              a.arch === b.arch &&
               a.lastKeepAlive === b.lastKeepAlive &&
               a.cpu_pct === b.cpu_pct &&
               a.ram_gb === b.ram_gb &&
