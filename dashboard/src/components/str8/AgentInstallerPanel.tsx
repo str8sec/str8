@@ -43,6 +43,8 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       scriptLabel: string;
       binHref: string;
       binLabel: string;
+      altBinHref?: string;
+      altBinLabel?: string;
     }
   > = {
     linux: {
@@ -51,7 +53,9 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'install-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
-      binLabel: 'soar-agent (Linux x86_64 / ARM64)',
+      binLabel: 'soar-agent (Linux x86_64)',
+      altBinHref: '/api/installer/download/soar-agent-linux-arm64',
+      altBinLabel: 'soar-agent-linux-arm64 (Linux ARM64)',
     },
     windows: {
       code: `irm "${installerOrigin}/api/enroll/script?os=windows" | iex`,
@@ -66,8 +70,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       helper: 'Jalankan di Terminal dengan sudo. Mendukung Apple Silicon (arm64) dan Intel (x86_64) melalui LaunchDaemon launchd.',
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'install-soar-agent-macos.sh',
-      binHref: '/api/installer/download/soar-agent-macos',
-      binLabel: 'soar-agent (macOS)',
+      binHref: '/api/installer/download/soar-agent-macos-arm64',
+      binLabel: 'soar-agent-macos-arm64 (Apple Silicon)',
+      altBinHref: '/api/installer/download/soar-agent-macos-x86_64',
+      altBinLabel: 'soar-agent-macos-x86_64 (Intel)',
     },
   };
 
@@ -80,6 +86,8 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       scriptLabel: string;
       binHref: string;
       binLabel: string;
+      altBinHref?: string;
+      altBinLabel?: string;
     }
   > = {
     linux: {
@@ -88,7 +96,9 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'update-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
-      binLabel: 'soar-agent (Linux x86_64 / ARM64)',
+      binLabel: 'soar-agent (Linux x86_64)',
+      altBinHref: '/api/installer/download/soar-agent-linux-arm64',
+      altBinLabel: 'soar-agent-linux-arm64 (Linux ARM64)',
     },
     windows: {
       code: `irm "${installerOrigin}/api/enroll/script?os=windows&action=update" | iex`,
@@ -103,8 +113,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       helper: 'Jalankan di Terminal dengan sudo. Memperbarui biner LaunchDaemon dan memuat ulang service tanpa mengubah token pendaftaran.',
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'update-soar-agent-macos.sh',
-      binHref: '/api/installer/download/soar-agent-macos',
-      binLabel: 'soar-agent (macOS)',
+      binHref: '/api/installer/download/soar-agent-macos-arm64',
+      binLabel: 'soar-agent-macos-arm64 (Apple Silicon)',
+      altBinHref: '/api/installer/download/soar-agent-macos-x86_64',
+      altBinLabel: 'soar-agent-macos-x86_64 (Intel)',
     },
   };
 
@@ -302,6 +314,15 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                   <WuiIcon type="download" size="s" />
                   <span>{activeCommandsByOs[targetOs].binLabel}</span>
                 </a>
+                {activeCommandsByOs[targetOs].altBinHref && (
+                  <a
+                    href={activeCommandsByOs[targetOs].altBinHref}
+                    className="text-[#006BB4] hover:underline font-mono text-[11.5px] inline-flex items-center gap-1"
+                  >
+                    <WuiIcon type="download" size="s" />
+                    <span>{activeCommandsByOs[targetOs].altBinLabel}</span>
+                  </a>
+                )}
               </div>
             </div>
           </div>
@@ -321,7 +342,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
-                  ? 'Saat skrip menunggu persetujuan, buka menu Deploy agent -> Pending approvals di dashboard admin (soar.raviarnan.dev) lalu klik Approve. Setelah disetujui, cek status service dengan perintah:'
+                  ? `Saat skrip menunggu persetujuan, buka menu Deploy agent -> Pending approvals di dashboard admin (${serverDisplay}) lalu klik Approve. Setelah disetujui, cek status service dengan perintah:`
                   : 'Pembaruan biner diterapkan langsung pada background service. Pastikan service agent berjalan aktif dengan perintah berikut (endpoint akan otomatis mengirim heartbeat versi baru ke server):'}
               </p>
             </div>

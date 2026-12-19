@@ -1278,6 +1278,33 @@ class WazuhCutoverTahap3Tests(_ApiTestCase):
         )
         self.assertEqual(doc["rule"]["mitre"]["id"], [])
 
+    def test_event_to_indexer_doc_and_map_preserve_process_chain_forensics(self):
+        doc = fleet_monitor._event_to_indexer_doc(
+            {
+                "id": "chain-doc-1",
+                "ts": "2026-12-16T08:00:00Z",
+                "agent": "BALI-HANDMADE",
+                "agent_id": "016",
+                "path": r"C:\Windows\System32\powershell.exe",
+                "severity": "HIGH",
+                "status": "pending-hitl",
+                "rule_id": "110002",
+                "rule_desc": "Encoded PowerShell",
+                "command_line": "powershell.exe -EncodedCommand ZQBjAGgAbwA=",
+                "parent_image": r"C:\Windows\System32\cmd.exe",
+                "parent_command_line": "cmd.exe /c dropper.bat",
+            }
+        )
+        evdata = doc["data"]["win"]["eventdata"]
+        self.assertEqual(evdata["commandLine"], "powershell.exe -EncodedCommand ZQBjAGgAbwA=")
+        self.assertEqual(evdata["parentImage"], r"C:\Windows\System32\cmd.exe")
+        self.assertEqual(evdata["parentCommandLine"], "cmd.exe /c dropper.bat")
+
+        mapped = fleet_monitor._indexer_map({"_id": "chain-doc-1", "_source": doc})
+        self.assertEqual(mapped["command_line"], "powershell.exe -EncodedCommand ZQBjAGgAbwA=")
+        self.assertEqual(mapped["parent_image"], r"C:\Windows\System32\cmd.exe")
+        self.assertEqual(mapped["parent_command_line"], "cmd.exe /c dropper.bat")
+
     def test_mirrored_stats_dedup_prevents_double_counting(self):
         orig_url = fleet_monitor.INDEXER_URL
         orig_pass = fleet_monitor.INDEXER_PASS

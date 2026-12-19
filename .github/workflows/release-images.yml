@@ -26,23 +26,23 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-gnu, x86_64-unknown-linux-musl
 
       - name: Cache Cargo registry and build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: agent-rs
 
-      - name: Install MinGW-w64 cross-compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64
+      - name: Install MinGW-w64 and musl cross-compilers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64 musl-tools
 
       - name: Build Linux and Windows agent binaries
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
         run: |
           mkdir -p dist-bundle
-          cargo build --release --manifest-path agent-rs/Cargo.toml
-          cp agent-rs/target/release/soar-agent dist-bundle/soar-agent
+          cargo build --release --target x86_64-unknown-linux-musl --manifest-path agent-rs/Cargo.toml
+          cp agent-rs/target/x86_64-unknown-linux-musl/release/soar-agent dist-bundle/soar-agent
           cargo build --release --target x86_64-pc-windows-gnu --manifest-path agent-rs/Cargo.toml
           cp agent-rs/target/x86_64-pc-windows-gnu/release/soar-agent.exe dist-bundle/soar-agent.exe
 
@@ -101,9 +101,11 @@ jobs:
           mkdir -p dist-bundle-macos
           cargo build --release --target aarch64-apple-darwin --manifest-path agent-rs/Cargo.toml
           cp agent-rs/target/aarch64-apple-darwin/release/soar-agent dist-bundle-macos/soar-agent-macos-arm64
-          cp agent-rs/target/aarch64-apple-darwin/release/soar-agent dist-bundle-macos/soar-agent-macos
           cargo build --release --target x86_64-apple-darwin --manifest-path agent-rs/Cargo.toml
           cp agent-rs/target/x86_64-apple-darwin/release/soar-agent dist-bundle-macos/soar-agent-macos-x86_64
+          lipo -create -output dist-bundle-macos/soar-agent-macos \
+            dist-bundle-macos/soar-agent-macos-arm64 \
+            dist-bundle-macos/soar-agent-macos-x86_64
 
       - name: Upload macOS agent bundle
         uses: actions/upload-artifact@v7

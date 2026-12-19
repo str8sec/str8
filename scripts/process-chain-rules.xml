@@ -422,4 +422,41 @@
     <group>process_chain,lolbin,persistence,scheduled_task,attack_persistence,attack_T1053.005,</group>
   </rule>
 
+  <!-- LEVEL 0: Allowlist — Epson status monitor version check & BlueStacks reglist.wsf (paritas agent-rs) -->
+  <rule id="110056" level="0">
+    <if_sid>110017</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^[A-Z]:\\+Windows\\+(System32|SysWOW64)\\+rundll32\.exe$</field>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)^[A-Z]:\\+Program Files( \(x86\))?\\+EPSON\\+.*\\+EPSDNMON\.EXE$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)E_DL[A-Z0-9]+\.DLL,\s*VersionCheck\b</field>
+    <field name="win.eventdata.commandLine" type="pcre2" negate="yes">(?i)(https?://|[&amp;|;`]|\$\(|&gt;|&lt;)</field>
+    <description>SOAR allowlist: Epson printer monitor version check via rundll32 (JSON)</description>
+  </rule>
+
+  <rule id="110057" level="0">
+    <if_sid>110007</if_sid>
+    <field name="sysmon.image" type="pcre2">(?i)^[A-Z]:\\+Windows\\+(System32|SysWOW64)\\+rundll32\.exe$</field>
+    <field name="sysmon.parentImage" type="pcre2">(?i)^[A-Z]:\\+Program Files( \(x86\))?\\+EPSON\\+.*\\+EPSDNMON\.EXE$</field>
+    <field name="sysmon.commandLine" type="pcre2">(?i)E_DL[A-Z0-9]+\.DLL,\s*VersionCheck\b</field>
+    <field name="sysmon.commandLine" type="pcre2" negate="yes">(?i)(https?://|[&amp;|;`]|\$\(|&gt;|&lt;)</field>
+    <description>SOAR allowlist: Epson printer monitor version check via rundll32 (teks-klasik)</description>
+  </rule>
+
+  <rule id="110058" level="0">
+    <if_sid>110018</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^[A-Z]:\\+Windows\\+(System32|SysWOW64)\\+cscript\.exe$</field>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)^[A-Z]:\\+Program Files\\+BlueStacks(_nxt)?\\+BlueStacksServices\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\AppData\\Local\\Temp\\[^\\/:*?"&lt;&gt;|]+\\reglist\.wsf\b</field>
+    <field name="win.eventdata.commandLine" type="pcre2" negate="yes">(?i)(https?://|[&amp;|;`]|\$\(|&gt;|&lt;)</field>
+    <description>SOAR allowlist: BlueStacks service reglist.wsf via cscript (JSON)</description>
+  </rule>
+
+  <rule id="110059" level="0">
+    <if_sid>110008</if_sid>
+    <field name="sysmon.image" type="pcre2">(?i)^[A-Z]:\\+Windows\\+(System32|SysWOW64)\\+cscript\.exe$</field>
+    <field name="sysmon.parentImage" type="pcre2">(?i)^[A-Z]:\\+Program Files\\+BlueStacks(_nxt)?\\+BlueStacksServices\.exe$</field>
+    <field name="sysmon.commandLine" type="pcre2">(?i)\\AppData\\Local\\Temp\\[^\\/:*?"&lt;&gt;|]+\\reglist\.wsf\b</field>
+    <field name="sysmon.commandLine" type="pcre2" negate="yes">(?i)(https?://|[&amp;|;`]|\$\(|&gt;|&lt;)</field>
+    <description>SOAR allowlist: BlueStacks service reglist.wsf via cscript (teks-klasik)</description>
+  </rule>
+
 </group>

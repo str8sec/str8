@@ -3,7 +3,7 @@
 # build-deb.sh — build soar-agent musl statis + bungkus .deb (package manager)
 #
 # Hasil: agent-rs/dist/soar-agent_<versi>_amd64.deb
-# Pasang di workstation:   sudo apt install ./soar-agent_0.3.0_amd64.deb
+# Pasang di workstation:   sudo apt install ./soar-agent_0.4.0_amd64.deb
 # Uninstall:               sudo apt remove soar-agent
 # Upgrade = pasang .deb versi lebih tinggi (systemd unit ikut terganti).
 #

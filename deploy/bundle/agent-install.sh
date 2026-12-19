@@ -9,7 +9,7 @@
 #   a) build di mesin ini:      agent-rs/build-deb.sh  (butuh rustc/cargo)
 #   b) scp dari mesin build:    scp agent-rs/target/x86_64-unknown-linux-musl/release/soar-agent target:/tmp/
 #      -> script ini otomatis pakai /tmp/soar-agent kalau ada
-#   c) .deb via package manager: sudo apt install ./soar-agent_0.3.0_amd64.deb
+#   c) .deb via package manager: sudo apt install ./soar-agent_0.4.0_amd64.deb
 #      -> tidak butuh script ini sama sekali (systemd unit sudah dibawa .deb)
 #
 # Env yang dipahami:
@@ -19,7 +19,7 @@
 #   WATCH       path dipantau, dipisah koma          [default: ~/Downloads,~/Desktop,/run/media]
 #   FLEET_AGENT_POLL_TOKEN  token polling dari server [wajib]
 #   BIN_URL     URL HTTPS binary jika tidak ada lokal [opsional]
-#   BIN_SHA256  SHA-256 hex binary (wajib bila pakai BIN_URL) [opsional]
+#   BIN_SHA256  SHA-256 hex binary (wajib bila pakai BIN_URL) [wajib jika BIN_URL diisi]
 #
 # satu binary musl statis + satu unit systemd, tanpa enroll/key/manager.
 # =============================================================================
@@ -54,13 +54,12 @@ if [ ! -f "$BIN_SRC" ] && [ -n "$BIN_URL" ] && command -v curl >/dev/null 2>&1; 
     https://*) ;;
     *) echo "[x] BIN_URL wajib memakai HTTPS."; exit 1 ;;
   esac
+  [ -n "$BIN_SHA256" ] || { echo "[x] BIN_SHA256 wajib diisi bila mengunduh via BIN_URL."; exit 1; }
   TMP_BIN="$(mktemp /tmp/soar-agent.XXXXXX)"
   trap 'rm -f "$TMP_BIN"' EXIT
   echo "      tidak ada di lokal, download dari BIN_URL..."
   curl -fSL -o "$TMP_BIN" "$BIN_URL"
-  if [ -n "$BIN_SHA256" ]; then
-    echo "${BIN_SHA256}  ${TMP_BIN}" | sha256sum -c - || { echo "[x] Verifikasi SHA-256 binary gagal"; exit 1; }
-  fi
+  echo "${BIN_SHA256}  ${TMP_BIN}" | sha256sum -c - || { echo "[x] Verifikasi SHA-256 binary gagal"; exit 1; }
   BIN_SRC="$TMP_BIN"
 fi
 if [ ! -f "$BIN_SRC" ]; then
@@ -80,8 +79,8 @@ umask 077
 printf '%s\n' "$POLL_TOKEN" > /etc/soar-agent/fleet.token
 printf 'SOAR_FLEET_POLL_TOKEN_FILE=/etc/soar-agent/fleet.token\n' > /etc/soar-agent/fleet.env
 chmod 600 /etc/soar-agent/fleet.token /etc/soar-agent/fleet.env
-ARGS="--webhook http://${SERVER}:5678/webhook/wazuh-alert"
-ARGS+=" --phishing-webhook http://${SERVER}:5678/webhook/wazuh-phishing"
+ARGS="--webhook http://${SERVER}:8080/api/agent/webhook/alert"
+ARGS+=" --phishing-webhook http://${SERVER}:8080/api/agent/webhook/phishing"
 ARGS+=" --agent-id ${AGENT_ID} --agent-name ${AGENT_NAME}"
 ARGS+=" --fleet-url http://${SERVER}:8080/api/heartbeat"
 [ -n "$WATCH" ] && ARGS+=" --watch ${WATCH}"

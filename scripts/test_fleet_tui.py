@@ -157,6 +157,25 @@ class TestFleetTui(unittest.TestCase):
         self.assertIn("Wazuh API (Legacy)", legacy_rows)
         self.assertFalse(legacy_rows["Wazuh API (Legacy)"])
 
+    def test_simulate_zero_pads_ids_and_reports_401(self):
+        posted = []
+
+        def fake_post(url, body, token=""):
+            posted.append(body["id"])
+            return {"status": "ok"}
+
+        with patch.object(T, "_post_json", side_effect=fake_post):
+            ok_cnt, err = T.simulate("http://127.0.0.1:8080", token="cmd-tok")
+        self.assertIsNone(err)
+        self.assertEqual(ok_cnt, 97)
+        self.assertEqual(posted[0], "004")
+        self.assertEqual(posted[-1], "100")
+
+        with patch.object(T, "_post_json", side_effect=RuntimeError("HTTP Error 401: Unauthorized")):
+            ok2, err2 = T.simulate("http://127.0.0.1:8080", token="soar_live_bad")
+        self.assertEqual(ok2, 0)
+        self.assertIn("401", err2)
+
 
 if __name__ == "__main__":
     unittest.main()

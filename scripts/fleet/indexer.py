@@ -20,6 +20,7 @@ INDEXER_Q_FIELDS = (
     "data.sha256_after",
     "data.sha256",
     "data.url",
+    "data.win.eventdata.commandLine",
     "agent.name",
     "rule.description",
 )
@@ -300,6 +301,18 @@ def indexer_stats(post_fn, since, until, agent_id=None, q=None):
         return None, False
 
 
+def _pick_chain_attr(data, *keys):
+    win = data.get("win") if isinstance(data.get("win"), dict) else {}
+    ed = win.get("eventdata") if isinstance(win.get("eventdata"), dict) else {}
+    pc = data.get("process_chain") if isinstance(data.get("process_chain"), dict) else {}
+    for src in (ed, pc, data):
+        for k in keys:
+            val = src.get(k)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return ""
+
+
 def indexer_map(hit, to_utc_iso_fn):
     s = hit.get("_source", {}) or {}
     rule = s.get("rule", {}) or {}
@@ -354,6 +367,9 @@ def indexer_map(hit, to_utc_iso_fn):
         "inode": str(syscheck.get("inode_after") if syscheck.get("inode_after") is not None else syscheck.get("inode_before") or data.get("inode") or ""),
         "md5": syscheck.get("md5_after") or syscheck.get("md5_before") or data.get("md5") or "",
         "sha1": syscheck.get("sha1_after") or syscheck.get("sha1_before") or data.get("sha1") or "",
+        "command_line": _pick_chain_attr(data, "commandLine", "command_line"),
+        "parent_image": _pick_chain_attr(data, "parentImage", "parent_image"),
+        "parent_command_line": _pick_chain_attr(data, "parentCommandLine", "parent_command_line"),
     }
 
 
@@ -426,6 +442,20 @@ def event_to_indexer_doc(ev, to_utc_iso_fn):
         data_obj["sha256_after"] = file_hash
     if url:
         data_obj["url"] = url
+    cmd_line = str(ev.get("command_line") or "").strip()
+    parent_img = str(ev.get("parent_image") or "").strip()
+    parent_cmd = str(ev.get("parent_command_line") or "").strip()
+    if cmd_line or parent_img or parent_cmd:
+        eventdata = {}
+        if path and path != "-":
+            eventdata["image"] = path
+        if cmd_line:
+            eventdata["commandLine"] = cmd_line
+        if parent_img:
+            eventdata["parentImage"] = parent_img
+        if parent_cmd:
+            eventdata["parentCommandLine"] = parent_cmd
+        data_obj["win"] = {"eventdata": eventdata}
 
     return {
         "@timestamp": ts_iso,
@@ -855,10 +885,20 @@ def build_event_history(
         and indexer_matched is not None
         and not (norm_triage and norm_triage != "all")
         and raw_hits_count > 0
+        and raw_hits_count < 20_000
         and indexer_matched > raw_hits_count
     ):
         unfetched_wazuh = max(0, int(indexer_matched) - raw_hits_count)
-    reported_total = min(len(filtered) + unfetched_wazuh, len(soar_rows) + 20_000) if unfetched_wazuh > 0 else len(filtered)
+    max_reachable = (
+        max(len(filtered), max(0, len(soar_rows) - len(mirrored_wazuh)) + 20_000)
+        if source == "all"
+        else 20_000
+    )
+    reported_total = (
+        min(len(filtered) + unfetched_wazuh, max_reachable)
+        if unfetched_wazuh > 0
+        else len(filtered)
+    )
     return {
         "events": page_events,
         "total": reported_total,

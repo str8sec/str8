@@ -9,7 +9,7 @@
 #   a) build di mesin ini:      agent-rs/build-deb.sh  (butuh rustc/cargo)
 #   b) scp dari mesin build:    scp agent-rs/target/x86_64-unknown-linux-musl/release/soar-agent target:/tmp/
 #      -> script ini otomatis pakai /tmp/soar-agent kalau ada
-#   c) .deb via package manager: sudo apt install ./soar-agent_0.3.0_amd64.deb
+#   c) .deb via package manager: sudo apt install ./soar-agent_0.4.0_amd64.deb
 #      -> tidak butuh script ini sama sekali (systemd unit sudah dibawa .deb)
 #
 # Env yang dipahami:

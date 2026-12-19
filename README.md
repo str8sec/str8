@@ -176,7 +176,7 @@ curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/i
 curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | sudo bash -s -- --domain str8.yourcompany.com
 ```
 
-To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. To pin a specific SemVer release instead of `latest`, pass `--version 1.2.0` (multi-arch `linux/amd64` and `linux/arm64`, with bundled Linux, Windows, and macOS endpoint binaries). Day-2 updates run with:
+To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. To pin a specific SemVer release instead of `latest`, pass `--version 1.3.0` (multi-arch `linux/amd64` and `linux/arm64`, with bundled Linux, Windows, and macOS endpoint binaries). Day-2 updates run with:
 
 ```bash
 docker compose pull && docker compose up -d

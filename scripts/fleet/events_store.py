@@ -105,9 +105,10 @@ def event_store_query(
         like = f"%{token}%"
         where.append(
             "(path LIKE ? OR hash LIKE ? OR url LIKE ? OR agent LIKE ?"
-            " OR ai LIKE ? OR rule_desc LIKE ? OR command_line LIKE ? OR parent_image LIKE ?)"
+            " OR ai LIKE ? OR rule_desc LIKE ? OR command_line LIKE ?"
+            " OR parent_image LIKE ? OR parent_command_line LIKE ?)"
         )
-        params.extend([like] * 8)
+        params.extend([like] * 9)
     safe_limit = max(1, min(int(limit or max_limit), max_limit))
     sql = "SELECT * FROM events WHERE " + " AND ".join(where) + " ORDER BY ts DESC LIMIT ?"
     params.append(safe_limit)

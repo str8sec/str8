@@ -12,8 +12,9 @@ import { postCommand } from '@/lib/commands';
 const DEFAULT_PERIOD: PeriodValue = { preset: '7d', since: null, until: null };
 
 function verdictTextClass(verdict: string): string {
-  const v = verdict.trim().toUpperCase();
+  const v = verdict.trim().toUpperCase().replace(/-/g, '_');
   if (
+    v === 'AMAN' ||
     v.includes('BENIGN') ||
     v.includes('CLEAN') ||
     v.includes('SAFE') ||
@@ -27,7 +28,11 @@ function verdictTextClass(verdict: string): string {
     v.includes('REVIEW') ||
     v.includes('UNVERIFIED') ||
     v.includes('WARNING') ||
-    v.includes('MEDIUM')
+    v.includes('MEDIUM') ||
+    v.includes('HITL') ||
+    v.includes('WEAK_INDICATOR') ||
+    v.includes('UNKNOWN_EXECUTABLE') ||
+    v.includes('SYSTEM_FILE')
   ) {
     return 'text-[#9E6400]';
   }
@@ -37,11 +42,12 @@ function verdictTextClass(verdict: string): string {
     v.includes('CRITICAL') ||
     v.includes('HIGH') ||
     v.includes('QUARANTINED') ||
-    v.includes('INFECTED')
+    v.includes('INFECTED') ||
+    v.includes('CONFIRMED')
   ) {
     return 'text-[#BD271E]';
   }
-  if (v === 'INFO') {
+  if (v === 'INFO' || v === 'OBSERVE') {
     return 'text-[#006BB4]';
   }
   return 'text-[#1A1C21]';

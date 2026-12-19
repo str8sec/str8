@@ -422,6 +422,127 @@ fn is_agy_parent_image(path_lower: &str) -> bool {
     under_program_files || under_local_appdata
 }
 
+fn windows_path_segments(path_lower: &str) -> Option<Vec<&str>> {
+    let bytes = path_lower.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
+        return None;
+    }
+    Some(
+        path_lower[2..]
+            .split('\\')
+            .filter(|s| !s.is_empty())
+            .collect(),
+    )
+}
+
+fn has_shell_metachar_or_remote(cmd_lower: &str) -> bool {
+    cmd_lower.contains("http://")
+        || cmd_lower.contains("https://")
+        || cmd_lower.contains("\\\\")
+        || cmd_lower.contains("..")
+        || cmd_lower.contains('&')
+        || cmd_lower.contains('|')
+        || cmd_lower.contains(';')
+        || cmd_lower.contains('>')
+        || cmd_lower.contains('<')
+}
+
+/// Allowlist ketat untuk cek versi Epson Download Navigator resmi
+/// (`EPSDNMON.EXE -> rundll32.exe E_UPWJ01.dll,EPGetVersionEx /LOG:"...\Temp\EPSON\..."`).
+/// DLL dan parent berada di Program Files; hanya argumen `/LOG:` yang menyentuh Temp.
+fn is_benign_epson_version_check(img_lower: &str, cmd_lower: &str, pimg_lower: &str) -> bool {
+    if !is_windows_system_dir_exe(img_lower, "rundll32.exe")
+        || has_shell_metachar_or_remote(cmd_lower)
+        || has_dll_dash_flag(cmd_lower)
+    {
+        return false;
+    }
+    let Some(psegs) = windows_path_segments(pimg_lower) else {
+        return false;
+    };
+    let valid_parent = psegs.len() == 4
+        && (psegs[0] == "program files (x86)" || psegs[0] == "program files")
+        && psegs[1] == "epson software"
+        && psegs[2] == "download navigator"
+        && psegs[3] == "epsdnmon.exe";
+    if !valid_parent {
+        return false;
+    }
+    const DLL_NEEDLE: &str = "\\epson software\\download navigator\\e_upwj01.dll";
+    let Some(dll_pos) = cmd_lower.find(DLL_NEEDLE) else {
+        return false;
+    };
+    let before_dll = &cmd_lower[..dll_pos];
+    let in_program_files = before_dll.contains("\\program files (x86)")
+        || before_dll.contains("\\program files");
+    if !in_program_files
+        || contains_any(
+            before_dll,
+            &["\\temp\\", "\\appdata\\", "\\downloads\\", "\\desktop\\", "\\users\\"],
+        )
+    {
+        return false;
+    }
+    let after_dll = &cmd_lower[dll_pos + DLL_NEEDLE.len()..];
+    let after_quote = after_dll.strip_prefix('"').unwrap_or(after_dll);
+    let Some(after_entry_raw) = after_quote.strip_prefix(",epgetversionex") else {
+        return false;
+    };
+    let after_entry = after_entry_raw.trim();
+    if contains_any(
+        after_entry,
+        &[".dll", ".exe", ".bat", ".cmd", ".vbs", ".vbe", ".ps1", ".js", ".jse", ".wsf", ".sct", ".hta"],
+    ) {
+        return false;
+    }
+    after_entry.is_empty()
+        || (after_entry.starts_with("/log:") && after_entry.contains("\\appdata\\local\\temp\\epson\\"))
+}
+
+/// Allowlist ketat untuk query registry read-only bawaan BlueStacks Services
+/// (`BlueStacksServices.exe -> cscript.exe //Nologo ...\bluestacks-services\resources\regedit\vbs\regList.wsf A HK*\SOFTWARE\BlueStacks*`).
+fn is_benign_bluestacks_reg_query(img_lower: &str, cmd_lower: &str, pimg_lower: &str) -> bool {
+    if !is_windows_system_dir_exe(img_lower, "cscript.exe")
+        || has_shell_metachar_or_remote(cmd_lower)
+        || contains_any(cmd_lower, &["\\temp\\", "\\downloads\\", "\\desktop\\", "//e:", "-e:"])
+    {
+        return false;
+    }
+    let Some(psegs) = windows_path_segments(pimg_lower) else {
+        return false;
+    };
+    let valid_parent = psegs.len() == 7
+        && psegs[0] == "users"
+        && !psegs[1].is_empty()
+        && psegs[2] == "appdata"
+        && psegs[3] == "local"
+        && psegs[4] == "programs"
+        && psegs[5] == "bluestacks-services"
+        && psegs[6] == "bluestacksservices.exe";
+    if !valid_parent {
+        return false;
+    }
+    if contains_any(
+        cmd_lower,
+        &[".bat", ".cmd", ".vbs", ".vbe", ".ps1", ".js", ".jse"],
+    ) || cmd_lower.matches(".wsf").count() != 1
+    {
+        return false;
+    }
+    const SCRIPT_NEEDLE: &str =
+        "\\appdata\\local\\programs\\bluestacks-services\\resources\\regedit\\vbs\\reglist.wsf";
+    let Some(script_pos) = cmd_lower.find(SCRIPT_NEEDLE) else {
+        return false;
+    };
+    let after_idx = script_pos + SCRIPT_NEEDLE.len();
+    let tail = &cmd_lower[after_idx..];
+    let boundary_ok = tail.is_empty()
+        || tail.starts_with(' ')
+        || tail.starts_with('\t')
+        || tail.starts_with('"');
+    boundary_ok && tail.contains("\\software\\bluestacks")
+}
+
 /// Allowlist ketat untuk Python resmi per-user yang menjalankan skrip helper
 /// asisten dev lokal (mis. `C:\Users\<user>\.gemini\statusline.py`) tanpa flag
 /// eksekusi inline/obfuscated atau parent PowerShell hidden/bypass.
@@ -733,8 +854,9 @@ pub fn evaluate_process_event(ev: &ProcessCreateEvent) -> Option<RuleMatch> {
         let allow_110022 = is_windows_system32_exe(&img, &["rundll32.exe"])
             && is_agy_parent_image(&pimg)
             && contains_ws_pair(&cmd, "url.dll,fileprotocolhandler", "https://", false);
+        let allow_epson = is_benign_epson_version_check(&img, &cmd, &pimg);
 
-        if !(allow_110019 || allow_110021 || allow_110022) {
+        if !(allow_110019 || allow_110021 || allow_110022 || allow_epson) {
             matches.push((
                 10,
                 102,
@@ -778,7 +900,7 @@ pub fn evaluate_process_event(ev: &ProcessCreateEvent) -> Option<RuleMatch> {
             }
             matched
         });
-        if has_script_from_user {
+        if has_script_from_user && !is_benign_bluestacks_reg_query(&img, &cmd, &pimg) {
             matches.push((
                 6,
                 62,
@@ -1851,6 +1973,40 @@ mod tests {
             "",
         );
         assert_eq!(evaluate_process_event(&script).unwrap().rule_id, "110008");
+
+        // Allowlist BlueStacksServices -> cscript regList.wsf (read-only registry BlueStacks)
+        let allow_bs_hkcu = mk_event(
+            r"C:\Windows\System32\cscript.exe",
+            r#"cscript.exe //Nologo C:\Users\Asus\AppData\Local\Programs\bluestacks-services\resources\regedit\vbs\regList.wsf A "HKCU\SOFTWARE\BlueStacks X""#,
+            r"C:\Users\Asus\AppData\Local\Programs\bluestacks-services\BlueStacksServices.exe",
+            r#""C:\Users\Asus\AppData\Local\Programs\bluestacks-services\BlueStacksServices.exe" --hidden"#,
+        );
+        assert_eq!(evaluate_process_event(&allow_bs_hkcu), None);
+
+        let allow_bs_hklm = mk_event(
+            r"C:\Windows\System32\cscript.exe",
+            r"cscript.exe //Nologo C:\Users\Asus\AppData\Local\Programs\bluestacks-services\resources\regedit\vbs\regList.wsf A HKLM\SOFTWARE\BlueStacks_nxt",
+            r"C:\Users\Asus\AppData\Local\Programs\bluestacks-services\BlueStacksServices.exe",
+            "",
+        );
+        assert_eq!(evaluate_process_event(&allow_bs_hklm), None);
+
+        // Negatif BlueStacks: skrip lain / key non-BlueStacks / parent lain tetap harus terdeteksi 110008
+        let evil_bs_script = mk_event(
+            r"C:\Windows\System32\cscript.exe",
+            r"cscript.exe //Nologo C:\Users\Asus\AppData\Local\Programs\bluestacks-services\resources\regedit\vbs\regPutValue.wsf HKCU\SOFTWARE\BlueStacks",
+            r"C:\Users\Asus\AppData\Local\Programs\bluestacks-services\BlueStacksServices.exe",
+            "",
+        );
+        assert_eq!(evaluate_process_event(&evil_bs_script).unwrap().rule_id, "110008");
+
+        let evil_bs_parent = mk_event(
+            r"C:\Windows\System32\cscript.exe",
+            r#"cscript.exe //Nologo C:\Users\Asus\AppData\Local\Programs\bluestacks-services\resources\regedit\vbs\regList.wsf A "HKCU\SOFTWARE\BlueStacks X""#,
+            r"C:\Windows\explorer.exe",
+            "",
+        );
+        assert_eq!(evaluate_process_event(&evil_bs_parent).unwrap().rule_id, "110008");
     }
 
     #[test]
@@ -1899,6 +2055,24 @@ mod tests {
             "",
         );
         assert_eq!(evaluate_process_event(&allow_agy), None);
+
+        // Allowlist Epson Download Navigator version check (DLL di Program Files, hanya /LOG ke Temp\EPSON)
+        let allow_epson = mk_event(
+            r"C:\Windows\SysWOW64\rundll32.exe",
+            r#""rundll32.exe" "C:\Program Files (x86)\EPSON Software\Download Navigator\E_UPWJ01.dll",EPGetVersionEx /LOG:"C:\Users\Asus\AppData\Local\Temp\EPSON\OSVER\osv.log""#,
+            r"C:\Program Files (x86)\EPSON Software\Download Navigator\EPSDNMON.EXE",
+            r#""C:\Program Files (x86)\EPSON Software\Download Navigator\EPSDNMON.EXE""#,
+        );
+        assert_eq!(evaluate_process_event(&allow_epson), None);
+
+        // Negatif Epson: DLL berada di Temp/AppData atau parent salah tetap harus memicu 110007
+        let evil_epson_dll_temp = mk_event(
+            r"C:\Windows\SysWOW64\rundll32.exe",
+            r#""rundll32.exe" "C:\Users\Asus\AppData\Local\Temp\evil.dll",EPGetVersionEx /LOG:"C:\Users\Asus\AppData\Local\Temp\EPSON\OSVER\osv.log""#,
+            r"C:\Program Files (x86)\EPSON Software\Download Navigator\EPSDNMON.EXE",
+            "",
+        );
+        assert_eq!(evaluate_process_event(&evil_epson_dll_temp).unwrap().rule_id, "110007");
     }
 
     #[test]

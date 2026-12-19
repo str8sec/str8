@@ -579,8 +579,8 @@ def _post_heartbeat(h, fm):
                         ).fetchone()
                         if st_row and st_row["status"] == "revoked":
                             enrolled = False
-                except Exception:
-                    pass
+                except Exception as triage_exc:
+                    print(f"hitl resolve triage sync error: {triage_exc}", flush=True)
             if not (legacy_compat and fm._valid_agent_id(hid) and enrolled):
                 h._unauthorized()
                 return
@@ -727,9 +727,15 @@ def _post_webhook_log(h, fm):
         return
     try:
         sc = j.get("syscheck") or {}
-        aid_val = str(j.get("agent_id") or "-")
+        raw_aid = str(j.get("agent_id") or "-").strip()
+        aid_val = raw_aid.zfill(3) if raw_aid.isdigit() else raw_aid
         path_val = j.get("path") or sc.get("path") or "-"
+        hash_val = j.get("hash") or sc.get("sha256_after") or sc.get("sha256") or ""
         rule_id_val = str(j.get("rule_id") or "")
+        if not rule_id_val and hash_val:
+            parsed_rule, _ = _fleet_soc.parse_chain_rule_from_hash(hash_val)
+            if parsed_rule:
+                rule_id_val = parsed_rule
         cmd_line, parent_img, parent_cmd, _, _ = _extract_chain_fields(j)
         if not (cmd_line or parent_img or parent_cmd):
             cmd_line, parent_img, parent_cmd = _lookup_chain_context(
@@ -741,7 +747,7 @@ def _post_webhook_log(h, fm):
             "agent": j.get("agent", "-"),
             "agent_id": aid_val,
             "path": path_val,
-            "hash": j.get("hash") or sc.get("sha256_after") or sc.get("sha256") or "",
+            "hash": hash_val,
             "severity": j.get("severity", "INFO"),
             "status": j.get("status", "alerted"),
             "ai": j.get("ai", ""),
@@ -768,16 +774,43 @@ def _post_webhook_log(h, fm):
             fm.EVENTS.append(ev)
             del fm.EVENTS[:-fm.EVENTS_MAX]
         fm._event_store_insert(ev)
-        if str(ev.get("status") or "").strip().lower() in ("quarantined", "sinkholed", "blocked"):
-            keys = [ev["id"]]
-            if ev.get("agent_id") and ev.get("agent_id") != "-" and ev.get("hash"):
-                keys.append(f"{ev['agent_id']}:{str(ev['hash']).strip().lower()}")
-            _fleet_soc.auto_sync_triage_if_unset(
+        ev_status = str(ev.get("status") or "").strip().lower()
+        ev_action = str(j.get("action") or "").strip().lower()
+        if (
+            ev_status in ("quarantined", "sinkholed", "blocked", "analyst-quarantine", "analyst-sinkhole")
+            or ev_action in ("quarantine", "sinkhole")
+        ):
+            _fleet_soc.sync_decision_triage(
                 fm._db,
-                keys,
-                "contained",
-                note="Otomatis dimitigasi oleh playbook SOAR",
-                updated_by="soar-playbook",
+                agent_id=ev.get("agent_id", ""),
+                event_hash=ev.get("hash", ""),
+                event_id=ev["id"],
+                triage_status="contained",
+                note=str(ev.get("ai") or "Otomatis dimitigasi oleh playbook SOAR"),
+                updated_by=str(j.get("by") or "soar-playbook"),
+                max_ts_utc=fm._to_utc_iso(ev["ts"]),
+            )
+        elif ev_status == "analyst-fp" or ev_action == "false_positive":
+            _fleet_soc.sync_decision_triage(
+                fm._db,
+                agent_id=ev.get("agent_id", ""),
+                event_hash=ev.get("hash", ""),
+                event_id=ev["id"],
+                triage_status="false_positive",
+                note=str(ev.get("ai") or "False positive via HITL"),
+                updated_by=str(j.get("by") or "soar-hitl"),
+                max_ts_utc=fm._to_utc_iso(ev["ts"]),
+            )
+        elif ev_status == "analyst-ack" or ev_action == "acknowledged":
+            _fleet_soc.sync_decision_triage(
+                fm._db,
+                agent_id=ev.get("agent_id", ""),
+                event_hash=ev.get("hash", ""),
+                event_id=ev["id"],
+                triage_status="investigating",
+                note=str(ev.get("ai") or "Ditinjau analis via HITL"),
+                updated_by=str(j.get("by") or "soar-hitl"),
+                max_ts_utc=fm._to_utc_iso(ev["ts"]),
             )
         h._json(200, {"status": "ok", "id": ev["id"]})
     except Exception as e:
@@ -1886,19 +1919,19 @@ def _post_hitl_resolve(h, fm):
                 if r_action == "false_positive"
                 else "investigating"
             )
-            t_keys = [k for k in (f"{r_aid}:{r_hash}" if (r_aid and r_hash) else "", r_hash) if k]
-            if t_keys:
+            if r_aid or r_hash:
                 try:
-                    _fleet_soc.upsert_triage(
+                    _fleet_soc.sync_decision_triage(
                         fm._db,
-                        event_keys=t_keys,
-                        status=triage_st,
-                        assignee=actor,
+                        agent_id=r_aid,
+                        event_hash=r_hash,
+                        triage_status=triage_st,
                         note=payload["note"] or f"HITL resolved: {r_action}",
                         updated_by=actor,
+                        force_upsert=True,
                     )
-                except Exception:
-                    pass
+                except Exception as triage_exc:
+                    print(f"hitl resolve triage sync error: {triage_exc}", flush=True)
             fm._record_audit(
                 "hitl.resolve",
                 target=f"{r_aid}:{r_hash[:16]}",

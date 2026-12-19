@@ -150,21 +150,27 @@ def resolve_health_rows(health):
 
 
 def simulate(base, token=""):
-    """Sama dengan tombol 'Simulasi 100 PC' di GUI (agent 004..100)."""
+    """Sama dengan tombol 'Simulasi 100 PC' di GUI (agent 004..100). Return (ok_count, last_err)."""
+    ok_count = 0
+    last_err = None
     for i in range(4, 101):
         try:
             _post_json(
                 base + "/api/heartbeat",
                 {
-                    "id": str(i),
+                    "id": f"{i:03d}",
                     "name": f"rust-agent-lab-{i}",
                     "ip": f"192.168.18.{100 + i}",
                     "version": "0.4.0",
                 },
                 token=token,
             )
-        except Exception:
-            pass
+            ok_count += 1
+        except Exception as exc:
+            last_err = str(exc)
+            if "401" in last_err or "403" in last_err:
+                break
+    return ok_count, last_err
 
 
 # ---------------------------------------------------------------- drawing
@@ -488,8 +494,10 @@ class Ui:
                 self.refetch()
                 self.w(2, 2, "mengirim simulasi 004..100 ...", curses.color_pair(C_WARN) | curses.A_BOLD)
                 self.scr.refresh()
-                simulate(self.base, token=self.token)
+                ok_cnt, sim_err = simulate(self.base, token=self.token)
                 self.refetch()
+                if sim_err and ok_cnt == 0:
+                    self.err = f"simulasi gagal (butuh FLEET_COMMAND_TOKEN): {sim_err}"
             return
         if ch == ord("e"):
             if VIEWS[self.view] == "events":

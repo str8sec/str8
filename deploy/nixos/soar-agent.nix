@@ -173,6 +173,19 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    users.users = lib.mkIf (cfg.user == "soar-agent") {
+      soar-agent = {
+        isSystemUser = true;
+        group = "soar-agent";
+        home = "/var/lib/soar-agent";
+        createHome = true;
+      };
+    };
+
+    users.groups = lib.mkIf (cfg.user == "soar-agent") {
+      soar-agent = { };
+    };
+
     systemd.services.soar-agent = {
       description = "SOAR Agen Ringan Rust (alternatif Wazuh Agent)";
       after = [ "network-online.target" ];

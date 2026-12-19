@@ -134,6 +134,7 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - POLLINATIONS_API_KEY=${POLLINATIONS_API_KEY:-}
       - EXPERIENTIAL_API_KEY=${EXPERIENTIAL_API_KEY:-}
+      - HCNSEC_API_KEY=${HCNSEC_API_KEY:-}
     volumes:
       - str8_flow_data:/app/data
     networks: [str8-net]
@@ -337,6 +338,9 @@ services:
     env_file: [.env]
     environment:
       - WAZUH_ENABLED=false
+      - WAZUH_INDEXER_URL=http://soar-indexer:9200
+      - SOAR_INDEXER_USER=admin
+      - SOAR_INDEXER_PASS=${SOAR_INDEXER_PASS:?Run install.sh or set SOAR_INDEXER_PASS}
       - ORCHESTRATOR_ENGINE=soar-flow
       - ORCHESTRATOR_HEALTH_URL=http://soar-flow:7700/healthz
       - SOAR_FLOW_BASE_URL=http://soar-flow:7700

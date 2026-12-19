@@ -148,18 +148,15 @@ def resolve_live_telegram_settings():
     chats = set(ALLOWED_CHAT_IDS)
     users = set(ALLOWED_USER_IDS)
     tg = fetch_runtime_telegram()
-    if tg:
+    if tg is not None:
         rt_tok = str(tg.get("bot_token") or "").strip()
         if rt_tok:
             tok = rt_tok
         rt_chats = _parse_id_set(str(tg.get("allowed_chat_ids") or ""))
         if not rt_chats and str(tg.get("chat_id") or "").strip():
             rt_chats = _parse_id_set(str(tg.get("chat_id") or ""))
-        if rt_chats:
-            chats = rt_chats
-        rt_users = _parse_id_set(str(tg.get("allowed_user_ids") or ""))
-        if rt_users:
-            users = rt_users
+        chats = rt_chats
+        users = _parse_id_set(str(tg.get("allowed_user_ids") or ""))
     return tok, chats, users
 
 
@@ -274,10 +271,8 @@ def main():
             next_tok, next_chats, next_users = resolve_live_telegram_settings()
             if next_tok:
                 live_token = next_tok
-            if next_chats:
-                live_chats = next_chats
-            if next_users:
-                live_users = next_users
+            live_chats = next_chats
+            live_users = next_users
             last_cfg_sync = time.time()
         try:
             params = {

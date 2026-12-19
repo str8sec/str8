@@ -803,6 +803,110 @@ def list_triage(db_fn, status=None, assignee=None, limit=500):
     return {"items": items, "counts": counts}
 
 
+_CHAIN_HASH_RE = re.compile(r"^chain:([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+)$", re.IGNORECASE)
+
+
+def parse_chain_rule_from_hash(raw_hash):
+    """Ekstrak `(rule_id, agent_id)` dari hash sintetis `chain:<rule_id>:<agent_id>`."""
+    m = _CHAIN_HASH_RE.match(str(raw_hash or "").strip())
+    if not m:
+        return "", ""
+    return m.group(1), m.group(2)
+
+
+def _parse_utc_dt(raw_ts):
+    """Parse ISO-8601 timestamp ke datetime UTC aware (atau None jika tidak valid)."""
+    txt = str(raw_ts or "").strip()
+    if not txt:
+        return None
+    try:
+        dt = datetime.fromisoformat(txt.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def sync_decision_triage(
+    db_fn,
+    *,
+    agent_id="",
+    event_hash="",
+    event_id="",
+    triage_status,
+    note="",
+    updated_by="soar-hitl",
+    max_ts_utc=None,
+    force_upsert=False,
+):
+    """Sinkronkan status triage untuk keputusan HITL/SOAR termasuk event process_chain terkait."""
+    norm_aid = str(agent_id or "").strip()
+    if norm_aid.isdigit():
+        norm_aid = norm_aid.zfill(3)
+    norm_hash = str(event_hash or "").strip().lower()
+    chain_rule, chain_aid = parse_chain_rule_from_hash(event_hash)
+    keys = []
+    ev_id_clean = str(event_id or "").strip()
+    if ev_id_clean:
+        keys.append(ev_id_clean)
+    if not chain_rule:
+        for cand in (
+            f"{norm_aid}:{norm_hash}" if (norm_aid and norm_aid != "-" and norm_hash) else "",
+            norm_hash,
+        ):
+            if cand and cand not in keys:
+                keys.append(cand)
+
+    target_aid = norm_aid if (norm_aid and norm_aid != "-") else (
+        chain_aid.zfill(3) if chain_aid.isdigit() else chain_aid
+    )
+    if chain_rule and target_aid:
+        cutoff_str = max_ts_utc or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        cutoff_dt = _parse_utc_dt(cutoff_str)
+        try:
+            with closing(db_fn()) as conn:
+                rows = conn.execute(
+                    """SELECT id, ts FROM events
+                       WHERE source = 'soar' AND agent_id = ? AND rule_id = ?
+                       ORDER BY ts DESC LIMIT 200""",
+                    (target_aid, chain_rule),
+                ).fetchall()
+            for r in rows:
+                row_ts_str = str(r["ts"] or "")
+                row_dt = _parse_utc_dt(row_ts_str)
+                if cutoff_dt is not None and row_dt is not None:
+                    if row_dt > cutoff_dt:
+                        continue
+                elif row_ts_str and row_ts_str > cutoff_str:
+                    continue
+                rid = str(r["id"] or "").strip()
+                if rid and rid not in keys:
+                    keys.append(rid)
+        except Exception as exc:
+            print(f"sync_decision_triage query error: {exc}", flush=True)
+
+    if not keys:
+        return 0
+    if force_upsert:
+        res = upsert_triage(
+            db_fn,
+            event_keys=keys,
+            status=triage_status,
+            assignee=updated_by,
+            note=note,
+            updated_by=updated_by,
+        )
+        return int(res.get("updated") or 0)
+    return auto_sync_triage_if_unset(
+        db_fn,
+        keys,
+        triage_status,
+        note=note,
+        updated_by=updated_by,
+    )
+
+
 def auto_sync_triage_if_unset(db_fn, event_keys, status, note="", updated_by="soar-auto", now_iso=None):
     """Sinkronkan status triage otomatis hanya jika analis belum menetapkan status manual."""
     norm_status = str(status or "").strip().lower()
@@ -889,7 +993,15 @@ def enrich_events_with_triage(db_fn, events):
             item["triage_updated_at"] = t_rec.get("updated_at", "")
         else:
             ev_status = str(item.get("status") or "").strip().lower()
-            default_triage = "contained" if ev_status in ("quarantined", "sinkholed", "blocked") else "new"
+            default_triage = (
+                "contained"
+                if ev_status in ("quarantined", "sinkholed", "blocked", "analyst-quarantine", "analyst-sinkhole")
+                else "false_positive"
+                if ev_status == "analyst-fp"
+                else "investigating"
+                if ev_status == "analyst-ack"
+                else "new"
+            )
             item.setdefault("triage_status", default_triage)
             item.setdefault("triage_assignee", "")
             item.setdefault("triage_note", "")

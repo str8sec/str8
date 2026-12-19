@@ -277,10 +277,18 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
         action: 'restore',
         target: rec.target,
       });
+      const body = await res.json().catch(() => ({}) as Record<string, unknown>);
+      if (!res.ok) {
+        const errMsg =
+          (typeof body?.error === 'string' && body.error) || `HTTP ${res.status}`;
+        throw new Error(errMsg);
+      }
+      const cmdStatus =
+        typeof body?.status === 'string' && body.status ? body.status : 'queued';
       setFeedback({
         key: rowKey,
         ok: true,
-        text: `Perintah pulihkan dikirim ke agent ${rec.agent_id} (${res.status || 'queued'}).`,
+        text: `Perintah pulihkan dikirim ke agent ${rec.agent_id} (${cmdStatus}).`,
       });
       setTimeout(load, 2500);
     } catch (err) {
@@ -743,18 +751,29 @@ export function HitlPendingQueuePanel({
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [busyDid, setBusyDid] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string>('');
+  const [loadError, setLoadError] = useState<string>('');
 
   const load = useCallback(() => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     fetch(`/api/hitl?all=${showHistory ? '1' : '0'}&limit=30`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d && Array.isArray(d.decisions)) {
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d || d.ok === false) {
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              `Gagal memuat antrean HITL (HTTP ${r.status})`
+          );
+          return;
+        }
+        setLoadError('');
+        if (Array.isArray(d.decisions)) {
           setDecisions(d.decisions);
           setPendingCount(Number(d.pending_count || 0));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        setLoadError('Tidak dapat menghubungi endpoint antrean HITL.');
+      });
   }, [showHistory]);
 
   useEffect(() => {
@@ -799,7 +818,7 @@ export function HitlPendingQueuePanel({
     }
   }
 
-  if (pendingCount === 0 && !showHistory && !feedback) {
+  if (pendingCount === 0 && !showHistory && !feedback && !loadError) {
     return (
       <div className="bg-white border border-[#D3DAE6] rounded-[4px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
         <div className="flex items-center gap-2 text-[#535966]">
@@ -851,6 +870,12 @@ export function HitlPendingQueuePanel({
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="px-4 py-2 bg-[#FCEAE8] border-b border-[#F5C2BC] text-[11.5px] text-[#BD271E] font-medium">
+          {loadError}
+        </div>
+      )}
 
       {feedback && (
         <div className="px-4 py-2 bg-[#E6F4F3] border-b border-[#B2DFDB] text-[11.5px] text-[#017D73] font-medium">

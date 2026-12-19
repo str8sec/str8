@@ -207,6 +207,19 @@ class TestTgCallbackPoller(unittest.TestCase):
             "sec2",
         )
 
+    def test_resolve_live_telegram_settings_clears_allowlist_when_runtime_empties_it(self):
+        poller.ALLOWED_CHAT_IDS = {"222"}
+        poller.ALLOWED_USER_IDS = {"999"}
+        with patch.object(
+            poller,
+            "fetch_runtime_telegram",
+            return_value={"bot_token": "tok-new", "chat_id": "", "allowed_chat_ids": "", "allowed_user_ids": ""},
+        ):
+            tok, chats, users = poller.resolve_live_telegram_settings()
+        self.assertEqual(tok, "tok-new")
+        self.assertEqual(chats, set())
+        self.assertEqual(users, set())
+
 
 if __name__ == "__main__":
     unittest.main()

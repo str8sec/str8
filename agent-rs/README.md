@@ -6,7 +6,7 @@ Agen ringan SOAR alternatif Wazuh Agent. 1 binary **6.2 MB** (stripped, GNU, den
 
 ```bash
 ./build-deb.sh                                # build musl + bungkus .deb
-sudo apt install ./dist/soar-agent_0.3.0_amd64.deb   # di tiap workstation
+sudo apt install ./dist/soar-agent_0.4.0_amd64.deb   # di tiap workstation
 sudo nano /etc/default/soar-agent             # isi AGENT_ID, AGENT_NAME, SERVER
 sudo install -d -m 700 /etc/soar-agent
 sudo bash -c 'umask 077; read -rsp "Poll token: " t; printf "%s\\n" "$t" > /etc/soar-agent/fleet.token'

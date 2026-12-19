@@ -580,7 +580,7 @@
         "url": "http://host.docker.internal:8080/webhook-log",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({url: $json.url, path: $json.source_file || $json.url, agent: $json.agent_name, agent_id: $json.agent_id, severity: $json.severity, verdict: $json.verdict, status: $json.status_fleet || 'detected', rule_id: $json.rule_id || '100002', rule_level: $json.rule_level || 10, rule_desc: 'Phishing URL (' + $json.verdict + '): ' + ($json.domain || $json.url), gsb_threat: $json.gsb_threat, us_malicious: $json.us_malicious}) }}",
+        "jsonBody": "={{ JSON.stringify({url: $('Rangkum Phishing').first().json.url, path: $('Rangkum Phishing').first().json.source_file || $('Rangkum Phishing').first().json.url, agent: $json.agent_name, agent_id: $json.agent_id, severity: $json.severity, verdict: $('Rangkum Phishing').first().json.verdict, status: ($json.ar_status === 'sinkholed-wazuh' || $json.ar_status === 'queued-fleet') ? 'blocked' : ($json.ar_status === 'failed' ? 'ar-failed' : ($json.needs_decision ? 'pending-hitl' : 'detected')), ai: $json.ai_response || '', rule_id: $('Rangkum Phishing').first().json.rule_id || '100002', rule_level: $('Rangkum Phishing').first().json.rule_level || 10, rule_desc: 'Phishing URL (' + $('Rangkum Phishing').first().json.verdict + '): ' + ($json.domain || $json.url), gsb_threat: $('Rangkum Phishing').first().json.gsb_threat, us_malicious: $('Rangkum Phishing').first().json.us_malicious}) }}",
         "options": {
           "timeout": 5000
         },
@@ -660,11 +660,6 @@
         [
           {
             "node": "Auto Block?",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Log ke Fleet",
             "type": "main",
             "index": 0
           }
@@ -853,6 +848,11 @@
         [
           {
             "node": "Tipe Notif?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log ke Fleet",
             "type": "main",
             "index": 0
           }

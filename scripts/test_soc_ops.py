@@ -720,6 +720,150 @@ class SocOpsTests(unittest.TestCase):
         _, vault_done = self.request("GET", "/api/quarantine?agent_id=009", token=TEST_COMMAND_TOKEN)
         self.assertEqual(vault_done["total"], 0)
 
+    def test_11_webhook_analyst_fp_syncs_chain_events_and_preserves_future(self):
+        created_ids = []
+        try:
+            # 1. Event process_chain awal masuk dengan hash kosong + pending-hitl
+            _, ev1 = self.request(
+                "POST",
+                "/webhook-log",
+                {
+                    "agent": "BALI-HANDMADE",
+                    "agent_id": "016",
+                    "ts": "2026-12-16T07:30:43Z",
+                    "path": r"C:\Windows\System32\cscript.exe",
+                    "hash": "",
+                    "rule_id": "110008",
+                    "severity": "MEDIUM",
+                    "status": "pending-hitl",
+                },
+                token=TEST_COMMAND_TOKEN,
+            )
+            ev1_id = ev1["id"]
+            created_ids.append(ev1_id)
+
+            # Pastikan sebelum FP agent 016 masuk risk_map (medium)
+            risk_before = fleet_monitor._fleet_soc.compute_agent_risk_map(fleet_monitor._db, window_days=3650)
+            self.assertEqual(risk_before["016"]["level"], "medium")
+
+            # 2. Analis klik False Positive di Telegram -> soar-flow kirim /webhook-log analyst-fp
+            _, ev_fp = self.request(
+                "POST",
+                "/webhook-log",
+                {
+                    "agent": "BALI-HANDMADE",
+                    "agent_id": "016",
+                    "ts": "2026-12-16T07:50:54Z",
+                    "path": r"C:\Windows\System32\cscript.exe",
+                    "hash": "chain:110008:016",
+                    "severity": "MEDIUM",
+                    "status": "analyst-fp",
+                    "action": "false_positive",
+                    "by": "Ravi Arnan Irianto_FT",
+                    "ai": "keputusan analis via Telegram (Ravi Arnan Irianto_FT)",
+                },
+                token=TEST_COMMAND_TOKEN,
+            )
+            fp_id = ev_fp["id"]
+            created_ids.append(fp_id)
+
+            # Event asli & event analyst-fp keduanya bertriage false_positive, rule_id terisi, dan 016 bersih dari risk_map
+            _, hist = self.request("GET", "/api/events/history?agent_id=016&limit=10", token=TEST_COMMAND_TOKEN)
+            by_id = {e["id"]: e for e in hist["events"]}
+            self.assertEqual(by_id[ev1_id]["triage_status"], "false_positive")
+            self.assertEqual(by_id[fp_id]["triage_status"], "false_positive")
+            self.assertEqual(by_id[fp_id]["rule_id"], "110008")
+
+            risk_after = fleet_monitor._fleet_soc.compute_agent_risk_map(fleet_monitor._db, window_days=3650)
+            self.assertNotIn("016", risk_after)
+
+            # 3. Event 110008 BARU di masa depan tidak boleh otomatis disembunyikan sebagai false_positive
+            _, ev_future = self.request(
+                "POST",
+                "/webhook-log",
+                {
+                    "agent": "BALI-HANDMADE",
+                    "agent_id": "016",
+                    "ts": "2026-12-16T09:00:00Z",
+                    "path": r"C:\Windows\System32\cmd.exe",
+                    "hash": "",
+                    "rule_id": "110008",
+                    "severity": "MEDIUM",
+                    "status": "pending-hitl",
+                },
+                token=TEST_COMMAND_TOKEN,
+            )
+            created_ids.append(ev_future["id"])
+            _, hist2 = self.request("GET", "/api/events/history?agent_id=016&limit=10", token=TEST_COMMAND_TOKEN)
+            by_id2 = {e["id"]: e for e in hist2["events"]}
+            self.assertEqual(by_id2[ev_future["id"]]["triage_status"], "new")
+        finally:
+            if created_ids:
+                with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                    placeholders = ",".join("?" * len(created_ids))
+                    conn.execute(f"DELETE FROM events WHERE id IN ({placeholders})", created_ids)
+
+    def test_12_webhook_analyst_ack_and_unpadded_agent_id_sync(self):
+        created_ids = []
+        try:
+            # 1. Event process_chain dengan agent_id numerik tanpa zero-padding + detik tanpa mikrodetik
+            _, ev1 = self.request(
+                "POST",
+                "/webhook-log",
+                {
+                    "agent": "KASIR-017",
+                    "agent_id": "17",
+                    "ts": "2026-12-16T08:00:43Z",
+                    "path": r"C:\Windows\System32\powershell.exe",
+                    "hash": "",
+                    "rule_id": "110002",
+                    "severity": "HIGH",
+                    "status": "pending-hitl",
+                },
+                token=TEST_COMMAND_TOKEN,
+            )
+            created_ids.append(ev1["id"])
+
+            # 2. Analis klik Acknowledge di Telegram dalam detik yang sama (dengan mikrodetik)
+            _, ev_ack = self.request(
+                "POST",
+                "/webhook-log",
+                {
+                    "agent": "KASIR-017",
+                    "agent_id": "17",
+                    "ts": "2026-12-16T08:00:43.250000Z",
+                    "path": r"C:\Windows\System32\powershell.exe",
+                    "hash": "chain:110002:017",
+                    "severity": "HIGH",
+                    "status": "analyst-ack",
+                    "action": "acknowledged",
+                    "by": "Ravi",
+                },
+                token=TEST_COMMAND_TOKEN,
+            )
+            created_ids.append(ev_ack["id"])
+
+            _, hist = self.request("GET", "/api/events/history?agent_id=017&limit=10", token=TEST_COMMAND_TOKEN)
+            by_id = {e["id"]: e for e in hist["events"]}
+            self.assertEqual(by_id[ev1["id"]]["agent_id"], "017")
+            self.assertEqual(by_id[ev1["id"]]["triage_status"], "investigating")
+            self.assertEqual(by_id[ev_ack["id"]]["triage_status"], "investigating")
+
+            # 3. Pastikan kunci sintetis chain:110002:017 tidak disimpan di alert_triage
+            with closing(sqlite3.connect(self.db_path)) as conn:
+                synthetic = conn.execute(
+                    "SELECT event_key FROM alert_triage WHERE event_key LIKE '%chain:110002:017%'"
+                ).fetchall()
+            self.assertEqual(synthetic, [])
+        finally:
+            if created_ids:
+                with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                    placeholders = ",".join("?" * len(created_ids))
+                    conn.execute(f"DELETE FROM events WHERE id IN ({placeholders})", created_ids)
+                    conn.execute(
+                        f"DELETE FROM alert_triage WHERE event_key IN ({placeholders})", created_ids
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

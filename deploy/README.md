@@ -37,7 +37,7 @@ credential/workflow dengan nama sama di-update, bukan diduplikat.
 
 | Jalur | Perintah | Cocok untuk |
 |-------|----------|-------------|
-| **.deb / apt** | `agent-rs/build-deb.sh` lalu `sudo apt install ./soar-agent_0.3.0_amd64.deb` | admin yang terbiasa package manager |
+| **.deb / apt** | `agent-rs/build-deb.sh` lalu `sudo apt install ./soar-agent_0.4.0_amd64.deb` | admin yang terbiasa package manager |
 | **1 host manual** | `sudo AGENT_ID=004 SERVER=<ip> FLEET_AGENT_POLL_TOKEN=<token-agent-004> bash deploy/agent-install.sh` | 1-2 mesin / percobaan |
 | **fleet via Ansible** | isi `poll_token` unik per host di inventory, lalu `ansible-playbook -i inventory-agents.ini deploy-agents.yml -e server_ip=<ip>` | rollout massal + update binary sekali jalan |
 

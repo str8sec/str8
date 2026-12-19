@@ -90,6 +90,8 @@ services:
     dns: ["8.8.8.8", "1.1.1.1"]
     env_file: [../../.env]
     environment:
+      - FLEET_URL=http://fleet-monitor:8080
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN}
       - N8N_WEBHOOK=http://n8n:5678/webhook/tg-callback
       - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
       - TELEGRAM_ALLOWED_CHAT_IDS=${TELEGRAM_ALLOWED_CHAT_IDS:-}
@@ -136,6 +138,7 @@ services:
     environment:
       - FLEET_PORT=8080
       - FLEET_BIND=0.0.0.0
+      - N8N_WEBHOOK_BASE=http://n8n:5678
       - N8N_HEALTH_URL=http://n8n:5678/healthz
       - MISP_URL=http://misp-index:8090
       - ALERT_LOG_URL=http://alert-log:8091
@@ -164,8 +167,6 @@ services:
     <<: *default-security
     logging: *default-logging
     mem_limit: 512m
-    ports:
-      - "127.0.0.1:3000:3000"
     env_file: [../../.env]
     environment:
       - FLEET_API_URL=http://fleet-monitor:8080
@@ -226,7 +227,7 @@ services:
     volumes:
       - ../../scripts:/scripts:ro
       - ../../state:/state
-    command: ["python3", "/scripts/alert-log.py"]
+    command: ["python3", "/scripts/alert-log.py", "--serve"]
     healthcheck:
       test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8091/healthz\", timeout=3)'"]
       interval: 30s
