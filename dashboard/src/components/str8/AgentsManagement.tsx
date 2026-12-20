@@ -1,20 +1,34 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { agentRiskMeta, agentStatus, formatTimestamp, osType } from '@/lib/fleet';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { HostRiskBadge, WuiHealth } from '../wui/WuiPrimitives';
 import { WuiIcon } from '../wui/WuiIcon';
-import type { FleetAgent } from '@/lib/fleet';
+import { NetworkMapView } from './NetworkMapView';
+import { AgentDeploymentView } from './AgentDeploymentView';
+import type { FleetAgent, FleetHealth } from '@/lib/fleet';
+
+export type AgentsTabId = 'inventory' | 'deploy';
+export type AgentsViewMode = 'table' | 'grid';
+type SortKey = 'id' | 'name' | 'status' | 'lastKeepAlive';
 
 interface AgentsManagementProps {
   onSelectAgent: (agentId: string) => void;
   /** Fleet live dari /api/fleet. */
   agents: FleetAgent[];
+  health?: FleetHealth;
+  online?: boolean;
+  userRole?: 'admin' | 'analyst' | 'viewer';
+  initialTab?: AgentsTabId;
+  initialViewMode?: AgentsViewMode;
+  navSeq?: number;
+  onTabChange?: (tab: AgentsTabId, viewMode: AgentsViewMode) => void;
   /** Buka view Settings (opsional; tombol gear disembunyikan bila tak ada). */
   onOpenSettings?: () => void;
   /** Muat ulang snapshot fleet (poll /api/fleet + /api/events). */
   onRefresh?: () => void;
-  /** Buka portal pemasangan & persetujuan agent */
+  /** Buka portal pemasangan & persetujuan agent (opsional, default pindah ke tab Deploy). */
   onOpenDeployment?: () => void;
 }
 
@@ -27,12 +41,53 @@ export function AgentsManagement({
   onRefresh,
   onOpenDeployment,
   agents: fleetAgents,
+  health,
+  online = true,
+  userRole = 'viewer',
+  initialTab = 'inventory',
+  initialViewMode = 'table',
+  navSeq = 0,
+  onTabChange,
 }: AgentsManagementProps) {
+  const [activeTab, setActiveTab] = useState<AgentsTabId>(initialTab);
+  const [viewMode, setViewMode] = useState<AgentsViewMode>(initialViewMode);
+  const [prevSyncKey, setPrevSyncKey] = useState(`${navSeq}:${initialTab}:${initialViewMode}`);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
+
+  const syncKey = `${navSeq}:${initialTab}:${initialViewMode}`;
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    setActiveTab(initialTab);
+    setViewMode(initialViewMode);
+  }
+
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortKey, setSortKey] = useState<SortKey>('id');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(15);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [copiedSshId, setCopiedSshId] = useState<string | null>(null);
+
+  const selectTab = (nextTab: AgentsTabId) => {
+    setActiveTab(nextTab);
+    onTabChange?.(nextTab, viewMode);
+  };
+
+  const selectViewMode = (nextMode: AgentsViewMode) => {
+    setViewMode(nextMode);
+    onTabChange?.(activeTab, nextMode);
+  };
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+    setPage(0);
+  };
 
   const handleRefresh = () => {
     setIsRefreshing(true);
@@ -45,19 +100,88 @@ export function AgentsManagement({
     setPage(0);
   };
 
-  /** Unduh tabel agent sebagai CSV (dengan proteksi CSV formula injection). */
+  // Petakan agent fleet -> bentuk tabel inventory.
+  const agents = useMemo(
+    () =>
+      fleetAgents.map((a) => ({
+        id: a.id,
+        name: a.name,
+        ip: a.ip || 'any',
+        groups: ['default', a.type === 'rust' ? 'soar-agent' : 'endpoint'],
+        os: a.os && a.os !== 'unknown' ? a.os : '-',
+        osType: osType(a.os),
+        version: a.version || '-',
+        regDate: a.regDate && a.regDate !== '-' ? formatTimestamp(a.regDate) : '-',
+        lastKeepAliveRaw: a.lastKeepAlive || '',
+        lastKeepAlive: formatTimestamp(a.lastKeepAlive),
+        status: agentStatus(a.status),
+        risk: a.risk,
+      })),
+    [fleetAgents]
+  );
+
+  const filteredAgents = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const list = q
+      ? agents.filter(
+          (a) =>
+            a.name.toLowerCase().includes(q) ||
+            a.id.toLowerCase().includes(q) ||
+            a.ip.toLowerCase().includes(q) ||
+            a.os.toLowerCase().includes(q)
+        )
+      : [...agents];
+
+    list.sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === 'id') {
+        const na = Number(a.id);
+        const nb = Number(b.id);
+        cmp =
+          !Number.isNaN(na) && !Number.isNaN(nb)
+            ? na - nb
+            : a.id.localeCompare(b.id);
+      } else if (sortKey === 'name') {
+        cmp = a.name.localeCompare(b.name);
+      } else if (sortKey === 'status') {
+        cmp = a.status.localeCompare(b.status);
+      } else {
+        cmp = a.lastKeepAliveRaw.localeCompare(b.lastKeepAliveRaw);
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+    return list;
+  }, [agents, searchTerm, sortKey, sortDir]);
+
+  /** Unduh tabel agent terfilter sebagai CSV (dengan proteksi CSV formula injection). */
   const exportCsv = () => {
     const cell = (v: string) => {
       const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
       return `"${safe.replace(/"/g, '""')}"`;
     };
-    const lines = agents.map((a) =>
-      [a.id, a.name, a.ip, a.groups.join(';'), a.os, a.version, a.lastKeepAlive, a.status, agentRiskMeta(a.risk).label]
+    const lines = filteredAgents.map((a) =>
+      [
+        a.id,
+        a.name,
+        a.ip,
+        a.groups.join(';'),
+        a.os,
+        a.version,
+        a.regDate,
+        a.lastKeepAlive,
+        a.status,
+        agentRiskMeta(a.risk).label,
+      ]
         .map(cell)
         .join(',')
     );
     const blob = new Blob(
-      [[['id', 'name', 'ip', 'groups', 'os', 'version', 'last_keep_alive', 'status', 'risk'].join(','), ...lines].join('\n')],
+      [
+        [
+          ['id', 'name', 'ip', 'groups', 'os', 'version', 'reg_date', 'last_keep_alive', 'status', 'risk'].join(','),
+          ...lines,
+        ].join('\n'),
+      ],
       { type: 'text/csv' }
     );
     const url = URL.createObjectURL(blob);
@@ -68,26 +192,10 @@ export function AgentsManagement({
     URL.revokeObjectURL(url);
   };
 
-  // Petakan agent fleet -> bentuk tabel inventory.
-  const agents = fleetAgents.map((a) => ({
-    id: a.id,
-    name: a.name,
-    ip: a.ip || 'any',
-    groups: ['default', a.type === 'rust' ? 'soar-agent' : 'endpoint'],
-    os: a.os && a.os !== 'unknown' ? a.os : '-',
-    osType: osType(a.os),
-    version: a.version || '-',
-    regDate: a.regDate && a.regDate !== '-' ? formatTimestamp(a.regDate) : '-',
-    lastKeepAlive: formatTimestamp(a.lastKeepAlive),
-    status: agentStatus(a.status),
-    risk: a.risk,
-  }));
-
   const total = agents.length;
   const activeCount = agents.filter((a) => a.status === 'active').length;
   const disconnectedCount = agents.filter((a) => a.status === 'disconnected').length;
   const neverCount = agents.filter((a) => a.status === 'never_connected').length;
-  // Distribusi OS live (ganti grafik Evolution palsu warisan clone).
   const linuxCount = agents.filter((a) => a.osType === 'linux').length;
   const windowsCount = agents.filter((a) => a.osType === 'windows').length;
   const macCount = agents.filter((a) => a.osType === 'mac').length;
@@ -102,22 +210,100 @@ export function AgentsManagement({
     a.os?.toLowerCase().includes('windows') ? 'Administrator' : 'root';
 
   const lastRegistered = agents.length ? agents[agents.length - 1] : null;
-  const mostActive = agents.find((a) => a.status === 'active') || null;
-
-  const filteredAgents = agents.filter(
-    (a) =>
-      a.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.id.includes(searchTerm) ||
-      a.ip.includes(searchTerm)
-  );
+  const mostActive = useMemo(() => {
+    const activeList = agents.filter((a) => a.status === 'active');
+    if (activeList.length === 0) return null;
+    return [...activeList].sort((a, b) => {
+      const scoreA = (a.risk?.critical || 0) * 100 + (a.risk?.high || 0) * 10 + (a.risk?.medium || 0);
+      const scoreB = (b.risk?.critical || 0) * 100 + (b.risk?.high || 0) * 10 + (b.risk?.medium || 0);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return b.lastKeepAliveRaw.localeCompare(a.lastKeepAliveRaw);
+    })[0];
+  }, [agents]);
 
   // Pagination: potong hasil filter per halaman.
   const pageCount = Math.max(1, Math.ceil(filteredAgents.length / rowsPerPage));
   const safePage = Math.min(page, pageCount - 1);
   const pagedAgents = filteredAgents.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
 
+  const sortIndicator = (key: SortKey) =>
+    sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
+
   return (
     <div className="space-y-4">
+      {/* Sub-tabs konsolidasi: Inventory (Table | Grid & Subnets) + Deploy & Approvals */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D3DAE6] text-[13px]">
+        <div className="flex items-center gap-6">
+          <button
+            type="button"
+            onClick={() => selectTab('inventory')}
+            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'inventory'
+                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
+                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
+            }`}
+          >
+            <WuiIcon type="spacesApp" size="s" className="ouiIcon--mono" />
+            <span>Fleet Inventory ({total})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => selectTab('deploy')}
+            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'deploy'
+                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
+                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
+            }`}
+          >
+            <WuiIcon type="plusInCircle" size="s" />
+            <span>Deploy &amp; Approvals</span>
+            {pendingApprovalsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#FFF5E6] border border-[#F5D08A] text-[#935E00] text-[10.5px] font-mono font-semibold">
+                {pendingApprovalsCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeTab === 'inventory' && (
+          <div className="inline-flex border border-[#D3DAE6] rounded-[4px] overflow-hidden divide-x divide-[#D3DAE6] text-[12px] mb-1.5">
+            <button
+              type="button"
+              onClick={() => selectViewMode('table')}
+              className={`h-7 px-3 font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                viewMode === 'table'
+                  ? 'bg-[#EBF5FB] text-[#006BB4]'
+                  : 'bg-white text-[#535966] hover:bg-[#FAFBFD]'
+              }`}
+            >
+              <WuiIcon type="list" size="xs" />
+              <span>Tabel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => selectViewMode('grid')}
+              className={`h-7 px-3 font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                viewMode === 'grid'
+                  ? 'bg-[#EBF5FB] text-[#006BB4]'
+                  : 'bg-white text-[#535966] hover:bg-[#FAFBFD]'
+              }`}
+            >
+              <WuiIcon type="graphApp" size="xs" className="ouiIcon--mono" />
+              <span>Grid &amp; Subnet</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {activeTab === 'deploy' ? (
+        <AgentDeploymentView
+          embedded
+          userRole={userRole}
+          onBackToAgents={() => selectTab('inventory')}
+          onPendingCountChange={setPendingApprovalsCount}
+        />
+      ) : (
+        <>
       {/* 3 Top Cards: Status, Details, OS Distribution */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Status Donut */}
@@ -280,12 +466,22 @@ export function AgentsManagement({
         </div>
       </div>
 
+      {viewMode === 'grid' ? (
+        <NetworkMapView
+          embedded
+          agents={fleetAgents}
+          health={health}
+          online={online}
+          onSelectAgent={onSelectAgent}
+        />
+      ) : (
+        <>
       {/* Filter and Search Bar */}
       <div className="flex items-center gap-2">
         <div className="flex-1 flex items-center bg-white border border-[#D3DAE6] rounded h-9 px-3">
           <input
             type="text"
-            placeholder="Filter or search agent"
+            placeholder="Cari nama host, ID agent, IP, atau OS..."
             value={searchTerm}
             onChange={(e) => handleSearch(e.target.value)}
             className="w-full text-[13px] bg-transparent outline-none placeholder-[#8A94A6]"
@@ -302,37 +498,35 @@ export function AgentsManagement({
 
       {/* Agents Table Card */}
       <div className="bg-white border border-[#D3DAE6] rounded-[4px] p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="text-[14px] font-semibold text-[#1A1C21]">Agents ({agents.length})</div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="text-[14px] font-semibold text-[#1A1C21]">
+            Agents ({filteredAgents.length}
+            {filteredAgents.length !== agents.length ? ` dari ${agents.length}` : ''})
+          </div>
           <div className="flex items-center gap-4 text-[12px]">
-            {onOpenDeployment ? (
-              <button
-                onClick={onOpenDeployment}
-                className="flex items-center gap-1 text-[#006BB4] hover:underline font-medium cursor-pointer"
-              >
-                <WuiIcon type="plusInCircle" size="s" />
-                <span>Deploy new agent (Installer UI)</span>
-              </button>
-            ) : (
-              <a
-                href="https://github.com/str8sec/str8/tree/main/deploy"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1 text-[#006BB4] hover:underline font-medium"
-              >
-                <WuiIcon type="plusInCircle" size="s" />
-                <span>Deploy new agent</span>
-              </a>
-            )}
             <button
+              type="button"
+              onClick={() => (onOpenDeployment ? onOpenDeployment() : selectTab('deploy'))}
+              className="flex items-center gap-1 text-[#006BB4] hover:underline font-medium cursor-pointer"
+            >
+              <WuiIcon type="plusInCircle" size="s" />
+              <span>Deploy agent</span>
+            </button>
+            <button
+              type="button"
               onClick={exportCsv}
-              className="flex items-center gap-1 text-[#006BB4] hover:underline font-medium"
+              className="flex items-center gap-1 text-[#006BB4] hover:underline font-medium cursor-pointer"
             >
               <WuiIcon type="download" size="s" />
-              <span>Export formatted</span>
+              <span>Export CSV</span>
             </button>
             {onOpenSettings && (
-              <button onClick={onOpenSettings} className="text-[#535966] hover:text-[#1A1C21]" aria-label="Agent settings">
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="text-[#535966] hover:text-[#1A1C21] cursor-pointer"
+                aria-label="Pengaturan fleet"
+              >
                 <WuiIcon type="gear" size="m" />
               </button>
             )}
@@ -343,119 +537,174 @@ export function AgentsManagement({
           <table className="w-full text-left border-collapse text-[12px]">
             <thead>
               <tr className="bg-[#FAFBFD] border-b border-[#D3DAE6] text-[#5A626F] font-semibold">
-                <th className="py-2.5 px-3">ID ↑</th>
-                <th className="py-2.5 px-3">Name</th>
+                <th className="py-2.5 px-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('id')}
+                    className="hover:text-[#006BB4] cursor-pointer font-semibold"
+                  >
+                    ID{sortIndicator('id')}
+                  </button>
+                </th>
+                <th className="py-2.5 px-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('name')}
+                    className="hover:text-[#006BB4] cursor-pointer font-semibold"
+                  >
+                    Nama Host{sortIndicator('name')}
+                  </button>
+                </th>
                 <th className="py-2.5 px-3">IP</th>
-                <th className="py-2.5 px-3">Group(s)</th>
+                <th className="py-2.5 px-3">Grup</th>
                 <th className="py-2.5 px-3">OS</th>
-                <th className="py-2.5 px-3">Version</th>
-                <th className="py-2.5 px-3">Registration date</th>
-                <th className="py-2.5 px-3">Last keep alive</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Kerentanan</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
+                <th className="py-2.5 px-3">Versi</th>
+                <th className="py-2.5 px-3">Terdaftar</th>
+                <th className="py-2.5 px-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('lastKeepAlive')}
+                    className="hover:text-[#006BB4] cursor-pointer font-semibold"
+                  >
+                    Keep Alive{sortIndicator('lastKeepAlive')}
+                  </button>
+                </th>
+                <th className="py-2.5 px-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('status')}
+                    className="hover:text-[#006BB4] cursor-pointer font-semibold"
+                  >
+                    Status{sortIndicator('status')}
+                  </button>
+                </th>
+                <th className="py-2.5 px-3">Risiko</th>
+                <th className="py-2.5 px-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EBEFF5]">
-              {pagedAgents.map((agent) => (
-                <tr
-                  key={agent.id}
-                  className="hover:bg-[#FAFBFD] transition-colors cursor-pointer"
-                  onClick={() => onSelectAgent(agent.id)}
-                >
-                  <td className="py-2 px-3 font-medium text-[#006BB4] hover:underline">{agent.id}</td>
-                  <td className="py-2 px-3 font-medium text-[#1A1C21]">{agent.name}</td>
-                  <td className="py-2 px-3 text-[#5A626F] font-mono">{agent.ip}</td>
-                  <td className="py-2 px-3">
-                    <div className="flex flex-wrap gap-1">
-                      {agent.groups.map((grp) => (
-                        <span
-                          key={grp}
-                          className="bg-[#F5F7FA] border border-[#D3DAE6] text-[#343741] px-1.5 py-0.5 rounded-[4px] text-[11px]"
-                        >
-                          {grp}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-2 px-3 text-[#1A1C21] whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5">
-                      <WuiIcon
-                        type={
-                          osType(agent.os) === 'windows'
-                            ? 'osWindows'
-                            : osType(agent.os) === 'mac'
-                            ? 'osMac'
-                            : 'osLinux'
-                        }
-                        size="s"
-                      />
-                      <span>{agent.os}</span>
-                    </span>
-                  </td>
-                  <td className="py-2 px-3 text-[#5A626F] font-mono">{agent.version}</td>
-                  <td className="py-2 px-3 text-[#5A626F] whitespace-nowrap">{agent.regDate}</td>
-                  <td className="py-2 px-3 text-[#5A626F] whitespace-nowrap">{agent.lastKeepAlive}</td>
-                  <td className="py-2 px-3 whitespace-nowrap">
-                    <WuiHealth
-                      tone={
-                        agent.status === 'active'
-                          ? 'success'
-                          : agent.status === 'disconnected'
-                          ? 'danger'
-                          : 'default'
-                      }
-                      className="capitalize"
-                    >
-                      {agent.status.replace('_', ' ')}
-                    </WuiHealth>
-                  </td>
-                  <td className="py-2 px-3 whitespace-nowrap">
-                    <HostRiskBadge risk={agent.risk} showCount />
-                  </td>
-                  <td className="py-2 px-3 text-right">
-                    <div className="flex items-center justify-end gap-2 text-[#006BB4]">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectAgent(agent.id);
-                        }}
-                        title="View agent details"
-                        className="hover:text-[#005593]"
-                      >
-                        <WuiIcon type="eye" size="s" />
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const cmd = `ssh ${sshUser(agent)}@${agent.ip}`;
-                          try {
-                            navigator.clipboard?.writeText(cmd);
-                            setCopiedSshId(agent.id);
-                            setTimeout(() => setCopiedSshId(null), 1800);
-                          } catch {}
-                        }}
-                        title={
-                          copiedSshId === agent.id
-                            ? 'Perintah SSH tersalin ke clipboard!'
-                            : `Salin perintah SSH (ssh ${sshUser(agent)}@${agent.ip})`
-                        }
-                        className={`transition-colors ${
-                          copiedSshId === agent.id
-                            ? 'text-[#017D73]'
-                            : 'hover:text-[#017D73]'
-                        }`}
-                      >
-                        {copiedSshId === agent.id ? (
-                          <WuiIcon type="check" size="s" className="text-[#017D73]" />
-                        ) : (
-                          <WuiIcon type="console" size="s" />
-                        )}
-                      </button>
-                    </div>
+              {pagedAgents.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="py-8 text-center text-[#69707D]">
+                    {agents.length === 0
+                      ? 'Belum ada agent terdaftar. Gunakan tab Deploy & Approvals untuk menambahkan endpoint.'
+                      : `Tidak ada agent yang cocok dengan pencarian "${searchTerm}".`}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                pagedAgents.map((agent) => {
+                  const hasValidIp = agent.ip && agent.ip !== 'any' && agent.ip !== '-';
+                  return (
+                    <tr
+                      key={agent.id}
+                      className="hover:bg-[#FAFBFD] transition-colors cursor-pointer"
+                      onClick={() => onSelectAgent(agent.id)}
+                    >
+                      <td className="py-2 px-3 font-medium text-[#006BB4] hover:underline">{agent.id}</td>
+                      <td className="py-2 px-3 font-medium text-[#1A1C21]">{agent.name}</td>
+                      <td className="py-2 px-3 text-[#5A626F] font-mono">{agent.ip}</td>
+                      <td className="py-2 px-3">
+                        <div className="flex flex-wrap gap-1">
+                          {agent.groups.map((grp) => (
+                            <span
+                              key={grp}
+                              className="bg-[#F5F7FA] border border-[#D3DAE6] text-[#343741] px-1.5 py-0.5 rounded-[4px] text-[11px]"
+                            >
+                              {grp}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 text-[#1A1C21] whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5">
+                          <WuiIcon
+                            type={
+                              osType(agent.os) === 'windows'
+                                ? 'osWindows'
+                                : osType(agent.os) === 'mac'
+                                ? 'osMac'
+                                : 'osLinux'
+                            }
+                            size="s"
+                          />
+                          <span>{agent.os}</span>
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-[#5A626F] font-mono">{agent.version}</td>
+                      <td className="py-2 px-3 text-[#5A626F] whitespace-nowrap">{agent.regDate}</td>
+                      <td className="py-2 px-3 text-[#5A626F] whitespace-nowrap">{agent.lastKeepAlive}</td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <WuiHealth
+                          tone={
+                            agent.status === 'active'
+                              ? 'success'
+                              : agent.status === 'disconnected'
+                              ? 'danger'
+                              : 'default'
+                          }
+                          className="capitalize"
+                        >
+                          {agent.status.replace('_', ' ')}
+                        </WuiHealth>
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <HostRiskBadge risk={agent.risk} showCount />
+                      </td>
+                      <td className="py-2 px-3 text-right">
+                        <div className="flex items-center justify-end gap-2 text-[#006BB4]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectAgent(agent.id);
+                            }}
+                            title="Lihat detail agent"
+                            aria-label={`Lihat detail ${agent.name}`}
+                            className="hover:text-[#005593] cursor-pointer"
+                          >
+                            <WuiIcon type="eye" size="s" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!hasValidIp}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (!hasValidIp) return;
+                              const cmd = `ssh ${sshUser(agent)}@${agent.ip}`;
+                              const ok = await copyTextToClipboard(cmd);
+                              if (ok) {
+                                setCopiedSshId(agent.id);
+                                setTimeout(() => setCopiedSshId((cur) => (cur === agent.id ? null : cur)), 1800);
+                              }
+                            }}
+                            title={
+                              !hasValidIp
+                                ? 'IP endpoint belum tersedia'
+                                : copiedSshId === agent.id
+                                  ? 'Perintah SSH tersalin ke clipboard'
+                                  : `Salin perintah SSH (ssh ${sshUser(agent)}@${agent.ip})`
+                            }
+                            aria-label={`Salin perintah SSH ${agent.name}`}
+                            className={`transition-colors ${
+                              !hasValidIp
+                                ? 'text-[#98A2B3] cursor-not-allowed'
+                                : copiedSshId === agent.id
+                                  ? 'text-[#017D73] cursor-pointer'
+                                  : 'hover:text-[#017D73] cursor-pointer'
+                            }`}
+                          >
+                            {copiedSshId === agent.id ? (
+                              <WuiIcon type="check" size="s" className="text-[#017D73]" />
+                            ) : (
+                              <WuiIcon type="console" size="s" />
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -486,9 +735,10 @@ export function AgentsManagement({
           </div>
           <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={() => setPage((p) => Math.max(0, p - 1))}
               disabled={safePage === 0}
-              className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent"
+              className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
               aria-label="Halaman sebelumnya"
             >
               ‹
@@ -497,9 +747,10 @@ export function AgentsManagement({
               {safePage + 1} / {pageCount}
             </span>
             <button
+              type="button"
               onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
               disabled={safePage >= pageCount - 1}
-              className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent"
+              className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
               aria-label="Halaman berikut"
             >
               ›
@@ -507,6 +758,10 @@ export function AgentsManagement({
           </div>
         </div>
       </div>
+        </>
+      )}
+        </>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { agentRiskMeta, type AgentRisk } from '@/lib/fleet';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { WuiIcon, type WuiIconType } from './WuiIcon';
 
 /**
@@ -105,6 +106,7 @@ export function WuiPanel({
   title,
   subtitle,
   right,
+  accentColor,
   children,
   className = '',
   bodyClassName = 'p-4',
@@ -119,6 +121,7 @@ export function WuiPanel({
 }) {
   return (
     <section
+      style={accentColor ? { borderTopColor: accentColor, borderTopWidth: 2 } : undefined}
       className={`bg-white border border-[#D3DAE6] rounded-[4px] overflow-hidden ${className}`}
     >
       {(title || right) && (
@@ -233,12 +236,11 @@ export function WuiCodeBlock({
 }) {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = () => {
-    if (!navigator?.clipboard) return;
-    navigator.clipboard.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
+  const handleCopy = async () => {
+    const ok = await copyTextToClipboard(code);
+    if (!ok) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -297,10 +299,15 @@ export function WuiModal({
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onClose();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
 
   return (

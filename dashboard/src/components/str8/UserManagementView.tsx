@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
 import { formatTimestamp } from '@/lib/fleet';
+import { useAuth } from '../AuthContext';
 import { WuiBadge, WuiCallOut, WuiModal, WuiPageHeader, WuiPanel } from '../wui/WuiPrimitives';
 
 export interface UserItem {
@@ -43,11 +44,14 @@ const PERMISSIONS = [
 ];
 
 export function UserManagementView() {
+  const { user: currentUser, refreshAuth } = useAuth();
   const [users, setUsers] = useState<UserItem[]>([]);
   const [cfSync, setCfSync] = useState<CloudflareSyncInfo | null>(null);
   const [isSyncingCf, setIsSyncingCf] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [isAuthExpired, setIsAuthExpired] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -72,15 +76,38 @@ export function UserManagementView() {
   const [formActive, setFormActive] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const isSelfUser = useCallback(
+    (target: UserItem | null): boolean => {
+      if (!target || !currentUser) return false;
+      if (
+        currentUser.username &&
+        target.username &&
+        target.username.toLowerCase() === currentUser.username.toLowerCase()
+      ) {
+        return true;
+      }
+      if (
+        currentUser.email &&
+        target.email &&
+        target.email.toLowerCase() === currentUser.email.toLowerCase()
+      ) {
+        return true;
+      }
+      return false;
+    },
+    [currentUser]
+  );
+
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/users');
+      const res = await fetch('/api/users', { cache: 'no-store' });
       if (res.status === 401) {
-        setError('Sesi dashboard belum aktif. Silakan buka menu API Keys untuk verifikasi 2FA.');
+        setIsAuthExpired(true);
         return;
       }
+      setIsAuthExpired(false);
       if (res.status === 403) {
         setError('Akses ditolak: Hanya role Admin yang berwenang mengelola pengguna.');
         return;
@@ -103,12 +130,13 @@ export function UserManagementView() {
     let ignore = false;
     async function loadInitial() {
       try {
-        const res = await fetch('/api/users');
+        const res = await fetch('/api/users', { cache: 'no-store' });
         if (ignore) return;
         if (res.status === 401) {
-          setError('Sesi dashboard belum aktif. Silakan buka menu API Keys untuk verifikasi 2FA.');
+          setIsAuthExpired(true);
           return;
         }
+        setIsAuthExpired(false);
         if (res.status === 403) {
           setError('Akses ditolak: Hanya role Admin yang berwenang mengelola pengguna.');
           return;
@@ -197,44 +225,60 @@ export function UserManagementView() {
     setFormName('');
     setFormActive(true);
     setSelectedUser(null);
+    setModalError(null);
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formUsername || !formPassword || !formEmail) {
-      setError('Email Cloudflare Access, Username, dan Password wajib diisi');
+    const trimmedUsername = formUsername.trim();
+    const trimmedEmail = formEmail.trim();
+    const trimmedName = formName.trim();
+    if (!trimmedUsername || !formPassword || !trimmedEmail) {
+      setModalError('Email Cloudflare Access, Username, dan Password wajib diisi.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(trimmedUsername)) {
+      setModalError('Username harus 3 sampai 32 karakter (huruf, angka, titik, garis bawah, atau tanda hubung).');
+      return;
+    }
+    if (formPassword.trim().length < 8) {
+      setModalError('Password minimal 8 karakter (tidak boleh hanya spasi).');
       return;
     }
     setIsSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'create',
-          username: formUsername,
+          username: trimmedUsername,
           password: formPassword,
           role: formRole,
-          email: formEmail,
-          name: formName,
+          email: trimmedEmail,
+          name: trimmedName,
         }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        setIsAuthExpired(true);
+        setIsCreateOpen(false);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        setError(data.error || 'Gagal membuat pengguna');
-        setIsSubmitting(false);
+        setModalError(data.error || `Gagal membuat pengguna (HTTP ${res.status})`);
         return;
       }
       applySyncFeedback(
-        `Pengguna '${formUsername}' dengan role '${formRole}' berhasil ditambahkan.`,
+        `Pengguna '${trimmedUsername}' dengan role '${formRole}' berhasil ditambahkan.`,
         data.cloudflare_sync,
       );
       setIsCreateOpen(false);
       resetForm();
       fetchUsers();
     } catch (err) {
-      setError(`Gagal menyimpan: ${err instanceof Error ? err.message : String(err)}`);
+      setModalError(`Gagal menyimpan: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -243,16 +287,32 @@ export function UserManagementView() {
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUser) return;
+    const trimmedEmail = formEmail.trim();
+    const trimmedName = formName.trim();
+    if (!trimmedEmail) {
+      setModalError('Email Cloudflare Access wajib diisi.');
+      return;
+    }
+    if (formPassword && formPassword.trim().length < 8) {
+      setModalError('Password baru minimal 8 karakter (tidak boleh hanya spasi).');
+      return;
+    }
+    const editingSelf = isSelfUser(selectedUser);
+    if (editingSelf && (formRole !== selectedUser.role || !formActive)) {
+      setModalError('Anda tidak dapat menurunkan role atau menonaktifkan akun yang sedang login.');
+      return;
+    }
+
     setIsSubmitting(true);
-    setError(null);
+    setModalError(null);
     try {
       const payload: Record<string, unknown> = {
         action: 'update',
         id: selectedUser.id,
-        role: formRole,
-        name: formName,
-        email: formEmail,
-        active: formActive,
+        role: editingSelf ? selectedUser.role : formRole,
+        name: trimmedName,
+        email: trimmedEmail,
+        active: editingSelf ? true : formActive,
       };
       if (formPassword) {
         payload.password = formPassword;
@@ -262,10 +322,14 @@ export function UserManagementView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        setIsAuthExpired(true);
+        setIsEditOpen(false);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        setError(data.error || 'Gagal memperbarui pengguna');
-        setIsSubmitting(false);
+        setModalError(data.error || `Gagal memperbarui pengguna (HTTP ${res.status})`);
         return;
       }
       applySyncFeedback(`Pengguna '${selectedUser.username}' berhasil diperbarui.`, data.cloudflare_sync);
@@ -273,37 +337,48 @@ export function UserManagementView() {
       resetForm();
       fetchUsers();
     } catch (err) {
-      setError(`Gagal memperbarui: ${err instanceof Error ? err.message : String(err)}`);
+      setModalError(`Gagal memperbarui: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDelete = (user: UserItem) => {
+    if (isSelfUser(user)) return;
+    setModalError(null);
     setDeleteTarget(user);
   };
 
   const executeDelete = async () => {
     if (!deleteTarget) return;
+    if (isSelfUser(deleteTarget)) {
+      setModalError('Anda tidak dapat menghapus akun yang sedang login.');
+      return;
+    }
     setIsDeleting(true);
-    setError(null);
+    setModalError(null);
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'delete', id: deleteTarget.id }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        setIsAuthExpired(true);
+        setDeleteTarget(null);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        setError(data.error || 'Gagal menghapus pengguna');
-        setIsDeleting(false);
+        setModalError(data.error || `Gagal menghapus pengguna (HTTP ${res.status})`);
         return;
       }
       applySyncFeedback(`Pengguna '${deleteTarget.username}' berhasil dihapus.`, data.cloudflare_sync);
       setDeleteTarget(null);
+      setModalError(null);
       fetchUsers();
     } catch (err) {
-      setError(`Gagal menghapus: ${err instanceof Error ? err.message : String(err)}`);
+      setModalError(`Gagal menghapus: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsDeleting(false);
     }
@@ -312,29 +387,36 @@ export function UserManagementView() {
   const executeResetMfa = async () => {
     if (!resetMfaTarget) return;
     setIsResettingMfa(true);
-    setError(null);
+    setModalError(null);
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'reset_mfa', id: resetMfaTarget.id }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setError(data.error || 'Gagal mereset MFA pengguna');
+      if (res.status === 401) {
+        setIsAuthExpired(true);
+        setResetMfaTarget(null);
         return;
       }
-      setSuccessMsg(`MFA Authenticator untuk '${resetMfaTarget.username}' berhasil direset.`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setModalError(data.error || `Gagal mereset MFA pengguna (HTTP ${res.status})`);
+        return;
+      }
+      showSuccess(`MFA Authenticator untuk '${resetMfaTarget.username}' berhasil direset.`);
       setResetMfaTarget(null);
+      setModalError(null);
       fetchUsers();
     } catch (err) {
-      setError(`Gagal mereset MFA: ${err instanceof Error ? err.message : String(err)}`);
+      setModalError(`Gagal mereset MFA: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsResettingMfa(false);
     }
   };
 
   const openEditModal = (user: UserItem) => {
+    setModalError(null);
     setSelectedUser(user);
     setFormUsername(user.username);
     setFormRole(user.role);
@@ -399,7 +481,23 @@ export function UserManagementView() {
         }
       />
 
-      {error && <WuiCallOut tone="danger">{error}</WuiCallOut>}
+      {isAuthExpired && (
+        <WuiCallOut tone="warning" title="Sesi Autentikasi Berakhir">
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-1">
+            <span>
+              Sesi login dashboard Anda telah berakhir. Silakan login ulang untuk melanjutkan manajemen pengguna.
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshAuth()}
+              className="h-8 px-3 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] transition cursor-pointer shrink-0"
+            >
+              Login Ulang
+            </button>
+          </div>
+        </WuiCallOut>
+      )}
+      {error && !isAuthExpired && <WuiCallOut tone="danger">{error}</WuiCallOut>}
       {warningMsg && <WuiCallOut tone="warning">{warningMsg}</WuiCallOut>}
       {successMsg && <WuiCallOut tone="success">{successMsg}</WuiCallOut>}
 
@@ -595,10 +693,19 @@ export function UserManagementView() {
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((u) => (
+                filteredUsers.map((u) => {
+                  const isSelf = isSelfUser(u);
+                  return (
                   <tr key={u.id} className="hover:bg-[#FAFBFD] transition-colors">
                     <td className="py-2.5 px-4 font-mono font-semibold text-[#1A1C21]">
-                      {u.username}
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{u.username}</span>
+                        {isSelf && (
+                          <WuiBadge tone="primary" className="text-[10px]">
+                            Anda
+                          </WuiBadge>
+                        )}
+                      </div>
                     </td>
                     <td className="py-2.5 px-4 text-[#1A1C21] font-medium">{u.name || '-'}</td>
                     <td className="py-2.5 px-4 text-[#535966] font-mono text-[11px]">{u.email || '-'}</td>
@@ -622,7 +729,10 @@ export function UserManagementView() {
                         {u.totp_enabled && (
                           <button
                             type="button"
-                            onClick={() => setResetMfaTarget(u)}
+                            onClick={() => {
+                              setModalError(null);
+                              setResetMfaTarget(u);
+                            }}
                             className="p-1.5 rounded-[4px] text-[#535966] hover:text-[#B25E09] hover:bg-[#FEF6E8] transition-colors cursor-pointer"
                             title="Reset MFA Authenticator"
                           >
@@ -639,16 +749,18 @@ export function UserManagementView() {
                         </button>
                         <button
                           type="button"
+                          disabled={isSelf}
                           onClick={() => handleDelete(u)}
-                          className="p-1.5 rounded-[4px] text-[#535966] hover:text-[#BD271E] hover:bg-[#FBECEB] transition-colors cursor-pointer"
-                          title="Hapus Pengguna"
+                          className="p-1.5 rounded-[4px] text-[#535966] hover:text-[#BD271E] hover:bg-[#FBECEB] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[#535966]"
+                          title={isSelf ? 'Tidak dapat menghapus akun yang sedang login' : 'Hapus Pengguna'}
                         >
                           <WuiIcon type="trash" size="s" />
                         </button>
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -664,12 +776,18 @@ export function UserManagementView() {
               <span>Tambah Pengguna Baru</span>
             </>
           }
-          onClose={() => setIsCreateOpen(false)}
+          onClose={() => {
+            setIsCreateOpen(false);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setIsCreateOpen(false)}
+                onClick={() => {
+                  setIsCreateOpen(false);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
               >
                 Batal
@@ -691,6 +809,7 @@ export function UserManagementView() {
           }
         >
           <form id="create-user-form" onSubmit={handleCreateSubmit} className="space-y-3.5 text-[12.5px]">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <div>
               <label className="block text-[#1A1C21] font-medium mb-1">
                 Email Cloudflare Access <span className="text-[#BD271E]">*</span>
@@ -769,7 +888,9 @@ export function UserManagementView() {
       )}
 
       {/* Modal Edit Pengguna */}
-      {isEditOpen && selectedUser && (
+      {isEditOpen && selectedUser && (() => {
+        const editingSelf = isSelfUser(selectedUser);
+        return (
         <WuiModal
           title={
             <>
@@ -777,12 +898,18 @@ export function UserManagementView() {
               <span>Edit Pengguna: {selectedUser.username}</span>
             </>
           }
-          onClose={() => setIsEditOpen(false)}
+          onClose={() => {
+            setIsEditOpen(false);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setIsEditOpen(false)}
+                onClick={() => {
+                  setIsEditOpen(false);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
               >
                 Batal
@@ -804,6 +931,7 @@ export function UserManagementView() {
           }
         >
           <form id="edit-user-form" onSubmit={handleEditSubmit} className="space-y-3.5 text-[12.5px]">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <div>
               <label className="block text-[#1A1C21] font-medium mb-1">Nama Lengkap</label>
               <input
@@ -815,9 +943,12 @@ export function UserManagementView() {
             </div>
 
             <div>
-              <label className="block text-[#1A1C21] font-medium mb-1">Email Cloudflare Access</label>
+              <label className="block text-[#1A1C21] font-medium mb-1">
+                Email Cloudflare Access <span className="text-[#BD271E]">*</span>
+              </label>
               <input
                 type="email"
+                required
                 value={formEmail}
                 onChange={(e) => setFormEmail(e.target.value)}
                 className="w-full h-8 px-3 border border-[#D3DAE6] rounded-[4px] outline-none focus:border-[#006BB4] text-[12px]"
@@ -831,13 +962,20 @@ export function UserManagementView() {
               <label className="block text-[#1A1C21] font-medium mb-1">Peran / Role Otorisasi</label>
               <select
                 value={formRole}
+                disabled={editingSelf}
+                title={editingSelf ? 'Tidak dapat menurunkan role akun yang sedang login' : undefined}
                 onChange={(e) => setFormRole(e.target.value as 'admin' | 'analyst' | 'viewer')}
-                className="w-full h-8 px-3 border border-[#D3DAE6] rounded-[4px] outline-none focus:border-[#006BB4] bg-white text-[12px]"
+                className="w-full h-8 px-3 border border-[#D3DAE6] rounded-[4px] outline-none focus:border-[#006BB4] bg-white text-[12px] disabled:bg-[#F5F7FA] disabled:text-[#535966] disabled:cursor-not-allowed"
               >
                 <option value="viewer">Viewer (Read-Only &amp; Audit)</option>
                 <option value="analyst">Analyst (Triage &amp; Active Response)</option>
                 <option value="admin">Admin (Akses Penuh)</option>
               </select>
+              {editingSelf && (
+                <span className="text-[11px] text-[#69707D]">
+                  Role akun yang sedang login tidak dapat diubah sendiri untuk mencegah lockout Admin.
+                </span>
+              )}
             </div>
 
             <div>
@@ -854,21 +992,34 @@ export function UserManagementView() {
               />
             </div>
 
-            <div className="flex items-center gap-2 pt-1">
-              <input
-                type="checkbox"
-                id="activeCheck"
-                checked={formActive}
-                onChange={(e) => setFormActive(e.target.checked)}
-                className="rounded-[2px] text-[#006BB4] focus:ring-0"
-              />
-              <label htmlFor="activeCheck" className="text-[#1A1C21] font-medium cursor-pointer">
-                Status Akun Aktif (Dapat Login)
-              </label>
+            <div className="space-y-1 pt-1">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="activeCheck"
+                  checked={formActive}
+                  disabled={editingSelf}
+                  title={editingSelf ? 'Tidak dapat menonaktifkan akun yang sedang login' : undefined}
+                  onChange={(e) => setFormActive(e.target.checked)}
+                  className="rounded-[2px] text-[#006BB4] focus:ring-0 disabled:opacity-50"
+                />
+                <label
+                  htmlFor="activeCheck"
+                  className={`font-medium ${editingSelf ? 'text-[#69707D] cursor-not-allowed' : 'text-[#1A1C21] cursor-pointer'}`}
+                >
+                  Status Akun Aktif (Dapat Login)
+                </label>
+              </div>
+              {editingSelf && (
+                <div className="text-[11px] text-[#69707D]">
+                  Akun yang sedang login tidak dapat dinonaktifkan sendiri.
+                </div>
+              )}
             </div>
           </form>
         </WuiModal>
-      )}
+        );
+      })()}
 
       {/* Delete User Confirmation Modal */}
       {deleteTarget && (
@@ -879,12 +1030,18 @@ export function UserManagementView() {
               <span>Hapus Pengguna SOC</span>
             </>
           }
-          onClose={() => setDeleteTarget(null)}
+          onClose={() => {
+            setDeleteTarget(null);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setDeleteTarget(null)}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
                 Batal
@@ -902,6 +1059,7 @@ export function UserManagementView() {
           }
         >
           <div className="space-y-3">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <p className="text-[12px] text-[#535966] leading-relaxed">
               Apakah Anda yakin ingin menghapus akun pengguna{' '}
               <strong className="text-[#1A1C21]">{deleteTarget.username}</strong> ({deleteTarget.name})? Tindakan ini tidak dapat dibatalkan.
@@ -924,12 +1082,18 @@ export function UserManagementView() {
               <span>Reset MFA Authenticator</span>
             </>
           }
-          onClose={() => setResetMfaTarget(null)}
+          onClose={() => {
+            setResetMfaTarget(null);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setResetMfaTarget(null)}
+                onClick={() => {
+                  setResetMfaTarget(null);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
                 Batal
@@ -947,6 +1111,7 @@ export function UserManagementView() {
           }
         >
           <div className="space-y-3">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <p className="text-[12px] text-[#535966] leading-relaxed">
               Apakah Anda yakin ingin menonaktifkan dan menghapus secret TOTP Authenticator milik{' '}
               <strong className="text-[#1A1C21]">{resetMfaTarget.username}</strong>? Gunakan hanya jika perangkat Authenticator pengguna hilang atau perlu didaftarkan ulang.

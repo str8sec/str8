@@ -8,14 +8,17 @@ import type { TelegramConfig } from '@/lib/aiConfig';
 interface TelegramSettingsTabProps {
   tgConfig: TelegramConfig;
   userRole?: string;
+  readOnly?: boolean;
   onChange: (next: TelegramConfig) => void;
 }
 
 export function TelegramSettingsTab({
   tgConfig,
   userRole,
+  readOnly,
   onChange,
 }: TelegramSettingsTabProps) {
+  const isReadOnly = readOnly ?? (userRole !== undefined && userRole !== 'admin');
   const [showToken, setShowToken] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testStatus, setTestStatus] = useState<{
@@ -70,7 +73,7 @@ export function TelegramSettingsTab({
       title="Konfigurasi Telegram HITL dan Notifikasi Kesehatan"
       subtitle="Atur token Bot Telegram, Chat ID tujuan, serta allowlist pengirim callback tanpa akses SSH. Digunakan oleh 2FA Admin, health-monitor, dan tg-callback-poller."
       right={
-        userRole === 'admin' && (
+        !isReadOnly && (
           <button
             type="button"
             disabled={testing}
@@ -94,6 +97,7 @@ export function TelegramSettingsTab({
           <input
             type="checkbox"
             checked={Boolean(tgConfig.enabled)}
+            disabled={isReadOnly}
             onChange={(e) => onChange({ ...tgConfig, enabled: e.target.checked })}
             className="rounded-[2px] text-[#006BB4] focus:ring-0"
           />
@@ -107,22 +111,24 @@ export function TelegramSettingsTab({
               <div className="relative flex-1">
                 <input
                   type={showToken ? 'text' : 'password'}
+                  disabled={isReadOnly}
                   value={tgConfig.bot_token || ''}
                   onChange={(e) =>
                     onChange({ ...tgConfig, bot_token: e.target.value, clear_bot_token: false })
                   }
                   placeholder={tgConfig.has_bot_token ? 'Tersimpan di server' : '123456789:AA...'}
-                  className="w-full h-8 pl-2.5 pr-8 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4]"
+                  className="w-full h-8 pl-2.5 pr-8 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowToken((prev) => !prev)}
+                  aria-label={showToken ? 'Sembunyikan Telegram Bot Token' : 'Tampilkan Telegram Bot Token'}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-[#69707D] cursor-pointer"
                 >
                   {showToken ? <WuiIcon type="eyeClosed" size="s" /> : <WuiIcon type="eye" size="s" />}
                 </button>
               </div>
-              {tgConfig.has_bot_token && (
+              {!isReadOnly && tgConfig.has_bot_token && (
                 <button
                   type="button"
                   onClick={() =>
@@ -148,10 +154,11 @@ export function TelegramSettingsTab({
             <label className="block text-[#1A1C21] font-medium mb-1">Default Chat ID (Tujuan Alert)</label>
             <input
               type="text"
+              disabled={isReadOnly}
               value={tgConfig.chat_id || ''}
               onChange={(e) => onChange({ ...tgConfig, chat_id: e.target.value })}
               placeholder="-1001234567890 atau user chat ID"
-              className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4]"
+              className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
             />
             <p className="text-[11px] text-[#69707D] mt-1">
               ID grup SOC atau akun analis yang menerima notifikasi health-monitor dan OTP 2FA.
@@ -162,10 +169,11 @@ export function TelegramSettingsTab({
             <label className="block text-[#1A1C21] font-medium mb-1">Allowed Chat IDs (Callback Poller)</label>
             <input
               type="text"
+              disabled={isReadOnly}
               value={tgConfig.allowed_chat_ids || ''}
               onChange={(e) => onChange({ ...tgConfig, allowed_chat_ids: e.target.value })}
               placeholder="-1001234567890, 987654321"
-              className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4]"
+              className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
             />
             <p className="text-[11px] text-[#69707D] mt-1">
               Dipisah koma. Default mengikuti Chat ID di atas bila dikosongkan.
@@ -176,10 +184,11 @@ export function TelegramSettingsTab({
             <label className="block text-[#1A1C21] font-medium mb-1">Allowed User IDs (Opsional)</label>
             <input
               type="text"
+              disabled={isReadOnly}
               value={tgConfig.allowed_user_ids || ''}
               onChange={(e) => onChange({ ...tgConfig, allowed_user_ids: e.target.value })}
               placeholder="111222333, 444555666"
-              className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4]"
+              className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono outline-none focus:border-[#006BB4] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
             />
             <p className="text-[11px] text-[#69707D] mt-1">
               Batasi tombol inline callback Telegram hanya untuk ID pengguna Telegram tertentu.

@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { formatTimestamp } from '@/lib/fleet';
+import { copyTextToClipboard } from '@/lib/clipboard';
+import { useAuth } from '../AuthContext';
 import { WuiIcon } from '../wui/WuiIcon';
 import { WuiCallOut, WuiModal, WuiPanel } from '../wui/WuiPrimitives';
 
@@ -24,18 +26,33 @@ interface SetupStartData {
 
 function QrSvg({ value, size = 184 }: { value: string; size?: number }) {
   const matrix = useMemo(() => {
-    const qr = qrcode(0, 'M');
-    qr.addData(value);
-    qr.make();
-    const count = qr.getModuleCount();
-    const modules: Array<{ r: number; c: number }> = [];
-    for (let r = 0; r < count; r += 1) {
-      for (let c = 0; c < count; c += 1) {
-        if (qr.isDark(r, c)) modules.push({ r, c });
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(value);
+      qr.make();
+      const count = qr.getModuleCount();
+      const modules: Array<{ r: number; c: number }> = [];
+      for (let r = 0; r < count; r += 1) {
+        for (let c = 0; c < count; c += 1) {
+          if (qr.isDark(r, c)) modules.push({ r, c });
+        }
       }
+      return { ok: true as const, count, modules };
+    } catch {
+      return { ok: false as const, count: 0, modules: [] };
     }
-    return { count, modules };
   }, [value]);
+
+  if (!matrix.ok) {
+    return (
+      <div
+        style={{ width: size, height: size }}
+        className="bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px] flex items-center justify-center p-3 text-center text-[11px] text-[#535966]"
+      >
+        QR Code tidak dapat dirender. Gunakan Setup Key manual di samping.
+      </div>
+    );
+  }
 
   const margin = 4;
   const viewSize = matrix.count + margin * 2;
@@ -66,6 +83,7 @@ function QrSvg({ value, size = 184 }: { value: string; size?: number }) {
 }
 
 export function MfaSettingsPanel() {
+  const { refreshAuth } = useAuth();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +104,8 @@ export function MfaSettingsPanel() {
   // Manage active MFA (disable / regenerate)
   const [manageCode, setManageCode] = useState('');
   const [managingAction, setManagingAction] = useState<'disable' | 'regenerate_recovery' | null>(null);
+  const [confirmDisableOpen, setConfirmDisableOpen] = useState(false);
+  const [disableModalError, setDisableModalError] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -183,6 +203,7 @@ export function MfaSettingsPanel() {
       setRecoveryCodes(Array.isArray(data.recovery_codes) ? data.recovery_codes : null);
       setSuccessMsg('Authenticator 2FA berhasil diaktifkan pada akun Anda.');
       await loadStatus();
+      await refreshAuth();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengaktifkan MFA');
     } finally {
@@ -194,6 +215,7 @@ export function MfaSettingsPanel() {
     if (!manageCode.trim()) return;
     setManagingAction(action);
     setError(null);
+    setDisableModalError(null);
     setSuccessMsg(null);
     try {
       const res = await fetch('/api/auth/mfa/setup', {
@@ -203,31 +225,44 @@ export function MfaSettingsPanel() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || 'Verifikasi kode gagal');
+        const msg = data.error || 'Verifikasi kode gagal';
+        if (action === 'disable') {
+          setDisableModalError(msg);
+        } else {
+          setError(msg);
+        }
         return;
       }
       setManageCode('');
       if (action === 'regenerate_recovery') {
         setRecoveryCodes(Array.isArray(data.recovery_codes) ? data.recovery_codes : null);
         setSuccessMsg('Recovery code baru berhasil dibuat. Kode lama tidak berlaku lagi.');
+        await loadStatus();
       } else {
+        setConfirmDisableOpen(false);
         setRecoveryCodes(null);
         setSuccessMsg('Authenticator 2FA berhasil dinonaktifkan dari akun Anda.');
+        await loadStatus();
+        await refreshAuth();
       }
-      await loadStatus();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memproses permintaan MFA');
+      const msg = err instanceof Error ? err.message : 'Gagal memproses permintaan MFA';
+      if (action === 'disable') {
+        setDisableModalError(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       setManagingAction(null);
     }
   };
 
   const handleCopyText = async (text: string, onDone: (v: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       onDone(true);
       setTimeout(() => onDone(false), 2000);
-    } catch {}
+    }
   };
 
   const handleDownloadRecovery = () => {
@@ -400,7 +435,15 @@ export function MfaSettingsPanel() {
               </div>
             </div>
 
-            <div className="pt-3 border-t border-[#E9EDF3] space-y-2.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!managingAction && manageCode.trim().length >= 6) {
+                  void handleManageAction('regenerate_recovery');
+                }
+              }}
+              className="pt-3 border-t border-[#E9EDF3] space-y-2.5"
+            >
               <div className="text-[12px] font-semibold text-[#1A1C21]">
                 Kelola MFA &amp; Recovery Codes
               </div>
@@ -417,9 +460,8 @@ export function MfaSettingsPanel() {
                   className="w-48 h-9 px-3 text-[13px] font-mono font-semibold text-center bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#006BB4]"
                 />
                 <button
-                  type="button"
+                  type="submit"
                   disabled={Boolean(managingAction) || manageCode.trim().length < 6}
-                  onClick={() => handleManageAction('regenerate_recovery')}
                   className="h-9 px-3.5 text-[12px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] hover:bg-[#FAFBFD] rounded-[4px] transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {managingAction === 'regenerate_recovery'
@@ -429,13 +471,16 @@ export function MfaSettingsPanel() {
                 <button
                   type="button"
                   disabled={Boolean(managingAction) || manageCode.trim().length < 6}
-                  onClick={() => handleManageAction('disable')}
+                  onClick={() => {
+                    setDisableModalError(null);
+                    setConfirmDisableOpen(true);
+                  }}
                   className="h-9 px-3.5 text-[12px] font-medium text-[#BD271E] bg-white border border-[#F5C2C0] hover:bg-[#FDF3F2] rounded-[4px] transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {managingAction === 'disable' ? 'Menonaktifkan...' : 'Nonaktifkan MFA'}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         )}
       </WuiPanel>
@@ -462,6 +507,17 @@ export function MfaSettingsPanel() {
               >
                 <WuiIcon type="download" size="s" />
                 <span>Unduh .txt</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRecoveryCodes(null);
+                  setCopiedRecovery(false);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] cursor-pointer"
+              >
+                <WuiIcon type="check" size="s" />
+                <span>Tutup / Saya sudah menyimpan</span>
               </button>
             </div>
           }
@@ -509,6 +565,53 @@ export function MfaSettingsPanel() {
                 {setupData.account} · {setupData.issuer}
               </div>
             </div>
+          </div>
+        </WuiModal>
+      )}
+      {confirmDisableOpen && (
+        <WuiModal
+          title={
+            <>
+              <WuiIcon type="alert" size="m" className="text-[#BD271E]" />
+              <span>Konfirmasi Nonaktifkan MFA</span>
+            </>
+          }
+          onClose={() => {
+            if (managingAction !== 'disable') {
+              setConfirmDisableOpen(false);
+              setDisableModalError(null);
+            }
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={managingAction === 'disable'}
+                onClick={() => {
+                  setConfirmDisableOpen(false);
+                  setDisableModalError(null);
+                }}
+                className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={managingAction === 'disable'}
+                onClick={() => void handleManageAction('disable')}
+                className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#BD271E] hover:bg-[#9E1F18] transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {managingAction === 'disable' ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
+                <span>Ya, Nonaktifkan MFA</span>
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[12px] text-[#535966]">
+            {disableModalError && <WuiCallOut tone="danger">{disableModalError}</WuiCallOut>}
+            <p className="leading-relaxed">
+              Apakah Anda yakin ingin menonaktifkan Autentikasi Multi-Faktor (TOTP) pada akun ini? Semua recovery code yang ada juga akan dihapus dan akun hanya terlindungi oleh password/SSO hingga MFA diaktifkan kembali.
+            </p>
           </div>
         </WuiModal>
       )}

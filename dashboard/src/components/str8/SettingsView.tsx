@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
 import type { FleetHealth, FleetStats } from '@/lib/fleet';
 import { formatTimestamp } from '@/lib/fleet';
@@ -8,9 +8,11 @@ import { DEFAULT_AI_CONFIG, getProviderMeta, type AiConfig } from '@/lib/aiConfi
 import { ApiKeysView } from './ApiKeysView';
 import { DynamicSettingsView } from './DynamicSettingsView';
 import { MfaSettingsPanel } from './MfaSettingsPanel';
+import { UserManagementView } from './UserManagementView';
+import { AuditTrailPanel, CommandQueueHistoryPanel } from './AuditAndCommandsView';
 import { WuiHealth, WuiPanel } from '../wui/WuiPrimitives';
 
-export type SettingsTabId = 'general' | 'security' | 'keys' | 'dynamic-config';
+export type SettingsTabId = 'general' | 'dynamic-config' | 'users' | 'keys' | 'audit' | 'security';
 
 interface SettingsViewProps {
   health?: FleetHealth;
@@ -20,6 +22,8 @@ interface SettingsViewProps {
   refreshMs: number;
   onRefreshMsChange: (ms: number) => void;
   initialTab?: SettingsTabId;
+  navSeq?: number;
+  onTabChange?: (tab: SettingsTabId) => void;
   userRole?: 'admin' | 'analyst' | 'viewer';
 }
 
@@ -51,32 +55,60 @@ export function SettingsView({
   refreshMs,
   onRefreshMsChange,
   initialTab = 'general',
+  navSeq = 0,
+  onTabChange,
   userRole = 'viewer',
 }: SettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
-  const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
-  const [activeAi, setActiveAi] = useState<AiConfig>(DEFAULT_AI_CONFIG);
+  const isAdmin = userRole === 'admin';
+  const canOperate = userRole === 'admin' || userRole === 'analyst';
 
-  if (initialTab !== prevInitialTab) {
-    setPrevInitialTab(initialTab);
-    setActiveTab(initialTab);
+  const sanitizeTab = useCallback(
+    (tab: SettingsTabId): SettingsTabId => {
+      if ((tab === 'users' || tab === 'keys') && !isAdmin) return 'general';
+      if ((tab === 'dynamic-config' || tab === 'audit') && !canOperate) return 'general';
+      return tab;
+    },
+    [isAdmin, canOperate]
+  );
+
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(() => sanitizeTab(initialTab));
+  const [prevSyncKey, setPrevSyncKey] = useState(`${navSeq}:${initialTab}`);
+  const [activeAi, setActiveAi] = useState<AiConfig>(DEFAULT_AI_CONFIG);
+  const [aiLoaded, setAiLoaded] = useState(false);
+
+  const syncKey = `${navSeq}:${initialTab}`;
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    setActiveTab(sanitizeTab(initialTab));
   }
 
+  const selectTab = (tab: SettingsTabId) => {
+    const safe = sanitizeTab(tab);
+    setActiveTab(safe);
+    onTabChange?.(safe);
+  };
+
+  const fetchActiveAi = useCallback(
+    (signal?: AbortSignal) => {
+      if (userRole === 'viewer') return;
+      fetch('/api/settings/threat-intel', { cache: 'no-store', signal })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.ai_config) {
+            setActiveAi({ ...DEFAULT_AI_CONFIG, ...data.ai_config });
+            setAiLoaded(true);
+          }
+        })
+        .catch(() => {});
+    },
+    [userRole]
+  );
+
   useEffect(() => {
-    if (userRole === 'viewer') return;
-    let ignore = false;
-    fetch('/api/settings/threat-intel', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!ignore && data?.ai_config) {
-          setActiveAi({ ...DEFAULT_AI_CONFIG, ...data.ai_config });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      ignore = true;
-    };
-  }, [userRole]);
+    const controller = new AbortController();
+    fetchActiveAi(controller.signal);
+    return () => controller.abort();
+  }, [fetchActiveAi]);
 
   const containerMap = health?.container_stats?.containers ?? {};
   const resolveMem = (candidates: string[]): Pick<ComponentResource, 'memory' | 'memPercent' | 'memPctNum' | 'hasLiveMem'> => {
@@ -204,40 +236,33 @@ export function SettingsView({
       port: ':8091',
     },
     {
-      name: `AI Reasoning Engine (${activeAi.model} / ${getProviderMeta(activeAi.provider).shortLabel})`,
+      name:
+        userRole === 'viewer' || !aiLoaded
+          ? 'AI Reasoning Engine'
+          : `AI Reasoning Engine (${activeAi.model} / ${getProviderMeta(activeAi.provider).shortLabel})`,
       category: 'ai',
-      role: activeAi.fallback_enabled
-        ? `Triage kontekstual dinamis (Fallback: ${activeAi.fallback_model})`
-        : 'Triage kontekstual dinamis (Fallback nonaktif)',
+      role:
+        userRole === 'viewer'
+          ? 'Triage kontekstual dinamis (konfigurasi dikelola oleh Administrator)'
+          : activeAi.fallback_enabled
+            ? `Triage kontekstual dinamis (Fallback: ${activeAi.fallback_model})`
+            : 'Triage kontekstual dinamis (Fallback nonaktif)',
       memory: 'Offloaded API',
       memPercent: '-',
       hasLiveMem: false,
-      status: activeAi.enabled ? (health?.gemini ? 'Online' : 'Key Missing') : 'Disabled',
-      isOk: activeAi.enabled ? !!health?.gemini : false,
+      status: userRole === 'viewer' ? (health?.gemini ? 'Online' : 'Key Missing') : activeAi.enabled ? (health?.gemini ? 'Online' : 'Key Missing') : 'Disabled',
+      isOk: userRole === 'viewer' ? !!health?.gemini : activeAi.enabled ? !!health?.gemini : false,
       port: 'Cloud / Custom API',
     },
   ];
 
-  const endpoints = [
-    { method: 'GET', path: '/api/fleet', desc: 'Status agent + kesehatan stack' },
-    { method: 'GET', path: '/api/events', desc: 'Threat events untuk dashboard' },
-    { method: 'GET', path: '/api/keys', desc: 'Daftar API Key machine-to-machine' },
-    { method: 'GET', path: '/api/settings/threat-intel', desc: 'Konfigurasi AI & Threat Intel (masked)' },
-    { method: 'POST', path: '/api/auth/2fa/request', desc: 'Kirim kode OTP 2FA ke email & Telegram' },
-    { method: 'POST', path: '/api/auth/2fa/verify', desc: 'Verifikasi kode OTP & pasang cookie sesi' },
-    { method: 'GET', path: '/api/auth/mfa/setup', desc: 'Status TOTP Authenticator & recovery code akun' },
-    { method: 'POST', path: '/api/auth/mfa/verify', desc: 'Verifikasi TOTP Authenticator / recovery code' },
-    { method: 'POST', path: '/api/commands', desc: 'Karantina, scan, dan mitigasi aktif' },
-    { method: 'POST', path: '/webhook-log', desc: isSoarFlow ? 'Node soar-flow Log ke Fleet menulis alert' : 'Node n8n Log ke Fleet menulis alert' },
-  ];
-
   return (
     <div className="space-y-4">
-      {/* OUI Tabs */}
+      {/* OUI Tabs - Pusat Administrasi & Pengaturan Tunggal */}
       <div className="flex flex-wrap items-center gap-6 border-b border-[#D3DAE6] text-[13px]">
         <button
           type="button"
-          onClick={() => setActiveTab('general')}
+          onClick={() => selectTab('general')}
           className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
             activeTab === 'general'
               ? 'border-[#006BB4] text-[#006BB4] font-semibold'
@@ -245,11 +270,67 @@ export function SettingsView({
           }`}
         >
           <WuiIcon type="controlsHorizontal" size="s" />
-          <span>General &amp; Diagnostics</span>
+          <span>General &amp; Health</span>
         </button>
+        {canOperate && (
+          <button
+            type="button"
+            onClick={() => selectTab('dynamic-config')}
+            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'dynamic-config'
+                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
+                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
+            }`}
+          >
+            <WuiIcon type="machineLearningApp" size="s" className="ouiIcon--mono" />
+            <span>Integrations (AI &amp; Intel)</span>
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => selectTab('users')}
+            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'users'
+                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
+                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
+            }`}
+          >
+            <WuiIcon type="usersRolesApp" size="s" className="ouiIcon--mono" />
+            <span>Users &amp; Access</span>
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => selectTab('keys')}
+            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'keys'
+                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
+                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
+            }`}
+          >
+            <WuiIcon type="lock" size="s" />
+            <span>API Keys</span>
+          </button>
+        )}
+        {canOperate && (
+          <button
+            type="button"
+            onClick={() => selectTab('audit')}
+            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
+              activeTab === 'audit'
+                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
+                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
+            }`}
+          >
+            <WuiIcon type="list" size="s" />
+            <span>Audit &amp; Commands</span>
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => setActiveTab('security')}
+          onClick={() => selectTab('security')}
           className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
             activeTab === 'security'
               ? 'border-[#006BB4] text-[#006BB4] font-semibold'
@@ -259,42 +340,21 @@ export function SettingsView({
           <WuiIcon type="securityApp" size="s" className="ouiIcon--mono" />
           <span>Keamanan Akun &amp; MFA</span>
         </button>
-        {userRole !== 'viewer' && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('dynamic-config')}
-            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
-              activeTab === 'dynamic-config'
-                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
-                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
-            }`}
-          >
-            <WuiIcon type="machineLearningApp" size="s" className="ouiIcon--mono" />
-            <span>AI Engine &amp; Threat Intel</span>
-          </button>
-        )}
-        {userRole === 'admin' && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('keys')}
-            className={`flex items-center gap-1.5 pb-2.5 -mb-px font-medium transition-colors cursor-pointer border-b-2 ${
-              activeTab === 'keys'
-                ? 'border-[#006BB4] text-[#006BB4] font-semibold'
-                : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
-            }`}
-          >
-            <WuiIcon type="lock" size="s" />
-            <span>API Keys &amp; Agent Access</span>
-          </button>
-        )}
       </div>
 
       {activeTab === 'security' ? (
         <MfaSettingsPanel />
-      ) : activeTab === 'dynamic-config' && userRole !== 'viewer' ? (
-        <DynamicSettingsView userRole={userRole} />
-      ) : activeTab === 'keys' && userRole === 'admin' ? (
+      ) : activeTab === 'dynamic-config' && canOperate ? (
+        <DynamicSettingsView userRole={userRole} onSaved={() => fetchActiveAi()} />
+      ) : activeTab === 'users' && isAdmin ? (
+        <UserManagementView />
+      ) : activeTab === 'keys' && isAdmin ? (
         <ApiKeysView />
+      ) : activeTab === 'audit' && canOperate ? (
+        <div className="space-y-4">
+          <AuditTrailPanel />
+          <CommandQueueHistoryPanel />
+        </div>
       ) : (
         <div className="space-y-4">
           {/* Live Status Summary Strip */}
@@ -448,7 +508,11 @@ export function SettingsView({
                 </div>
                 <div className="flex items-center justify-between py-2">
                   <div className="flex items-center gap-2">
-                    <WuiIcon type="checkInCircleFilled" size="m" className="text-[#017D73]" />
+                    {online && stats.active > 0 ? (
+                      <WuiIcon type="checkInCircleFilled" size="m" className="text-[#017D73]" />
+                    ) : (
+                      <WuiIcon type="alert" size="m" className="text-[#935E00]" />
+                    )}
                     <span className="font-medium text-[#1A1C21]">Agent aktif</span>
                   </div>
                   <span className="text-[#535966] font-mono tabular-nums text-[11.5px]">
@@ -457,7 +521,11 @@ export function SettingsView({
                 </div>
                 <div className="flex items-center justify-between py-2">
                   <div className="flex items-center gap-2">
-                    <WuiIcon type="checkInCircleFilled" size="m" className="text-[#017D73]" />
+                    {online ? (
+                      <WuiIcon type="checkInCircleFilled" size="m" className="text-[#017D73]" />
+                    ) : (
+                      <WuiIcon type="crossInCircleFilled" size="m" className="text-[#BD271E]" />
+                    )}
                     <span className="font-medium text-[#1A1C21]">Event tercatat (24h)</span>
                   </div>
                   <span className="text-[#535966] font-mono tabular-nums text-[11.5px]">
@@ -471,37 +539,6 @@ export function SettingsView({
               </div>
             </WuiPanel>
           </div>
-
-          {/* Endpoints */}
-          <WuiPanel
-            title={
-              <span className="flex items-center gap-2 text-[13px] font-semibold text-[#1A1C21]">
-                <WuiIcon type="pulse" size="m" className="text-[#006BB4]" />
-                <span>Backend endpoints</span>
-              </span>
-            }
-            subtitle={`Dashboard rewrite /api/* ke fleet-monitor :8080, Webhook ${isSoarFlow ? 'soar-flow di :7700' : 'n8n di :5678'}`}
-            accentColor="#006BB4"
-            bodyClassName="p-0"
-          >
-            <div className="divide-y divide-[#E9EDF3]">
-              {endpoints.map((ep) => (
-                <div key={ep.path} className="px-4 py-2 flex items-center justify-between gap-2 text-[12px]">
-                  <div className="flex items-center gap-2 font-mono">
-                    <span
-                      className={`text-[11px] font-semibold w-10 ${
-                        ep.method === 'GET' ? 'text-[#006BB4]' : 'text-[#935E00]'
-                      }`}
-                    >
-                      {ep.method}
-                    </span>
-                    <span className="text-[#1A1C21]">{ep.path}</span>
-                  </div>
-                  <span className="text-[#535966]">{ep.desc}</span>
-                </div>
-              ))}
-            </div>
-          </WuiPanel>
         </div>
       )}
     </div>

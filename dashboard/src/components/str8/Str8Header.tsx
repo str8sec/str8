@@ -12,6 +12,19 @@ import {
   type PeriodPreset,
 } from '@/lib/fleet';
 
+import type { SecurityEventsTabId } from './SecurityEventsDashboard';
+import type { SettingsTabId } from './SettingsView';
+
+export interface HeaderNavigateOptions {
+  severity?: string[];
+  agentId?: string;
+  tab?: SecurityEventsTabId;
+  period?: PeriodPreset;
+  source?: HistorySource;
+  stab?: SettingsTabId;
+  query?: string;
+}
+
 interface Str8HeaderProps {
   breadcrumbs: { label: string; href?: string; onClick?: () => void }[];
   onToggleSidebar: () => void;
@@ -20,30 +33,16 @@ interface Str8HeaderProps {
   stats?: FleetStats;
   health?: FleetHealth;
   activeView?: string;
-  onNavigate?: (
-    viewId: string,
-    options?: {
-      severity?: string[];
-      agentId?: string;
-      tab?: 'dashboard' | 'events';
-      period?: PeriodPreset;
-      source?: HistorySource;
-    }
-  ) => void;
+  onNavigate?: (viewId: string, options?: HeaderNavigateOptions) => void;
   onRefresh?: () => void;
 }
 
 const STR8_TOP_NAV = [
   { id: 'modules', label: 'Overview' },
+  { id: 'security-events', label: 'Security Events' },
   { id: 'agents', label: 'Agents' },
-  { id: 'agent-deployment', label: 'Deploy agent' },
-  { id: 'security-events', label: 'Security events' },
-  { id: 'integrity-monitoring', label: 'Integrity monitoring' },
   { id: 'threat-intel', label: 'Threat Intel' },
   { id: 'mitre', label: 'MITRE ATT&CK' },
-  { id: 'network-map', label: 'Network map' },
-  { id: 'users', label: 'Users' },
-  { id: 'api-keys', label: 'API Keys' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -58,10 +57,11 @@ export const Str8Header = React.memo(function Str8Header({
   onRefresh,
 }: Str8HeaderProps) {
   const [activeMenu, setActiveMenu] = useState<
-    'api' | 'user' | 'help' | 'notifications' | 'more' | null
+    'api' | 'user' | 'help' | 'notifications' | null
   >(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const { user: currentUser, logout } = useAuth();
   const isAdmin = currentUser?.role === 'admin';
   const isSoarFlow = health?.orchestrator_engine === 'soar-flow';
@@ -105,7 +105,7 @@ export const Str8Header = React.memo(function Str8Header({
     };
   }, []);
 
-  const toggleMenu = (menu: 'api' | 'user' | 'help' | 'notifications' | 'more') => {
+  const toggleMenu = (menu: 'api' | 'user' | 'help' | 'notifications') => {
     setActiveMenu((prev) => (prev === menu ? null : menu));
   };
 
@@ -294,8 +294,9 @@ export const Str8Header = React.memo(function Str8Header({
                 <div className="py-1 text-[12px]">
                   {onNavigate && (
                     <button
+                      type="button"
                       onClick={() => {
-                        onNavigate('account-security');
+                        onNavigate('settings', { stab: 'security' });
                         setActiveMenu(null);
                       }}
                       className="w-full flex items-center gap-2 px-3 py-1.5 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors cursor-pointer"
@@ -306,11 +307,12 @@ export const Str8Header = React.memo(function Str8Header({
                   )}
                   {onNavigate && isAdmin && (
                     <button
+                      type="button"
                       onClick={() => {
-                        onNavigate('users');
+                        onNavigate('settings', { stab: 'users' });
                         setActiveMenu(null);
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
+                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors cursor-pointer"
                     >
                       <WuiIcon type="usersRolesApp" size="s" className="ouiIcon--mono text-[#535966]" />
                       <span>Kelola Pengguna (RBAC)</span>
@@ -318,14 +320,15 @@ export const Str8Header = React.memo(function Str8Header({
                   )}
                   {onNavigate && isAdmin && (
                     <button
+                      type="button"
                       onClick={() => {
-                        onNavigate('api-keys');
+                        onNavigate('settings', { stab: 'keys' });
                         setActiveMenu(null);
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
+                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors cursor-pointer"
                     >
                       <WuiIcon type="lock" size="s" className="text-[#535966]" />
-                      <span>API Keys &amp; 2FA Gate</span>
+                      <span>API Keys</span>
                     </button>
                   )}
                   <button
@@ -464,7 +467,7 @@ export const Str8Header = React.memo(function Str8Header({
 
               {/* Notifications Popover */}
               {activeMenu === 'notifications' && (
-                <div className="absolute right-0 top-full mt-2 w-96 bg-white border border-[#D3DAE6] rounded shadow-lg z-50 py-1">
+                <div className="absolute right-0 top-full mt-2 w-96 max-w-[calc(100vw-1.5rem)] bg-white border border-[#D3DAE6] rounded shadow-lg z-50 py-1">
                   <div className="px-3 py-2 border-b border-[#E1E6EB] flex items-center justify-between gap-2 bg-[#FAFBFD]">
                     <div className="text-[12px] font-semibold text-[#1A1C21]">
                       Notifikasi Sistem
@@ -477,15 +480,15 @@ export const Str8Header = React.memo(function Str8Header({
                             onNavigate?.('security-events', {
                               severity: ['CRITICAL', 'HIGH'],
                               tab: 'events',
-                              period: 'all',
+                              period: '24h',
                               source: 'soar',
                             });
                             setActiveMenu(null);
                           }}
                           className="text-[11px] font-semibold text-[#BD271E] hover:underline transition-colors cursor-pointer"
-                          title="Total Critical + High di database str8 (semua waktu)"
+                          title="Total Critical + High di pipeline str8 (24 jam terakhir)"
                         >
-                          {totalThreats} Kritis/High
+                          {totalThreats} Kritis/High (24h)
                         </button>
                       )}
                     </div>
@@ -600,7 +603,7 @@ export const Str8Header = React.memo(function Str8Header({
                         onNavigate?.('security-events', {
                           severity: ['CRITICAL', 'HIGH'],
                           tab: 'events',
-                          period: 'all',
+                          period: '24h',
                           source: 'soar',
                         });
                         setActiveMenu(null);
@@ -623,13 +626,13 @@ export const Str8Header = React.memo(function Str8Header({
                                 onNavigate?.('security-events', {
                                   severity: ['CRITICAL'],
                                   tab: 'events',
-                                  period: 'all',
+                                  period: '24h',
                                   source: 'soar',
                                 });
                                 setActiveMenu(null);
                               }}
                               className="font-semibold text-[#BD271E] hover:underline cursor-pointer"
-                              title="Filter hanya alert Critical"
+                              title="Filter hanya alert Critical (24h)"
                             >
                               {stats?.severity?.CRITICAL || 0} Critical
                             </button>
@@ -641,13 +644,13 @@ export const Str8Header = React.memo(function Str8Header({
                                 onNavigate?.('security-events', {
                                   severity: ['HIGH'],
                                   tab: 'events',
-                                  period: 'all',
+                                  period: '24h',
                                   source: 'soar',
                                 });
                                 setActiveMenu(null);
                               }}
                               className="font-semibold text-[#935E00] hover:underline cursor-pointer"
-                              title="Filter hanya alert High"
+                              title="Filter hanya alert High (24h)"
                             >
                               {stats?.severity?.HIGH || 0} High Alerts
                             </button>
@@ -655,7 +658,7 @@ export const Str8Header = React.memo(function Str8Header({
                           <div className="text-[11px] text-[#5A626F] mt-1 leading-snug">
                             {totalThreats} Kritis/High (24h) dari{' '}
                             {(stats?.events_all_time ?? stats?.events_total ?? 0).toLocaleString('en-US')} total event di database
-                            str8. Events memakai periode 7 hari secara default.
+                            str8.
                           </div>
                         </div>
                       </div>
@@ -729,112 +732,33 @@ export const Str8Header = React.memo(function Str8Header({
               )}
             </div>
 
-            {/* 3c. More (...) Button */}
-            <div className="relative">
+            {/* 3c. Quick Refresh Button (menggantikan dropdown More yang redundan) */}
+            {onRefresh && (
               <button
-                onClick={() => toggleMenu('more')}
-                className={`p-1.5 rounded transition-colors ${
-                  activeMenu === 'more'
-                    ? 'bg-[#E1E6EB] text-[#1A1C21]'
-                    : 'hover:bg-[#F5F7FA] text-[#5A626F]'
-                }`}
-                title="Menu Lainnya"
-                aria-label="Menu Lainnya"
-                aria-expanded={activeMenu === 'more'}
+                type="button"
+                onClick={() => {
+                  setRefreshing(true);
+                  onRefresh();
+                  setTimeout(() => setRefreshing(false), 600);
+                }}
+                className="p-1.5 rounded hover:bg-[#F5F7FA] text-[#5A626F] hover:text-[#1A1C21] transition-colors cursor-pointer"
+                title="Muat ulang data fleet"
+                aria-label="Muat ulang data fleet"
               >
-                <WuiIcon type="boxesVertical" size="m" />
+                <WuiIcon type="refresh" size="m" className={refreshing ? 'animate-spin text-[#006BB4]' : ''} />
               </button>
-
-              {/* More Dropdown */}
-              {activeMenu === 'more' && (
-                <div className="absolute right-0 top-full mt-2 w-56 bg-white border border-[#D3DAE6] rounded-[4px] shadow-lg z-50 py-1">
-                  <div className="px-3 py-1.5 border-b border-[#E1E6EB]">
-                    <div className="text-[12px] font-semibold text-[#343741]">
-                      Aksi cepat
-                    </div>
-                  </div>
-                  <div className="py-1 text-[12px]">
-                    {onRefresh && (
-                      <button
-                        onClick={() => {
-                          onRefresh();
-                          setActiveMenu(null);
-                        }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
-                      >
-                        <WuiIcon type="refresh" size="s" className="text-[#535966]" />
-                        <span>Refresh Data Live</span>
-                      </button>
-                    )}
-                    {onNavigate && (
-                      <>
-                        <button
-                          onClick={() => {
-                            onNavigate('agents');
-                            setActiveMenu(null);
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
-                        >
-                          <WuiIcon type="spacesApp" size="s" className="ouiIcon--mono text-[#535966]" />
-                          <span>Fleet Inventory</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            onNavigate('network-map');
-                            setActiveMenu(null);
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
-                        >
-                          <WuiIcon type="graphApp" size="s" className="ouiIcon--mono text-[#535966]" />
-                          <span>Network Map</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            onNavigate('integrity-monitoring');
-                            setActiveMenu(null);
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
-                        >
-                          <WuiIcon type="sqlApp" size="s" className="ouiIcon--mono text-[#535966]" />
-                          <span>Integrity Monitoring (FIM)</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            onNavigate('settings');
-                            setActiveMenu(null);
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
-                        >
-                          <WuiIcon type="gear" size="s" className="text-[#535966]" />
-                          <span>Pengaturan &amp; Health</span>
-                        </button>
-                      </>
-                    )}
-                    <button
-                      onClick={() => {
-                        setAboutOpen(true);
-                        setActiveMenu(null);
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-[#006BB4] hover:bg-[#F5F7FA] transition-colors border-t border-[#E1E6EB] font-medium"
-                    >
-                      <WuiIcon type="iInCircle" size="s" className="text-[#006BB4]" />
-                      <span>Tentang str8</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+            )}
           </div>
         </div>
       </header>
 
-      {/* str8 Navigation Strip */}
+      {/* str8 Navigation Strip (6 Menu Inti) */}
       {onNavigate && (
         <nav
           aria-label="str8 modules navigation"
           className="bg-white border-b border-[#D3DAE6] px-4 flex items-center gap-1 overflow-x-auto select-none"
         >
-          {STR8_TOP_NAV.filter((item) => isAdmin || (item.id !== 'users' && item.id !== 'api-keys')).map((item) => {
+          {STR8_TOP_NAV.map((item) => {
             const isActive =
               activeView === item.id ||
               (item.id === 'agents' && activeView === 'agent-detail');
@@ -858,11 +782,20 @@ export const Str8Header = React.memo(function Str8Header({
 
       {/* About System Modal */}
       {aboutOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1C21]/40 p-4">
-          <div className="bg-white rounded-[4px] border border-[#D3DAE6] shadow-[0_6px_24px_rgba(0,0,0,0.14)] max-w-lg w-full overflow-hidden relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1C21]/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="str8-about-title"
+          onClick={() => setAboutOpen(false)}
+        >
+          <div
+            className="bg-white rounded-[4px] border border-[#D3DAE6] shadow-[0_6px_24px_rgba(0,0,0,0.14)] max-w-lg w-full overflow-hidden relative"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between px-4 py-3 bg-[#FAFBFD] border-b border-[#D3DAE6]">
               <div>
-                <h3 className="text-[14px] font-semibold text-[#1A1C21]">
+                <h3 id="str8-about-title" className="text-[14px] font-semibold text-[#1A1C21]">
                   str8 Fleet Monitor
                 </h3>
                 <p className="text-[11px] text-[#535966]">

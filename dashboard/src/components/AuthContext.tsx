@@ -23,6 +23,7 @@ interface AuthContextValue {
   mfaRequired: boolean;
   setupRequired: boolean;
   loading: boolean;
+  logoutError: string | null;
   refreshAuth: () => Promise<void>;
   setAuthenticatedUser: (user: AuthUser | null) => void;
   logout: () => Promise<void>;
@@ -36,6 +37,7 @@ const AuthContext = createContext<AuthContextValue>({
   mfaRequired: false,
   setupRequired: false,
   loading: true,
+  logoutError: null,
   refreshAuth: async () => {},
   setAuthenticatedUser: () => {},
   logout: async () => {},
@@ -87,12 +89,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   const applyProbe = useCallback((result: Exclude<SessionProbeResult, { status: 'redirect' }>) => {
     setUser(result.user);
     setPendingUser(result.pendingUser);
     setMfaRequired(result.mfaRequired);
     setSetupRequired(result.setupRequired);
+    setLogoutError(null);
     setLoading(false);
   }, []);
 
@@ -115,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setAuthenticatedUser = useCallback((nextUser: AuthUser | null) => {
     setUser(nextUser);
+    setLogoutError(null);
     if (nextUser) {
       setPendingUser(null);
       setMfaRequired(false);
@@ -124,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     setLoading(true);
+    setLogoutError(null);
     try {
       const res = await fetch('/api/auth/logout', {
         method: 'POST',
@@ -135,6 +141,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const errMsg =
+          (data && typeof data.error === 'string' && data.error) ||
+          `Sesi server gagal ditutup (HTTP ${res.status}). Silakan coba keluar lagi.`;
+        setLogoutError(errMsg);
+        setLoading(false);
+        return;
+      }
       if (data && typeof data.logoutUrl === 'string' && data.logoutUrl) {
         window.location.assign(data.logoutUrl);
         return;
@@ -142,11 +156,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setPendingUser(null);
       setMfaRequired(false);
+      setSetupRequired(false);
       setLoading(false);
-    } catch {
-      setUser(null);
-      setPendingUser(null);
-      setMfaRequired(false);
+    } catch (err) {
+      const errMsg =
+        err instanceof Error && err.message
+          ? `Gagal menutup sesi di server: ${err.message}`
+          : 'Gagal menghubungi server untuk menutup sesi. Sesi lokal masih aktif.';
+      setLogoutError(errMsg);
       setLoading(false);
     }
   }, []);
@@ -195,11 +212,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         mfaRequired,
         setupRequired,
         loading,
+        logoutError,
         refreshAuth,
         setAuthenticatedUser,
         logout,
       }}
     >
+      {logoutError && (
+        <div className="fixed top-3 right-4 z-[60] max-w-md shadow-[0_6px_20px_rgba(0,0,0,0.14)]">
+          <WuiCallOut tone="danger" title="Gagal Keluar dari Sesi">
+            <div className="flex items-start justify-between gap-3">
+              <span>{logoutError}</span>
+              <button
+                type="button"
+                onClick={() => setLogoutError(null)}
+                aria-label="Tutup peringatan logout"
+                className="text-[#535966] hover:text-[#1A1C21] shrink-0 cursor-pointer"
+              >
+                <WuiIcon type="cross" size="s" />
+              </button>
+            </div>
+          </WuiCallOut>
+        </div>
+      )}
       {children}
     </AuthContext.Provider>
   );
@@ -372,7 +407,7 @@ export function MfaChallengeGate() {
 
 export function LoginGate() {
   const { setAuthenticatedUser, refreshAuth } = useAuth();
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -400,7 +435,11 @@ export function LoginGate() {
         setError(data.error || `Login gagal (HTTP ${res.status})`);
         return;
       }
-      if (data.mfa_required && data.mfa_token) {
+      if (data.mfa_required) {
+        if (!data.mfa_token) {
+          setError('Tantangan verifikasi dua langkah tidak lengkap (mfa_token tidak tersedia). Silakan coba login ulang.');
+          return;
+        }
         setMfaChallenge({ token: data.mfa_token, user: data.user });
         return;
       }
@@ -453,7 +492,7 @@ export function LoginGate() {
               type="text"
               required
               aria-label="Username"
-              placeholder="Username"
+              placeholder="admin"
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -510,8 +549,13 @@ export function FirstRunSetupGate() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password.length < 8) {
-      setError('Password minimal 8 karakter');
+    const trimmedUsername = username.trim();
+    if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(trimmedUsername)) {
+      setError('Username harus 3 sampai 32 karakter (huruf, angka, titik, garis bawah, atau tanda hubung)');
+      return;
+    }
+    if (password.trim().length < 8) {
+      setError('Password minimal 8 karakter (tidak boleh hanya spasi)');
       return;
     }
     if (password !== confirmPassword) {
@@ -525,7 +569,7 @@ export function FirstRunSetupGate() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
-          username: username.trim(),
+          username: trimmedUsername,
           email: email.trim(),
           password,
         }),
@@ -572,6 +616,7 @@ export function FirstRunSetupGate() {
             required
             minLength={3}
             maxLength={32}
+            pattern="^[a-zA-Z0-9_.-]{3,32}$"
             autoComplete="username"
             placeholder="admin"
             value={username}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 
 import { agentStatus, formatAgentOsDetail, formatTimestamp, formatClock, severityLevel } from '@/lib/fleet';
 import { postCommand } from '@/lib/commands';
@@ -8,7 +8,7 @@ import { ExpandableCard } from './ExpandableCard';
 import { AgentCredentialLifecyclePanel, CommandQueueHistoryPanel } from './AuditAndCommandsView';
 import { PeriodFilter } from './PeriodFilter';
 import { useAuth } from '../AuthContext';
-import { HostRiskBadge, WuiBadge, WuiCallOut, WuiHealth } from '../wui/WuiPrimitives';
+import { HostRiskBadge, WuiBadge, WuiCallOut, WuiHealth, WuiModal } from '../wui/WuiPrimitives';
 import { WuiIcon } from '../wui/WuiIcon';
 import { useEventHistory, periodToWindow } from '@/lib/fleet';
 import type { FleetAgent, FleetEvent, FleetScanFile, FleetScanResult, PeriodValue } from '@/lib/fleet';
@@ -32,7 +32,11 @@ interface MetricPoint {
 
 /** Grafik garis resource (CPU% + RAM GB) dari /api/metrics, SVG area chart ala Datadog/Kibana. */
 function ResourceChart({ agentId }: { agentId: string }) {
+  const gradUid = useId().replace(/:/g, '');
+  const cpuGradId = `cpuGradient-${gradUid}`;
+  const ramGradId = `ramGradient-${gradUid}`;
   const [points, setPoints] = useState<MetricPoint[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     let authBlocked = false;
@@ -40,17 +44,27 @@ function ResourceChart({ agentId }: { agentId: string }) {
       if (authBlocked) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       fetch(`/api/metrics?agent_id=${encodeURIComponent(agentId)}`, { cache: 'no-store' })
-        .then((r) => {
+        .then(async (r) => {
           if (r.status === 401 || r.status === 403) {
             authBlocked = true;
+            if (alive) setLoadError('Sesi berakhir atau tidak diizinkan memuat metrik.');
             return null;
           }
-          return r.ok ? r.json() : null;
+          if (!r.ok) {
+            if (alive) setLoadError(`Gagal memuat metrik resource (HTTP ${r.status}).`);
+            return null;
+          }
+          return r.json().catch(() => null);
         })
         .then((d) => {
-          if (alive && d) setPoints(d.points || []);
+          if (alive && d) {
+            setLoadError(null);
+            setPoints(d.points || []);
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (alive) setLoadError('Gagal menghubungi endpoint metrik.');
+        });
     };
     pull();
     const id = setInterval(pull, 30000);
@@ -62,8 +76,11 @@ function ResourceChart({ agentId }: { agentId: string }) {
 
   if (!points.length) {
     return (
-      <div className="text-[12px] text-[#8A94A6] py-8 text-center font-mono">
-        Belum ada data resource · menunggu heartbeat agent (siklus 60 dtk).
+      <div className="space-y-2 py-4">
+        {loadError && <WuiCallOut tone="warning">{loadError}</WuiCallOut>}
+        <div className="text-[12px] text-[#8A94A6] py-4 text-center font-mono">
+          Belum ada data resource · menunggu heartbeat agent (siklus 60 dtk).
+        </div>
       </div>
     );
   }
@@ -97,11 +114,11 @@ function ResourceChart({ agentId }: { agentId: string }) {
       <div className="relative">
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[340px] select-none overflow-visible">
           <defs>
-            <linearGradient id="cpuGradient" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={cpuGradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#006BB4" stopOpacity="0.22" />
               <stop offset="100%" stopColor="#006BB4" stopOpacity="0.0" />
             </linearGradient>
-            <linearGradient id="ramGradient" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={ramGradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#007871" stopOpacity="0.20" />
               <stop offset="100%" stopColor="#007871" stopOpacity="0.0" />
             </linearGradient>
@@ -147,8 +164,8 @@ function ResourceChart({ agentId }: { agentId: string }) {
           </text>
 
           {/* Gradient area fills */}
-          <polygon points={cpuArea} fill="url(#cpuGradient)" />
-          <polygon points={ramArea} fill="url(#ramGradient)" />
+          <polygon points={cpuArea} fill={`url(#${cpuGradId})`} />
+          <polygon points={ramArea} fill={`url(#${ramGradId})`} />
 
           {/* Metric polyline paths */}
           <polyline points={cpuPoints} fill="none" stroke="#006BB4" strokeWidth="1.75" strokeLinecap="round" />
@@ -198,22 +215,20 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
   const [state, setState] = useState('');
   const recentPaths = Array.from(new Set(events.filter((e) => e.path).map((e) => e.path))).slice(0, 8);
   const [pick, setPick] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  async function run() {
-    if (!pick) {
+  async function executeQuarantine() {
+    const target = pick.trim();
+    if (!target) {
       setState('pilih file dulu');
+      setConfirmOpen(false);
       return;
     }
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(`Kirim perintah karantina untuk "${pick}" pada agent ${agentId}?`)
-    ) {
-      return;
-    }
+    setConfirmOpen(false);
     setState('mengirim...');
     try {
-      const r = await postCommand({ agent_id: agentId, action: 'quarantine', target: pick });
-      const j = await r.json();
+      const r = await postCommand({ agent_id: agentId, action: 'quarantine', target });
+      const j = await r.json().catch(() => ({}));
       setState(
         r.ok && j.status === 'queued'
           ? 'diantrekan, menunggu agent poll (<=60 dtk)'
@@ -233,7 +248,7 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
             onChange={(e) => setPick(e.target.value)}
             className="px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white max-w-[420px]"
           >
-            <option value="">Pilih file dari event terakhir…</option>
+            <option value="">Pilih file dari event terakhir...</option>
             {recentPaths.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -244,15 +259,22 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
           <span className="text-[11px] text-[#8A94A6]">Tidak ada path dari event; ketik manual di bawah.</span>
         )}
         <button
-          onClick={run}
+          type="button"
+          onClick={() => {
+            if (!pick.trim()) {
+              setState('pilih atau ketik path file dulu');
+              return;
+            }
+            setConfirmOpen(true);
+          }}
           disabled={!canQuarantine}
           className={`px-3 py-1.5 rounded border text-[11px] font-medium transition-colors ${
             canQuarantine
-              ? 'border-[#BD271E] text-[#BD271E] hover:bg-[#FDF3F2]'
+              ? 'border-[#BD271E] text-[#BD271E] hover:bg-[#FDF3F2] cursor-pointer'
               : 'border-[#D3DAE6] text-[#98A2B3] cursor-not-allowed'
           }`}
         >
-          Karantina…
+          Karantina...
         </button>
         {state && <span className="text-[11px] text-[#5A626F]">{state}</span>}
       </div>
@@ -260,8 +282,40 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
         value={pick}
         onChange={(e) => setPick(e.target.value)}
         placeholder="/path/lengkap/ke/file"
-        className="w-full px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white"
+        className="w-full px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white font-mono"
       />
+
+      {confirmOpen && (
+        <WuiModal
+          title="Konfirmasi Karantina File"
+          onClose={() => setConfirmOpen(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#F5F7FA] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeQuarantine()}
+                className="px-3.5 py-1.5 bg-[#BD271E] hover:bg-[#9E1F18] text-white rounded-[4px] text-[12px] font-medium cursor-pointer"
+              >
+                Karantina Sekarang
+              </button>
+            </>
+          }
+        >
+          <p className="text-[12px] text-[#343741] leading-relaxed">
+            Kirim perintah karantina pada agent <strong className="font-mono">{agentId}</strong> untuk memindahkan berkas berikut ke Quarantine Vault?
+          </p>
+          <div className="mt-2 p-2 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] break-all text-[#1A1C21]">
+            {pick.trim()}
+          </div>
+        </WuiModal>
+      )}
     </div>
   );
 }
@@ -312,10 +366,12 @@ function ScanPanel({
   watchPaths?: string[];
 }) {
   const [scan, setScan] = useState<FleetScanResult | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState('');
   const [pick, setPick] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [pollingScan, setPollingScan] = useState(false);
+  const [quarantineTarget, setQuarantineTarget] = useState<string | null>(null);
 
   // Filter & pagination state
   const [searchQuery, setSearchQuery] = useState('');
@@ -326,19 +382,42 @@ function ScanPanel({
 
   const load = useCallback(() => {
     fetch(`/api/scan-results?agent_id=${encodeURIComponent(agentId)}`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => setScan(d.scan || null))
-      .catch(() => {});
+      .then(async (r) => {
+        if (!r.ok) {
+          setLoadError(`Gagal memuat hasil scan (HTTP ${r.status}).`);
+          return null;
+        }
+        return r.json().catch(() => null);
+      })
+      .then((d) => {
+        if (!d) return;
+        setLoadError(null);
+        setScan(d.scan || null);
+      })
+      .catch(() => {
+        setLoadError('Gagal menghubungi endpoint hasil scan.');
+      });
   }, [agentId]);
 
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/scan-results?agent_id=${encodeURIComponent(agentId)}`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!cancelled) setScan(d.scan || null);
+      .then(async (r) => {
+        if (!r.ok) {
+          if (!cancelled) setLoadError(`Gagal memuat hasil scan (HTTP ${r.status}).`);
+          return null;
+        }
+        return r.json().catch(() => null);
       })
-      .catch(() => {});
+      .then((d) => {
+        if (!cancelled && d) {
+          setLoadError(null);
+          setScan(d.scan || null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError('Gagal menghubungi endpoint hasil scan.');
+      });
     return () => {
       cancelled = true;
     };
@@ -460,8 +539,11 @@ function ScanPanel({
           ? 'text-[#017D73]'
           : 'text-[#006BB4]';
 
+  const scanDisabled = !canScan || !pick.trim();
+
   return (
     <div className="space-y-3 text-[12px]">
+      {loadError && <WuiCallOut tone="warning">{loadError}</WuiCallOut>}
       <div className="flex flex-wrap items-center gap-2">
         {watchPaths && watchPaths.length > 0 && (
           <select
@@ -469,7 +551,7 @@ function ScanPanel({
             onChange={(e) => setPick(e.target.value)}
             className="px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white"
           >
-            <option value="">Pilih folder yang dipantau…</option>
+            <option value="">Pilih folder yang dipantau...</option>
             {watchPaths.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -478,20 +560,23 @@ function ScanPanel({
           </select>
         )}
         <button
+          type="button"
           onClick={runScan}
-          disabled={!canScan || !pick.trim()}
+          disabled={scanDisabled}
           title={
-            canScan
-              ? 'Antre scan folder on-demand ke agent ini'
-              : 'Membutuhkan agent Rust (soar-agent) dan role Analyst/Admin'
+            !canScan
+              ? 'Membutuhkan agent Rust (soar-agent) dan role Analyst/Admin'
+              : !pick.trim()
+                ? 'Pilih atau ketik path folder terlebih dahulu'
+                : 'Antre scan folder on-demand ke agent ini'
           }
-          className={`px-3 py-1.5 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
-            canScan
-              ? 'border-[#006BB4] text-[#006BB4] hover:bg-[#EBF5FB]'
-              : 'border-[#D3DAE6] text-[#98A2B3] cursor-not-allowed'
+          className={`px-3 py-1.5 rounded border text-[11px] font-medium transition-colors ${
+            !scanDisabled
+              ? 'border-[#006BB4] text-[#006BB4] hover:bg-[#EBF5FB] cursor-pointer'
+              : 'border-[#D3DAE6] text-[#98A2B3] bg-[#FAFBFD] cursor-not-allowed'
           }`}
         >
-          Scan folder…
+          Scan folder...
         </button>
         {scan && canAnalyze && (
           <button
@@ -738,7 +823,7 @@ function ScanPanel({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => quarantineFile(f.path)}
+                                onClick={() => setQuarantineTarget(f.path)}
                                 className="px-2 py-0.5 rounded border border-[#F3C5C3] text-[#BD271E] hover:bg-[#FDF3F2] text-[10px] font-medium transition-colors cursor-pointer"
                               >
                                 Karantina
@@ -790,6 +875,42 @@ function ScanPanel({
           </div>
         </>
       )}
+
+      {quarantineTarget && (
+        <WuiModal
+          title="Konfirmasi Karantina File Hasil Scan"
+          onClose={() => setQuarantineTarget(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setQuarantineTarget(null)}
+                className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#F5F7FA] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = quarantineTarget;
+                  setQuarantineTarget(null);
+                  void quarantineFile(target);
+                }}
+                className="px-3.5 py-1.5 bg-[#BD271E] hover:bg-[#9E1F18] text-white rounded-[4px] text-[12px] font-medium cursor-pointer"
+              >
+                Karantina File
+              </button>
+            </>
+          }
+        >
+          <p className="text-[12px] text-[#343741] leading-relaxed">
+            Pindahkan berkas hasil scan berikut ke Quarantine Vault pada agent <strong className="font-mono">{agentId}</strong>?
+          </p>
+          <div className="mt-2 p-2 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] break-all text-[#1A1C21]">
+            {quarantineTarget}
+          </div>
+        </WuiModal>
+      )}
     </div>
   );
 }
@@ -818,24 +939,26 @@ function ScanStat({
 }
 
 export function AgentDetailView({
-  agentId = '004',
+  agentId = '',
   agent,
   onNavigateTab,
   onAgentRevoked,
 }: AgentDetailViewProps) {
   const { user } = useAuth();
   const canWrite = user?.role === 'admin' || user?.role === 'analyst';
-  const [activeTab, setActiveTab] = useState<string | null>(null);
   const [period, setPeriod] = useState<PeriodValue>(DEFAULT_PERIOD);
 
   const timeWindow = useMemo(() => periodToWindow(period), [period]);
   const { events } = useEventHistory(
-    { since: timeWindow.since, until: timeWindow.until, agentId, source: 'all', limit: 500 },
+    { since: timeWindow.since, until: timeWindow.until, agentId: agentId || undefined, source: 'all', limit: 500 },
     30000
   );
 
   const status = agentStatus(agent?.status || 'active');
-  const allAgentEvents = events.filter((e) => e.agent_id === agentId);
+  const allAgentEvents = useMemo(
+    () => events.filter((e) => e.agent_id === agentId),
+    [events, agentId]
+  );
   const agentEvents = allAgentEvents.slice(0, 4);
 
   // Severity breakdown agent ini (live dari event).
@@ -853,56 +976,103 @@ export function AgentDetailView({
   });
   const sevMax = Math.max(1, ...sevCounts.map((c) => c.count));
 
-  // Histogram event agent ini per hari, 14 hari terakhir (live dari ts).
-  const agentDaily = (() => {
-    const days: { label: string; count: number }[] = [];
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(today - i * 86400000);
-      days.push({ label: `${d.getDate()}/${d.getMonth() + 1}`, count: 0 });
+  // Histogram event agent ini mengikuti rentang PeriodFilter (maks 14 bucket).
+  const agentDaily = useMemo(() => {
+    const endDate = timeWindow.until ? new Date(timeWindow.until) : new Date();
+    const endDayMs = new Date(
+      endDate.getFullYear(),
+      endDate.getMonth(),
+      endDate.getDate()
+    ).getTime();
+
+    let spanDays = 14;
+    if (timeWindow.since) {
+      const startDate = new Date(timeWindow.since);
+      const startDayMs = new Date(
+        startDate.getFullYear(),
+        startDate.getMonth(),
+        startDate.getDate()
+      ).getTime();
+      const rawDays = Math.max(1, Math.round((endDayMs - startDayMs) / 86400000) + 1);
+      spanDays = Math.min(30, rawDays);
+    } else if (allAgentEvents.length > 0) {
+      const validTs = allAgentEvents
+        .map((e) => new Date(e.ts).getTime())
+        .filter((t) => !Number.isNaN(t));
+      if (validTs.length > 0) {
+        const minDate = new Date(Math.min(...validTs));
+        const minDayMs = new Date(
+          minDate.getFullYear(),
+          minDate.getMonth(),
+          minDate.getDate()
+        ).getTime();
+        spanDays = Math.min(30, Math.max(7, Math.round((endDayMs - minDayMs) / 86400000) + 1));
+      }
     }
+
+    const days: { label: string; dayMs: number; count: number }[] = [];
+    for (let i = spanDays - 1; i >= 0; i--) {
+      const dayMs = endDayMs - i * 86400000;
+      const d = new Date(dayMs);
+      days.push({ label: `${d.getDate()}/${d.getMonth() + 1}`, dayMs, count: 0 });
+    }
+    const startMs = days[0]?.dayMs ?? endDayMs;
     allAgentEvents.forEach((e) => {
       const t = new Date(e.ts).getTime();
       if (Number.isNaN(t)) return;
-      const day = new Date(new Date(t).getFullYear(), new Date(t).getMonth(), new Date(t).getDate()).getTime();
-      const idx = 13 - Math.round((today - day) / 86400000);
-      if (idx >= 0 && idx < 14) days[idx].count += 1;
+      const d = new Date(t);
+      const dayMs = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const idx = Math.round((dayMs - startMs) / 86400000);
+      if (idx >= 0 && idx < days.length) days[idx].count += 1;
     });
     return days;
-  })();
+  }, [allAgentEvents, timeWindow.since, timeWindow.until]);
   const agentDailyMax = Math.max(1, ...agentDaily.map((d) => d.count));
 
-  // Hanya tab yang punya halaman tujuan (navigasi beneran via onNavigateTab).
-  // Tab khusus telemetry dan active response agent:
-  // sumber datanya, dulu cuma ganti underline.
-  const tabs = ['Security events', 'Integrity monitoring', 'Threat Intel'];
-  const currentTab = activeTab ?? '';
+  if (!agentId) {
+    return (
+      <WuiCallOut tone="primary" title="Belum ada agent terpilih">
+        Pilih endpoint dari daftar Agents untuk melihat telemetri detail, scan on-demand, dan riwayat command.
+      </WuiCallOut>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      {/* Top Sub-tabs & Actions */}
-      <div className="flex flex-wrap items-center justify-between border-b border-[#D3DAE6] pb-1 gap-2">
-        <div className="flex items-center gap-5 text-[13px] flex-wrap">
-          <span className="pb-2 -mb-1 font-semibold text-[#1A1C21] whitespace-nowrap">
-            {agent?.name || 'Ubuntu'}
+      {/* Top Header, Contextual Navigation Actions & Period Filter */}
+      <div className="flex flex-wrap items-center justify-between border-b border-[#D3DAE6] pb-2.5 gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="text-[15px] font-semibold text-[#1A1C21] whitespace-nowrap mr-2">
+            {agent?.name || `Agent ${agentId}`}
           </span>
-          {tabs.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => {
-                setActiveTab(tab);
-                onNavigateTab?.(tab, agent?.id || agentId);
-              }}
-              className={`pb-2 -mb-1 whitespace-nowrap font-medium transition-colors ${
-                currentTab === tab
-                  ? 'border-b-2 border-[#006BB4] text-[#006BB4]'
-                  : 'text-[#5A626F] hover:text-[#1A1C21]'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+          {onNavigateTab && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('Security events', agent?.id || agentId)}
+                className="h-7 px-2.5 rounded-[4px] border border-[#D3DAE6] bg-white hover:border-[#006BB4] hover:text-[#006BB4] text-[12px] text-[#343741] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <WuiIcon type="securityAnalyticsApp" size="xs" className="ouiIcon--mono" />
+                <span>Security Events host ini</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('Integrity monitoring', agent?.id || agentId)}
+                className="h-7 px-2.5 rounded-[4px] border border-[#D3DAE6] bg-white hover:border-[#006BB4] hover:text-[#006BB4] text-[12px] text-[#343741] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <WuiIcon type="sqlApp" size="xs" className="ouiIcon--mono" />
+                <span>File Inventory host ini</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('Threat Intel', agent?.id || agentId)}
+                className="h-7 px-2.5 rounded-[4px] border border-[#D3DAE6] bg-white hover:border-[#006BB4] hover:text-[#006BB4] text-[12px] text-[#343741] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <WuiIcon type="indexRollupApp" size="xs" className="ouiIcon--mono" />
+                <span>Threat Intel</span>
+              </button>
+            </>
+          )}
         </div>
         <PeriodFilter value={period} onChange={setPeriod} />
       </div>
@@ -979,7 +1149,7 @@ export function AgentDetailView({
         <div>
           <div className="text-[#8A94A6] text-[11px]">CPU</div>
           <div className="font-mono text-[#1A1C21] mt-0.5">
-            {typeof agent?.cpu_pct === 'number' && agent.cpu_pct > 0
+            {typeof agent?.cpu_pct === 'number' && agent.cpu_pct >= 0
               ? `${agent.cpu_pct.toFixed(1)}%`
               : '-'}
           </div>
@@ -1095,8 +1265,8 @@ export function AgentDetailView({
             </div>
             <div className="flex justify-between text-[10px] text-[#8A94A6] mt-2">
               <span>{agentDaily[0]?.label}</span>
-              <span>{agentDaily[6]?.label}</span>
-              <span>{agentDaily[13]?.label}</span>
+              <span>{agentDaily[Math.floor(agentDaily.length / 2)]?.label}</span>
+              <span>{agentDaily[agentDaily.length - 1]?.label}</span>
             </div>
           </div>
         </ExpandableCard>
@@ -1130,6 +1300,7 @@ export function AgentDetailView({
           <AgentCredentialLifecyclePanel
             agentId={agentId}
             agentName={agent?.name || `agent-${agentId}`}
+            agentOs={agent?.os}
             canManage={user?.role === 'admin'}
             onRevoked={onAgentRevoked}
           />

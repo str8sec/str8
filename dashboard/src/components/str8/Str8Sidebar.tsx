@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { WuiIcon, type WuiIconType } from '../wui/WuiIcon';
 import { Str8Logo } from './Str8Logo';
 import { useAuth } from '../AuthContext';
@@ -22,54 +22,64 @@ export const Str8Sidebar = React.memo(function Str8Sidebar({
   agentCount = 0,
 }: Str8SidebarProps) {
   const { user } = useAuth();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const isAdmin = user?.role === 'admin';
-  const opsItems: Array<{ id: string; label: string; icon: WuiIconType; badge?: string }> = [
-    { id: 'network-map', label: 'Network map', icon: 'graphApp' },
-    ...(isAdmin
-      ? [
-          { id: 'users', label: 'User Management', icon: 'usersRolesApp' as WuiIconType },
-          { id: 'api-keys', label: 'API Keys', icon: 'lock' as WuiIconType },
-        ]
-      : []),
-    { id: 'settings', label: 'Settings', icon: 'gear' },
-  ];
+  const canOperate = user?.role === 'admin' || user?.role === 'analyst';
 
   const sections: Array<{
     title: string;
     items: Array<{ id: string; label: string; icon: WuiIconType; badge?: string }>;
   }> = [
     {
-      title: 'str8',
+      title: 'Workspace',
       items: [
-        { id: 'modules', label: 'Modules', icon: 'lensApp' },
+        { id: 'modules', label: 'Overview', icon: 'lensApp' },
+        { id: 'security-events', label: 'Security Events', icon: 'securityAnalyticsApp' },
         { id: 'agents', label: 'Agents', icon: 'spacesApp', badge: String(agentCount) },
-        { id: 'agent-deployment', label: 'Agent Deployment', icon: 'plusInCircle' },
       ],
     },
     {
-      title: 'Security Information Management',
-      items: [
-        { id: 'security-events', label: 'Security events', icon: 'securityAnalyticsApp' },
-        { id: 'integrity-monitoring', label: 'Integrity monitoring', icon: 'sqlApp' },
-      ],
-    },
-    {
-      title: 'Threat Detection and Response',
+      title: 'Threat Detection & Intelligence',
       items: [
         { id: 'threat-intel', label: 'Threat Intel', icon: 'indexRollupApp' },
         { id: 'mitre', label: 'MITRE ATT&CK', icon: 'grokApp' },
       ],
     },
     {
-      title: 'Operations & Management',
-      items: opsItems,
+      title: 'Administration',
+      items: [
+        { id: 'settings', label: 'Settings & Health', icon: 'gear' },
+        ...(canOperate
+          ? [
+              { id: 'settings:audit', label: 'Audit & Commands', icon: 'list' as WuiIconType },
+            ]
+          : []),
+        ...(isAdmin
+          ? [
+              { id: 'settings:users', label: 'Users & Access', icon: 'usersRolesApp' as WuiIconType },
+              { id: 'settings:keys', label: 'API Keys', icon: 'lock' as WuiIconType },
+            ]
+          : []),
+      ],
     },
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex">
+    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigasi utama">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/40 transition-opacity"
@@ -84,8 +94,9 @@ export const Str8Sidebar = React.memo(function Str8Sidebar({
             <Str8Logo size="sm" className="text-[#1A1C21]" />
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-[4px] hover:bg-[#F5F7FA] text-[#535966] transition-colors"
+            className="p-1 rounded-[4px] hover:bg-[#F5F7FA] text-[#535966] transition-colors cursor-pointer"
             aria-label="Tutup menu"
           >
             <WuiIcon type="cross" size="m" />
@@ -101,15 +112,18 @@ export const Str8Sidebar = React.memo(function Str8Sidebar({
               </div>
               <div className="space-y-0.5">
                 {section.items.map((item) => {
-                  const isActive = activeView === item.id;
+                  const isActive =
+                    activeView === item.id ||
+                    (item.id === 'agents' && activeView === 'agent-detail');
                   return (
                     <button
+                      type="button"
                       key={item.id}
                       onClick={() => {
                         onSelectView(item.id);
                         onClose();
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-[4px] text-[13px] transition-colors ${
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
                         isActive
                           ? 'bg-[#EBF5FB] text-[#006BB4] font-semibold'
                           : 'text-[#1A1C21] hover:bg-[#F5F7FA]'
@@ -135,7 +149,6 @@ export const Str8Sidebar = React.memo(function Str8Sidebar({
             </div>
           ))}
         </div>
-
       </div>
     </div>
   );

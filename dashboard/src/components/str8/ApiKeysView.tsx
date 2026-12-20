@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
 import { formatTimestamp } from '@/lib/fleet';
+import { copyTextToClipboard } from '@/lib/clipboard';
+import { useAuth } from '../AuthContext';
 import {
   WuiBadge,
   WuiCallOut,
@@ -40,7 +42,7 @@ function buildAiAgentSetupPrompt(opts?: {
   origin?: string;
 }): string {
   const token = opts?.token || '<SOAR_API_KEY>';
-  const origin = (opts?.origin || 'https://soar.raviarnan.dev').replace(/\/+$/, '');
+  const origin = (opts?.origin || '<SOAR_API_URL>').replace(/\/+$/, '');
   const scopes = opts?.scopes && opts.scopes.length > 0
     ? opts.scopes
     : ['read:fleet', 'read:intel', 'write:investigations', 'write:actions'];
@@ -89,40 +91,13 @@ ${endpoints.join('\n')}
    - Minta konfirmasi operator sebelum memanggil POST /api/commands pada target produksi.`;
 }
 
-const AI_AGENT_SETUP_PROMPT = buildAiAgentSetupPrompt();
-
 export function ApiKeysView() {
+  const { authenticated, refreshAuth } = useAuth();
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [isAuthRequired, setIsAuthRequired] = useState(false);
-  const [loginInput, setLoginInput] = useState('');
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
-
-  // State 2FA (Email & Telegram)
-  const [otpInput, setOtpInput] = useState('');
-  const [maskedEmail, setMaskedEmail] = useState('admin@example.com');
-  const [isRequestingOtp, setIsRequestingOtp] = useState(false);
-  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
-  const [otpCooldown, setOtpCooldown] = useState(0);
-  const [otpMessage, setOtpMessage] = useState<string | null>(null);
-  const [otpError, setOtpError] = useState<string | null>(null);
-  const [showManualToken, setShowManualToken] = useState(false);
-
-  // Timer cooldown 2FA
-  useEffect(() => {
-    if (otpCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setOtpCooldown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [otpCooldown]);
 
   // State panduan integrasi (default tertutup agar UI utama tetap bersih)
   const [isGuideOpen, setIsGuideOpen] = useState(false);
@@ -151,7 +126,7 @@ export function ApiKeysView() {
   const loadKeys = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch('/api/keys');
+      const res = await fetch('/api/keys', { cache: 'no-store' });
       if (res.status === 401) {
         setIsAuthRequired(true);
         setLoading(false);
@@ -178,93 +153,9 @@ export function ApiKeysView() {
     loadKeys();
   };
 
-  const handleRequestOtp = async () => {
-    try {
-      setIsRequestingOtp(true);
-      setOtpError(null);
-      setOtpMessage(null);
-      const res = await fetch('/api/auth/2fa/request', { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setOtpError(data.error || 'Gagal mengirim kode verifikasi 2FA.');
-        return;
-      }
-      if (data.maskedEmail) setMaskedEmail(data.maskedEmail);
-      setOtpCooldown(data.cooldownSeconds || 30);
-      setOtpMessage(data.message || 'Kode verifikasi telah dikirim.');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setOtpError(`Koneksi gagal: ${msg}`);
-    } finally {
-      setIsRequestingOtp(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otpInput.trim()) return;
-
-    try {
-      setIsVerifyingOtp(true);
-      setOtpError(null);
-      const res = await fetch('/api/auth/2fa/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: otpInput.trim() }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setOtpError(data.error || 'Kode verifikasi salah.');
-        return;
-      }
-
-      setOtpInput('');
-      setOtpMessage(null);
-      setIsAuthRequired(false);
-      setLoading(true);
-      loadKeys();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setOtpError(`Verifikasi gagal: ${msg}`);
-    } finally {
-      setIsVerifyingOtp(false);
-    }
-  };
-
-  const handleLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loginInput.trim()) return;
-
-    try {
-      setIsLoggingIn(true);
-      const res = await fetch('/api/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: loginInput.trim() }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        setOtpError(err.error || 'Token tidak valid');
-        return;
-      }
-
-      setLoginInput('');
-      setIsAuthRequired(false);
-      setLoading(true);
-      loadKeys();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setOtpError(`Login gagal: ${msg}`);
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/keys')
+    fetch('/api/keys', { cache: 'no-store' })
       .then(async (res) => {
         if (res.status === 401) {
           if (!cancelled) {
@@ -305,10 +196,14 @@ export function ApiKeysView() {
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!keyName.trim()) return;
+    if (!keyName.trim()) {
+      setModalError('Nama Token / Agent wajib diisi.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
+      setModalError(null);
       const res = await fetch('/api/keys', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -318,9 +213,15 @@ export function ApiKeysView() {
         }),
       });
 
+      if (res.status === 401) {
+        setIsAuthRequired(true);
+        setIsCreateModalOpen(false);
+        return;
+      }
+
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setError(err.error || 'Gagal membuat API Key');
+        setModalError(err.error || `Gagal membuat API Key (HTTP ${res.status})`);
         return;
       }
 
@@ -330,18 +231,20 @@ export function ApiKeysView() {
       setShowPromptPreview(false);
       setRevealedKey(created);
       setIsCreateModalOpen(false);
+      setModalError(null);
       setKeyName('');
       setSelectedScopes(['read:fleet', 'read:intel']);
       loadKeys();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(`Error membuat API Key: ${msg}`);
+      setModalError(`Error membuat API Key: ${msg}`);
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleRevokeKey = (id: string, name: string) => {
+    setModalError(null);
     setRevokeTarget({ id, name });
   };
 
@@ -350,29 +253,38 @@ export function ApiKeysView() {
 
     try {
       setRevokingId(revokeTarget.id);
+      setModalError(null);
       const res = await fetch('/api/keys', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'revoke', id: revokeTarget.id }),
       });
 
+      if (res.status === 401) {
+        setIsAuthRequired(true);
+        setRevokeTarget(null);
+        return;
+      }
+
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setError(err.error || 'Gagal mencabut API Key');
+        setModalError(err.error || `Gagal mencabut API Key (HTTP ${res.status})`);
         return;
       }
 
       setRevokeTarget(null);
+      setModalError(null);
       loadKeys();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(`Error saat revoke: ${msg}`);
+      setModalError(`Error saat revoke: ${msg}`);
     } finally {
       setRevokingId(null);
     }
   };
 
   const handleRotateKey = (id: string, name: string) => {
+    setModalError(null);
     setRotateTarget({ id, name });
   };
 
@@ -381,20 +293,28 @@ export function ApiKeysView() {
 
     try {
       setRotatingId(rotateTarget.id);
+      setModalError(null);
       const res = await fetch('/api/keys', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'rotate', id: rotateTarget.id }),
       });
 
+      if (res.status === 401) {
+        setIsAuthRequired(true);
+        setRotateTarget(null);
+        return;
+      }
+
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setError(err.error || 'Gagal melakukan rotate API Key');
+        setModalError(err.error || `Gagal melakukan rotate API Key (HTTP ${res.status})`);
         return;
       }
 
       const rotated: CreatedKeyResponse = await res.json();
       setRotateTarget(null);
+      setModalError(null);
       setCopiedToken(false);
       setCopiedPrompt(false);
       setShowPromptPreview(false);
@@ -402,26 +322,26 @@ export function ApiKeysView() {
       loadKeys();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(`Error saat rotate: ${msg}`);
+      setModalError(`Error saat rotate: ${msg}`);
     } finally {
       setRotatingId(null);
     }
   };
 
-  const handleCopyModalToken = (text: string) => {
-    if (!navigator?.clipboard) return;
-    navigator.clipboard.writeText(text).then(() => {
+  const handleCopyModalToken = async (text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       setCopiedToken(true);
       setTimeout(() => setCopiedToken(false), 2000);
-    });
+    }
   };
 
-  const handleCopySetupPrompt = (text: string) => {
-    if (!navigator?.clipboard) return;
-    navigator.clipboard.writeText(text).then(() => {
+  const handleCopySetupPrompt = async (text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 2200);
-    });
+    }
   };
 
   const closeRevealModal = () => {
@@ -434,10 +354,12 @@ export function ApiKeysView() {
   const liveOrigin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://soar.raviarnan.dev';
+      : '<SOAR_API_URL>';
+  const guideSetupPrompt = buildAiAgentSetupPrompt({ origin: liveOrigin });
 
   const visibleKeys = keys.filter((k) => !k.revoked);
   const activeKeysCount = visibleKeys.length;
+  const canCreateKey = authenticated && !isAuthRequired;
 
   return (
     <div className="space-y-4">
@@ -458,8 +380,12 @@ export function ApiKeysView() {
             </button>
             <button
               type="button"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="h-8 px-3 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] inline-flex items-center gap-1.5 transition cursor-pointer"
+              disabled={!canCreateKey}
+              onClick={() => {
+                setModalError(null);
+                setIsCreateModalOpen(true);
+              }}
+              className="h-8 px-3 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <WuiIcon type="plus" size="s" />
               <span>Generate New Key</span>
@@ -507,96 +433,22 @@ export function ApiKeysView() {
         </div>
       </div>
 
-      {/* Kartu Autentikasi Dua Langkah (2FA) */}
+      {/* Callout Sesi Berakhir (401) */}
       {isAuthRequired && (
-        <WuiPanel
-          title="Verifikasi Keamanan Dua Langkah (2FA)"
-          accentColor="#006BB4"
-        >
-          <div className="space-y-3.5 max-w-xl">
-            <p className="text-[12px] text-[#535966] leading-relaxed">
-              Pengelolaan API Key dilindungi verifikasi identitas administrator. Sistem akan mengirimkan kode OTP 6-digit ke email resmi administrator yang terdaftar.
-            </p>
-
-            <div className="p-3 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <WuiIcon type="email" size="m" className="text-[#535966]" />
-                <span className="text-[12px] text-[#535966]">Email Terdaftar:</span>
-                <code className="text-[12px] font-mono font-medium text-[#1A1C21] bg-white px-2 py-0.5 rounded-[4px] border border-[#D3DAE6]">
-                  {maskedEmail}
-                </code>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleRequestOtp}
-                disabled={isRequestingOtp || otpCooldown > 0}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] transition disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <WuiIcon type="arrowRight" size="s" />
-                {isRequestingOtp
-                  ? 'Mengirim...'
-                  : otpCooldown > 0
-                  ? `Kirim Ulang (${otpCooldown}s)`
-                  : 'Kirim Kode Verifikasi'}
-              </button>
-            </div>
-
-            {otpMessage && <WuiCallOut tone="success">{otpMessage}</WuiCallOut>}
-            {otpError && <WuiCallOut tone="danger">{otpError}</WuiCallOut>}
-
-            <form onSubmit={handleVerifyOtp} className="flex items-center gap-2 max-w-md">
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                placeholder="000000"
-                value={otpInput}
-                onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
-                className="w-36 h-9 px-3 text-[14px] font-mono font-semibold tracking-[6px] text-center bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#006BB4]"
-              />
-              <button
-                type="submit"
-                disabled={isVerifyingOtp || otpInput.trim().length !== 6}
-                className="h-9 px-4 text-[12px] font-medium text-white bg-[#007871] hover:bg-[#005E58] rounded-[4px] transition disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
-              >
-                {isVerifyingOtp ? 'Memverifikasi...' : 'Verifikasi & Buka Akses'}
-              </button>
-            </form>
-
-            <div className="pt-3 border-t border-[#E9EDF3]">
-              <button
-                type="button"
-                onClick={() => setShowManualToken((prev) => !prev)}
-                className="text-[11px] text-[#006BB4] hover:underline cursor-pointer"
-              >
-                {showManualToken
-                  ? 'Sembunyikan opsi master token'
-                  : 'Opsi Teknisi: Buka dengan Master Token (.env)'}
-              </button>
-
-              {showManualToken && (
-                <form onSubmit={handleLoginSubmit} className="mt-2.5 flex items-center gap-2 max-w-md">
-                  <input
-                    type="password"
-                    placeholder="Masukkan DASHBOARD_LOGIN_TOKEN"
-                    value={loginInput}
-                    onChange={(e) => setLoginInput(e.target.value)}
-                    className="flex-1 h-8 px-3 text-[12px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#006BB4]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isLoggingIn || !loginInput.trim()}
-                    className="h-8 px-3 text-[12px] font-medium text-[#1A1C21] bg-[#FAFBFD] border border-[#D3DAE6] hover:bg-[#F0F4F8] rounded-[4px] transition disabled:opacity-50"
-                  >
-                    {isLoggingIn ? 'Verifikasi...' : 'Login Token'}
-                  </button>
-                </form>
-              )}
-            </div>
+        <WuiCallOut tone="warning" title="Sesi Autentikasi Berakhir">
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-1">
+            <span>
+              Sesi login dashboard Anda telah berakhir atau belum terautentikasi. Silakan login ulang untuk mengelola API Keys.
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshAuth()}
+              className="h-8 px-3 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] transition cursor-pointer shrink-0"
+            >
+              Login Ulang
+            </button>
           </div>
-        </WuiPanel>
+        </WuiCallOut>
       )}
 
       {error && !isAuthRequired && <WuiCallOut tone="danger">{error}</WuiCallOut>}
@@ -734,21 +586,21 @@ export function ApiKeysView() {
 
             <WuiCodeBlock
               label="2. Cuplikan cURL Baca Riwayat Ancaman & IoC (Scope: read:intel):"
-              code='curl -s -H "Authorization: Bearer <API_KEY>" https://soar.raviarnan.dev/api/events/history?limit=10'
+              code={`curl -s -H "Authorization: Bearer <API_KEY>" "${liveOrigin}/api/events/history?limit=10"`}
               helperText="Mengembalikan ringkasan deteksi FIM, reputasi multi-sumber, dan analisis reasoning."
             />
 
             <WuiCodeBlock
               label="3. Cuplikan cURL Eksekusi Karantina File (Scope: write:actions):"
-              code='curl -s -X POST -H "Authorization: Bearer <API_KEY>" -H "Content-Type: application/json" -d "{\"agent_id\":\"003\",\"action\":\"quarantine\",\"target\":\"/tmp/malware.exe\"}" https://soar.raviarnan.dev/api/commands'
+              code={`curl -s -X POST -H "Authorization: Bearer <API_KEY>" -H "Content-Type: application/json" -d '{"agent_id":"003","action":"quarantine","target":"/tmp/malware.exe"}' "${liveOrigin}/api/commands"`}
               helperText="Mengirimkan instruksi isolasi file langsung ke agen endpoint via Active Response."
             />
 
             <WuiCodeBlock
               label="4. Panduan Prompt Setup AI Agent (System / Setup Prompt):"
-              code={AI_AGENT_SETUP_PROMPT}
+              code={guideSetupPrompt}
               multiline
-              helperText="Tempelkan prompt ini ke instruksi sistem AI Agent (MCP, n8n AI Agent, Claude, atau bot otonom) lalu ganti <SOAR_API_KEY> dengan token yang baru dibuat."
+              helperText="Tempelkan prompt ini ke instruksi sistem AI Agent (MCP, str8-flow AI Agent, Claude, atau bot otonom) lalu ganti <SOAR_API_KEY> dengan token yang baru dibuat."
             />
           </div>
         )}
@@ -763,12 +615,18 @@ export function ApiKeysView() {
               <span>Generate New API Key</span>
             </>
           }
-          onClose={() => setIsCreateModalOpen(false)}
+          onClose={() => {
+            setIsCreateModalOpen(false);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setIsCreateModalOpen(false)}
+                onClick={() => {
+                  setIsCreateModalOpen(false);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 text-[12px] font-medium text-[#535966] border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] rounded-[4px] transition cursor-pointer"
               >
                 Batal
@@ -785,6 +643,7 @@ export function ApiKeysView() {
           }
         >
           <form id="create-api-key-form" onSubmit={handleCreateKey} className="space-y-4">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <div>
               <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">
                 Nama Token / Agent
@@ -830,6 +689,21 @@ export function ApiKeysView() {
                     <div className="font-semibold text-[#1A1C21] font-mono text-[11.5px]">read:intel</div>
                     <div className="text-[11px] text-[#535966]">
                       Membaca riwayat deteksi ancaman, analisis reasoning AI, dan korelasi hash IoC.
+                    </div>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2 p-2 border border-[#E9EDF3] rounded-[4px] hover:bg-[#FAFBFD] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedScopes.includes('write:investigations')}
+                    onChange={() => handleToggleScope('write:investigations')}
+                    className="mt-0.5 rounded-[2px]"
+                  />
+                  <div>
+                    <div className="font-semibold text-[#006BB4] font-mono text-[11.5px]">write:investigations</div>
+                    <div className="text-[11px] text-[#535966]">
+                      Membaca dan menulis laporan investigasi AI Agent (POST /api/investigations) tanpa izin eksekusi Active Response.
                     </div>
                   </div>
                 </label>
@@ -1008,12 +882,18 @@ export function ApiKeysView() {
               <span>Rotate API Key</span>
             </>
           }
-          onClose={() => setRotateTarget(null)}
+          onClose={() => {
+            setRotateTarget(null);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setRotateTarget(null)}
+                onClick={() => {
+                  setRotateTarget(null);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
                 Batal
@@ -1030,10 +910,13 @@ export function ApiKeysView() {
             </>
           }
         >
-          <p className="text-[12px] text-[#535966] leading-relaxed">
-            Apakah Anda yakin ingin memutar (rotate) API Key{' '}
-            <strong className="text-[#1A1C21] font-mono">{rotateTarget.name}</strong>? Token lama akan langsung dicabut dan digantikan token baru dengan nama serta scope yang sama.
-          </p>
+          <div className="space-y-3">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
+            <p className="text-[12px] text-[#535966] leading-relaxed">
+              Apakah Anda yakin ingin memutar (rotate) API Key{' '}
+              <strong className="text-[#1A1C21] font-mono">{rotateTarget.name}</strong>? Token lama akan langsung dicabut dan digantikan token baru dengan nama serta scope yang sama.
+            </p>
+          </div>
         </WuiModal>
       )}
 
@@ -1046,12 +929,18 @@ export function ApiKeysView() {
               <span>Cabut API Key</span>
             </>
           }
-          onClose={() => setRevokeTarget(null)}
+          onClose={() => {
+            setRevokeTarget(null);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setRevokeTarget(null)}
+                onClick={() => {
+                  setRevokeTarget(null);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
                 Batal
@@ -1068,10 +957,13 @@ export function ApiKeysView() {
             </>
           }
         >
-          <p className="text-[12px] text-[#535966] leading-relaxed">
-            Apakah Anda yakin ingin mencabut (revoke) API Key{' '}
-            <strong className="text-[#1A1C21] font-mono">{revokeTarget.name}</strong>? Akses mesin atau agen yang menggunakan token ini akan langsung terputus dan key dihapus dari daftar aktif. Tindakan ini tidak dapat dibatalkan.
-          </p>
+          <div className="space-y-3">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
+            <p className="text-[12px] text-[#535966] leading-relaxed">
+              Apakah Anda yakin ingin mencabut (revoke) API Key{' '}
+              <strong className="text-[#1A1C21] font-mono">{revokeTarget.name}</strong>? Akses mesin atau agen yang menggunakan token ini akan langsung terputus dan key dihapus dari daftar aktif. Tindakan ini tidak dapat dibatalkan.
+            </p>
+          </div>
         </WuiModal>
       )}
     </div>

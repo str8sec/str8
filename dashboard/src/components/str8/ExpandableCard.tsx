@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
 
 interface ExpandableCardProps {
@@ -11,19 +11,26 @@ interface ExpandableCardProps {
   children: React.ReactNode;
 }
 
-/** Kartu dengan tombol expand fungsional: isi kartu dibuka ulang
- *  dalam modal fullscreen. Tutup via X, klik backdrop, atau Escape. */
+/** Kartu dengan tombol expand fungsional: isi kartu dipindahkan ke
+ *  modal fullscreen saat dibuka agar children tidak double-mount. */
 export const ExpandableCard = React.memo(function ExpandableCard({
   title,
   actions,
   children,
 }: ExpandableCardProps) {
   const [open, setOpen] = useState(false);
+  const modalRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+      const topDialog = dialogs[dialogs.length - 1];
+      if (modalRef.current && topDialog && topDialog !== modalRef.current) {
+        return;
+      }
+      setOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -47,10 +54,26 @@ export const ExpandableCard = React.memo(function ExpandableCard({
             </button>
           </div>
         </div>
-        {children}
+        {open ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-12 px-4 rounded-[4px] border border-dashed border-[#D3DAE6] bg-[#FAFBFD] text-center">
+            <span className="text-[12px] text-[#535966]">
+              Sedang ditampilkan dalam mode layar penuh
+            </span>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="px-3 py-1 rounded-[4px] border border-[#D3DAE6] bg-white text-[12px] font-medium text-[#006BB4] hover:border-[#006BB4] transition-colors cursor-pointer"
+            >
+              Tutup layar penuh
+            </button>
+          </div>
+        ) : (
+          children
+        )}
       </div>
       {open && (
         <div
+          ref={modalRef}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5 lg:p-8"
           onClick={() => setOpen(false)}
           role="dialog"

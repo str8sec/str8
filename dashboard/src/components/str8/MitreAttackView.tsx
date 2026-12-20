@@ -3,8 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
 import { WuiBadge, WuiPanel } from '../wui/WuiPrimitives';
-import { useEventHistory } from '@/lib/fleet';
-import type { FleetHealth } from '@/lib/fleet';
+import type { FleetEvent, FleetHealth } from '@/lib/fleet';
 
 interface TechniqueItem {
   id: string;
@@ -91,6 +90,12 @@ const TACTICS_MATRIX: TacticColumn[] = [
         playbooks: ['Deteksi Malware', 'Deteksi LOLBin Chain'],
       },
       {
+        id: 'T1036.007',
+        name: 'Double File Extension',
+        count: 2,
+        playbooks: ['Deteksi Malware'],
+      },
+      {
         id: 'T1218.010',
         name: 'Signed Binary: Regsvr32',
         count: 1,
@@ -108,6 +113,18 @@ const TACTICS_MATRIX: TacticColumn[] = [
     id: 'TA0040',
     name: 'Impact & Remediation',
     techniques: [
+      {
+        id: 'T1486',
+        name: 'Data Encrypted for Impact (Ransomware)',
+        count: 2,
+        playbooks: ['Deteksi Ransomware & Persistence', 'Deteksi Malware'],
+      },
+      {
+        id: 'T1565.001',
+        name: 'Stored Data Manipulation (FIM)',
+        count: 2,
+        playbooks: ['Deteksi Malware'],
+      },
       {
         id: 'T1070.004',
         name: 'File Deletion (Remediasi)',
@@ -154,6 +171,10 @@ const TACTICS_MATRIX: TacticColumn[] = [
   },
 ];
 
+const MATRIX_TECH_IDS = new Set(
+  TACTICS_MATRIX.flatMap((tac) => tac.techniques.map((t) => t.id.toUpperCase()))
+);
+
 const PLAYBOOK_MAP: Array<{
   playbook: string;
   phase: string;
@@ -161,12 +182,14 @@ const PLAYBOOK_MAP: Array<{
 }> = [
   {
     playbook: 'Deteksi Malware (FIM + VT)',
-    phase: 'Execution, Defense Evasion, Initial Access',
+    phase: 'Execution, Defense Evasion, Impact',
     techniques: [
       { id: 'T1204.002', name: 'User Execution: Malicious File', count: 2 },
       { id: 'T1059', name: 'Command and Scripting Interpreter', count: 1 },
       { id: 'T1027', name: 'Obfuscated Files or Information', count: 1 },
       { id: 'T1036', name: 'Masquerading', count: 2 },
+      { id: 'T1036.007', name: 'Double File Extension (100003, 100005)', count: 2 },
+      { id: 'T1565.001', name: 'Stored Data Manipulation / FIM (550, 554)', count: 2 },
     ],
   },
   {
@@ -211,6 +234,7 @@ const PLAYBOOK_MAP: Array<{
     playbook: 'Deteksi Ransomware & Persistence (H6)',
     phase: 'Impact & Persistence (Sysmon)',
     techniques: [
+      { id: 'T1486', name: 'Data Encrypted for Impact / Canary (100004)', count: 2 },
       { id: 'T1490', name: 'Inhibit System Recovery (110039-110040)', count: 2 },
       { id: 'T1547.001', name: 'Registry Run Keys Autostart (110041-110042)', count: 2 },
       { id: 'T1053.005', name: 'Scheduled Task Creation (110043-110044)', count: 2 },
@@ -229,95 +253,184 @@ interface MitreHitRow {
   max_level?: number;
 }
 
+interface MitreHitsState {
+  source: string;
+  totalEvents: number;
+  counts: Map<string, number>;
+}
+
+function extractFallbackMitreCounts(events: FleetEvent[]): {
+  counts: Map<string, number>;
+  totalEvents: number;
+} {
+  const counts = new Map<string, number>();
+  const techRe = /\bT1\d{3}(?:\.\d{3})?\b/gi;
+  let totalEvents = 0;
+  for (const ev of events) {
+    const text = `${ev.mitre || ''} ${ev.rule_desc || ''} ${ev.ai || ''}`;
+    const matched = new Set((text.match(techRe) || []).map((m) => m.toUpperCase()));
+    if (matched.size > 0) totalEvents += 1;
+    for (const id of matched) {
+      counts.set(id, (counts.get(id) || 0) + 1);
+    }
+  }
+  return { counts, totalEvents };
+}
+
 export function MitreAttackView({
   health,
   onSelectTechnique,
+  initialTab,
+  navSeq,
 }: {
   health?: FleetHealth | null;
   onSelectTechnique?: (techniqueId: string) => void;
+  initialTab?: 'matrix' | 'playbooks';
+  navSeq?: number;
 } = {}) {
-  const [activeTab, setActiveTab] = useState<'matrix' | 'playbooks'>('matrix');
-  const [indexerHits, setIndexerHits] = useState<{
-    source: string;
-    totalEvents: number;
-    counts: Map<string, number>;
-  } | null>(null);
-
-  // Hit teknik live dari riwayat 30 hari terakhir (sumber utama: /api/mitre/hits -> soar-indexer-rs)
-  const [sinceIso] = useState(() => new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString());
-  const historyQuery = useMemo(
-    () => ({ since: sinceIso, limit: 500, source: 'all' as const }),
-    [sinceIso]
+  const [activeTab, setActiveTab] = useState<'matrix' | 'playbooks'>(
+    () => initialTab || 'matrix'
   );
-  const { events: liveEvents } = useEventHistory(historyQuery, 60_000);
+  const [prevNavSeq, setPrevNavSeq] = useState(navSeq);
+  const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
+
+  if (navSeq !== undefined && navSeq !== prevNavSeq) {
+    setPrevNavSeq(navSeq);
+    setPrevInitialTab(initialTab);
+    if (initialTab) setActiveTab(initialTab);
+  } else if (navSeq === undefined && initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
+    if (initialTab) setActiveTab(initialTab);
+  }
+
+  const [hitsState, setHitsState] = useState<MitreHitsState | null>(null);
+
+  // Hit teknik live dari riwayat 30 hari terakhir (sumber utama: /api/mitre/hits;
+  // fallback /api/events/history hanya dipanggil bila /api/mitre/hits gagal).
+  const [sinceIso] = useState(() =>
+    new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
+  );
 
   useEffect(() => {
-    const controller = new AbortController();
     let cancelled = false;
+    let activeController: AbortController | null = null;
+
+    async function loadFallback(signal: AbortSignal) {
+      try {
+        const res = await fetch(
+          `/api/events/history?since=${encodeURIComponent(sinceIso)}&limit=500&source=all`,
+          { signal, cache: 'no-store' }
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { events?: FleetEvent[] };
+        if (cancelled) return;
+        const { counts, totalEvents } = extractFallbackMitreCounts(
+          Array.isArray(data.events) ? data.events : []
+        );
+        setHitsState({
+          source: 'client-fallback',
+          totalEvents,
+          counts,
+        });
+      } catch {
+        // Abaikan error abort / jaringan pada fallback
+      }
+    }
+
     async function loadHits() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (activeController) activeController.abort();
+      const controller = new AbortController();
+      activeController = controller;
+
       try {
         const res = await fetch(
           `/api/mitre/hits?since=${encodeURIComponent(sinceIso)}&limit=100`,
           { signal: controller.signal, cache: 'no-store' }
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+          await loadFallback(controller.signal);
+          return;
+        }
         const data = (await res.json()) as {
           source?: string;
           total_events?: number;
           techniques?: MitreHitRow[];
         };
-        if (cancelled || !Array.isArray(data.techniques)) return;
+        if (cancelled) return;
+        if (!Array.isArray(data.techniques)) {
+          await loadFallback(controller.signal);
+          return;
+        }
         const counts = new Map<string, number>();
         for (const t of data.techniques) {
           if (t?.technique_id) {
             counts.set(t.technique_id.toUpperCase(), Number(t.count || 0));
           }
         }
-        setIndexerHits({
+        setHitsState({
           source: data.source || 'soar-indexer',
           totalEvents: Number(data.total_events || 0),
           counts,
         });
-      } catch {
-        // Fallback ke ringkasan client-side dari useEventHistory bila endpoint gagal
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!cancelled) {
+          await loadFallback(controller.signal);
+        }
       }
     }
-    loadHits();
+
+    void loadHits();
     const timer = setInterval(loadHits, 60_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void loadHits();
+    };
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       cancelled = true;
-      controller.abort();
+      if (activeController) activeController.abort();
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [sinceIso]);
 
-  const fallbackCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    const techRe = /\bT1\d{3}(?:\.\d{3})?\b/gi;
-    for (const ev of liveEvents) {
-      const text = `${ev.mitre || ''} ${ev.rule_desc || ''} ${ev.ai || ''}`;
-      const matched = new Set((text.match(techRe) || []).map((m) => m.toUpperCase()));
-      for (const id of matched) {
-        counts.set(id, (counts.get(id) || 0) + 1);
+  // Agregasikan hit ke sel matrix (sub-teknik yang belum punya sel sendiri diagregasi ke parent)
+  const { matrixCounts, matrixTotalHits, unmappedHits } = useMemo(() => {
+    const mapped = new Map<string, number>();
+    let other = 0;
+    if (hitsState) {
+      for (const [rawId, count] of hitsState.counts.entries()) {
+        const id = rawId.toUpperCase();
+        if (MATRIX_TECH_IDS.has(id)) {
+          mapped.set(id, (mapped.get(id) || 0) + count);
+        } else {
+          const parentId = id.includes('.') ? id.split('.')[0] : '';
+          if (parentId && MATRIX_TECH_IDS.has(parentId)) {
+            mapped.set(parentId, (mapped.get(parentId) || 0) + count);
+          } else {
+            other += count;
+          }
+        }
       }
     }
-    return counts;
-  }, [liveEvents]);
+    let total = 0;
+    for (const v of mapped.values()) total += v;
+    return { matrixCounts: mapped, matrixTotalHits: total, unmappedHits: other };
+  }, [hitsState]);
 
-  const liveCounts = indexerHits ? indexerHits.counts : fallbackCounts;
   const isNativeCore = health?.wazuh_enabled === false;
-  const sourceLabel = indexerHits
-    ? indexerHits.source === 'soar-indexer'
+  const sourceLabel = hitsState
+    ? hitsState.source === 'soar-indexer'
       ? isNativeCore
         ? 'soar-indexer-rs'
         : 'Indexer'
-      : 'SQLite str8 fallback'
-    : 'Client sample (500)';
+      : hitsState.source === 'client-fallback'
+        ? 'Client sample (500)'
+        : 'SQLite str8 fallback'
+    : 'Memuat...';
 
-  const totalTech = new Set(
-    PLAYBOOK_MAP.flatMap((p) => p.techniques.map((t) => t.id))
-  ).size;
-  const totalLiveHits = Array.from(liveCounts.values()).reduce((a, b) => a + b, 0);
+  const totalTech = MATRIX_TECH_IDS.size;
 
   return (
     <div className="space-y-4">
@@ -328,7 +441,7 @@ export function MitreAttackView({
           <div className="text-[28px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
             {PLAYBOOK_MAP.length}
           </div>
-          <div className="text-[11px] text-[#69707D] mt-0.5">Workflow teruji n8n</div>
+          <div className="text-[11px] text-[#69707D] mt-0.5">Workflow teruji str8-flow / Orchestrator</div>
         </div>
         <div className="p-3.5">
           <div className="text-[12px] text-[#535966] font-medium">Teknik unik</div>
@@ -409,7 +522,7 @@ export function MitreAttackView({
 
                 <div className="p-2.5 space-y-2 flex-1">
                   {tac.techniques.map((t) => {
-                    const hits = liveCounts.get(t.id.toUpperCase()) || 0;
+                    const hits = matrixCounts.get(t.id.toUpperCase()) || 0;
                     return (
                       <button
                         type="button"
@@ -448,8 +561,11 @@ export function MitreAttackView({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E9EDF3] mt-4 pt-3 text-[11px] text-[#535966]">
             <span>
-              Hit live 30 hari terakhir: {totalLiveHits.toLocaleString('en-US')} deteksi terpetakan
-              {indexerHits ? ` (${indexerHits.totalEvents.toLocaleString('en-US')} event bermitre)` : ''} · sumber:{' '}
+              Hit live 30 hari terakhir: {matrixTotalHits.toLocaleString('en-US')} deteksi pada matrix
+              {unmappedHits > 0
+                ? ` (+${unmappedHits.toLocaleString('en-US')} di luar matrix)`
+                : ''}
+              {hitsState ? ` (${hitsState.totalEvents.toLocaleString('en-US')} event bermitre)` : ''} · sumber:{' '}
               <span className="font-mono text-[#1A1C21]">{sourceLabel}</span>
             </span>
             <span className="text-[#69707D] font-mono">MITRE ATT&amp;CK v14.1 Enterprise Matrix</span>

@@ -28,14 +28,27 @@ export interface EnrollmentRequest {
 interface AgentDeploymentViewProps {
   onBackToAgents?: () => void;
   userRole?: string;
+  /** Sembunyikan WuiPageHeader saat tertanam sebagai tab di dalam Agents. */
+  embedded?: boolean;
+  /** Callback jumlah permohonan pending untuk badge tab. */
+  onPendingCountChange?: (count: number) => void;
 }
 
-export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: AgentDeploymentViewProps) {
+export function AgentDeploymentView({
+  onBackToAgents,
+  userRole = 'viewer',
+  embedded = false,
+  onPendingCountChange,
+}: AgentDeploymentViewProps) {
+  const canViewApprovals = userRole === 'admin' || userRole === 'analyst';
   const [requests, setRequests] = useState<EnrollmentRequest[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(canViewApprovals);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [authBlocked, setAuthBlocked] = useState(false);
+  const [authBlocked, setAuthBlocked] = useState(!canViewApprovals);
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
   const [selectedReq, setSelectedReq] = useState<EnrollmentRequest | null>(null);
   const [rejectTarget, setRejectTarget] = useState<EnrollmentRequest | null>(null);
@@ -61,46 +74,16 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
       });
   }, []);
 
-  const fetchRequests = useCallback(async () => {
-    if (authBlocked) return;
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    try {
-      const res = await fetch('/api/enroll');
-      if (res.status === 401) {
-        setAuthBlocked(true);
-        setError('Sesi dashboard belum aktif.');
-        return;
-      }
-      if (res.status === 403) {
-        setAuthBlocked(true);
-        setError('Hanya Admin dan Analyst yang dapat melihat antrean persetujuan agent.');
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Gagal memuat antrean persetujuan.');
-        return;
-      }
-      setRequests(data.requests || []);
-    } catch (err) {
-      setError(`Kesalahan jaringan: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setLoading(false);
-    }
-  }, [authBlocked]);
-
-  useEffect(() => {
-    if (authBlocked) return;
-    let cancelled = false;
-    const pull = async () => {
-      if (cancelled) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const fetchRequests = useCallback(
+    async (manual = false) => {
+      if (!canViewApprovals || authBlocked) return;
+      if (!manual && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (manual) setRefreshing(true);
       try {
-        const res = await fetch('/api/enroll');
-        if (cancelled) return;
+        const res = await fetch('/api/enroll', { cache: 'no-store' });
         if (res.status === 401) {
           setAuthBlocked(true);
-          setError('Sesi dashboard belum aktif.');
+          setError('Sesi dashboard belum aktif. Silakan login ulang.');
           return;
         }
         if (res.status === 403) {
@@ -108,13 +91,54 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
           setError('Hanya Admin dan Analyst yang dapat melihat antrean persetujuan agent.');
           return;
         }
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error || 'Gagal memuat antrean persetujuan.');
+          return;
+        }
+        const nextList: EnrollmentRequest[] = data.requests || [];
+        setError(null);
+        setRequests(nextList);
+        onPendingCountChange?.(nextList.filter((r) => r.status === 'pending').length);
+      } catch (err) {
+        setError(`Kesalahan jaringan: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setLoading(false);
+        if (manual) setRefreshing(false);
+      }
+    },
+    [authBlocked, canViewApprovals, onPendingCountChange]
+  );
+
+  useEffect(() => {
+    if (!canViewApprovals || authBlocked) return;
+    let cancelled = false;
+    const pull = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const res = await fetch('/api/enroll', { cache: 'no-store' });
+        if (cancelled) return;
+        if (res.status === 401) {
+          setAuthBlocked(true);
+          setError('Sesi dashboard belum aktif. Silakan login ulang.');
+          return;
+        }
+        if (res.status === 403) {
+          setAuthBlocked(true);
+          setError('Hanya Admin dan Analyst yang dapat melihat antrean persetujuan agent.');
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
           setError(data.error || 'Gagal memuat antrean persetujuan.');
           return;
         }
-        setRequests(data.requests || []);
+        const nextList: EnrollmentRequest[] = data.requests || [];
+        setError(null);
+        setRequests(nextList);
+        onPendingCountChange?.(nextList.filter((r) => r.status === 'pending').length);
       } catch (err) {
         if (!cancelled) {
           setError(`Kesalahan jaringan: ${err instanceof Error ? err.message : String(err)}`);
@@ -131,9 +155,10 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
       cancelled = true;
       clearInterval(timer);
     };
-  }, [authBlocked]);
+  }, [authBlocked, canViewApprovals, onPendingCountChange]);
 
   const handleOpenApproveModal = (req: EnrollmentRequest) => {
+    setModalError(null);
     setSelectedReq(req);
     setCustomName(`workstation-${req.hostname}`);
     setCustomId('');
@@ -142,7 +167,7 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
   const handleApprove = async () => {
     if (!selectedReq) return;
     setIsApproving(true);
-    setError(null);
+    setModalError(null);
     try {
       const res = await fetch('/api/enroll', {
         method: 'POST',
@@ -150,34 +175,36 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
         body: JSON.stringify({
           action: 'approve',
           request_id: selectedReq.id,
-          agent_name: customName,
-          agent_id: customId || undefined,
+          agent_name: customName.trim() || `workstation-${selectedReq.hostname}`,
+          agent_id: customId.trim() || undefined,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        setError(data.error || 'Gagal menyetujui permohonan.');
+        setModalError(data.error || 'Gagal menyetujui permohonan.');
         setIsApproving(false);
         return;
       }
       setSuccessMsg(`Workstation '${selectedReq.hostname}' berhasil disetujui (Agent ID: ${data.agent.agent_id}). Agent kini aktif.`);
       setSelectedReq(null);
-      fetchRequests();
+      setModalError(null);
+      void fetchRequests(true);
     } catch (err) {
-      setError(`Gagal memproses persetujuan: ${err instanceof Error ? err.message : String(err)}`);
+      setModalError(`Gagal memproses persetujuan: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsApproving(false);
     }
   };
 
   const handleReject = (req: EnrollmentRequest) => {
+    setModalError(null);
     setRejectTarget(req);
   };
 
   const executeReject = async () => {
     if (!rejectTarget) return;
     setIsRejecting(true);
-    setError(null);
+    setModalError(null);
     try {
       const res = await fetch('/api/enroll', {
         method: 'POST',
@@ -187,17 +214,18 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
           request_id: rejectTarget.id,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        setError(data.error || 'Gagal menolak permohonan.');
+        setModalError(data.error || 'Gagal menolak permohonan.');
         setIsRejecting(false);
         return;
       }
       setSuccessMsg(`Permohonan dari host '${rejectTarget.hostname}' telah ditolak.`);
       setRejectTarget(null);
-      fetchRequests();
+      setModalError(null);
+      void fetchRequests(true);
     } catch (err) {
-      setError(`Gagal menolak: ${err instanceof Error ? err.message : String(err)}`);
+      setModalError(`Gagal menolak: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsRejecting(false);
     }
@@ -205,57 +233,67 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
 
   const pendingRequests = requests.filter((r) => r.status === 'pending');
   const pastRequests = requests.filter((r) => r.status !== 'pending');
+  const visiblePastRequests = showAllHistory ? pastRequests : pastRequests.slice(0, 10);
 
   return (
     <div className="space-y-4">
-      <WuiPageHeader
-        title="Deploy new agent"
-        description="Pemasangan baru & pembaruan agent endpoint str8 tanpa konfigurasi manual. Jalankan perintah di workstation target lalu pantau status service atau setujui pendaftaran baru pada antrean di bawah."
-        actions={
-          onBackToAgents && (
-            <button
-              type="button"
-              onClick={onBackToAgents}
-              className="h-8 px-3 border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] text-[#1A1C21] rounded-[4px] text-[12px] font-medium transition-colors cursor-pointer"
-            >
-              Kembali ke Agents
-            </button>
-          )
-        }
-      />
+      {!embedded && (
+        <WuiPageHeader
+          title="Deploy new agent"
+          description="Pemasangan baru & pembaruan agent endpoint str8 tanpa konfigurasi manual. Jalankan perintah di workstation target lalu pantau status service atau setujui pendaftaran baru pada antrean di bawah."
+          actions={
+            onBackToAgents && (
+              <button
+                type="button"
+                onClick={onBackToAgents}
+                className="h-8 px-3 border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] text-[#1A1C21] rounded-[4px] text-[12px] font-medium transition-colors cursor-pointer"
+              >
+                Kembali ke Agents
+              </button>
+            )
+          }
+        />
+      )}
 
       {error && <WuiCallOut tone="danger">{error}</WuiCallOut>}
       {successMsg && <WuiCallOut tone="success">{successMsg}</WuiCallOut>}
 
       <AgentInstallerPanel installerOrigin={installerOrigin} />
 
-      {/* Pending Approvals Table */}
-      <WuiPanel
-        title={
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] font-semibold text-[#1A1C21]">
-              Pending agent approvals ({pendingRequests.length})
-            </span>
-            {pendingRequests.length > 0 && (
-              <span className="text-[12px] font-medium text-[#935E00]">
-                {pendingRequests.length} menunggu
-              </span>
-            )}
-          </div>
-        }
-        accentColor="#FEC514"
-        right={
-          <button
-            type="button"
-            onClick={() => fetchRequests()}
-            className="h-7 px-2.5 border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] text-[#1A1C21] rounded-[4px] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+      {!canViewApprovals ? (
+        <WuiCallOut tone="primary" title="Antrean Persetujuan Agent (Admin & Analyst)">
+          Akun Anda memiliki peran <strong>{userRole}</strong>. Anda dapat melihat panduan instalasi di atas, namun antrean persetujuan pendaftaran agent hanya dapat diakses oleh Admin dan Analyst.
+        </WuiCallOut>
+      ) : (
+        <>
+          {/* Pending Approvals Table */}
+          <WuiPanel
+            title={
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] font-semibold text-[#1A1C21]">
+                  Pending agent approvals ({pendingRequests.length})
+                </span>
+                {pendingRequests.length > 0 && (
+                  <span className="text-[12px] font-medium text-[#935E00]">
+                    {pendingRequests.length} menunggu
+                  </span>
+                )}
+              </div>
+            }
+            accentColor="#FEC514"
+            right={
+              <button
+                type="button"
+                disabled={refreshing || authBlocked}
+                onClick={() => void fetchRequests(true)}
+                className="h-7 px-2.5 border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] text-[#1A1C21] rounded-[4px] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <WuiIcon type="refresh" size="s" className={loading || refreshing ? 'animate-spin' : ''} />
+                <span>Refresh</span>
+              </button>
+            }
+            bodyClassName="p-0"
           >
-            <WuiIcon type="refresh" size="s" className={loading ? 'animate-spin' : ''} />
-            <span>Refresh</span>
-          </button>
-        }
-        bodyClassName="p-0"
-      >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[12px]">
             <thead>
@@ -343,8 +381,19 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
       {/* History of Past Requests */}
       {pastRequests.length > 0 && (
         <WuiPanel
-          title={`Enrollment history (${pastRequests.length})`}
+          title={`Enrollment history (${visiblePastRequests.length} dari ${pastRequests.length})`}
           accentColor="#007871"
+          right={
+            pastRequests.length > 10 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllHistory((v) => !v)}
+                className="text-[12px] text-[#006BB4] hover:underline font-medium cursor-pointer"
+              >
+                {showAllHistory ? 'Tampilkan 10 terbaru' : `Tampilkan semua (${pastRequests.length})`}
+              </button>
+            ) : undefined
+          }
           bodyClassName="p-0"
         >
           <div className="overflow-x-auto">
@@ -360,7 +409,7 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E9EDF3]">
-                {pastRequests.slice(0, 10).map((r) => (
+                {visiblePastRequests.map((r) => (
                   <tr key={r.id} className="hover:bg-[#FAFBFD] text-[#535966]">
                     <td className="py-2 px-4 font-medium text-[#1A1C21]">{r.hostname}</td>
                     <td className="py-2 px-4 uppercase text-[11px]">{r.os}</td>
@@ -387,17 +436,25 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
           </div>
         </WuiPanel>
       )}
+        </>
+      )}
 
       {/* Modal Konfirmasi Persetujuan (Approve Modal) */}
       {selectedReq && (
         <WuiModal
           title="Konfirmasi Persetujuan Agent"
-          onClose={() => setSelectedReq(null)}
+          onClose={() => {
+            setSelectedReq(null);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setSelectedReq(null)}
+                onClick={() => {
+                  setSelectedReq(null);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#F5F7FA] cursor-pointer"
               >
                 Batal
@@ -419,6 +476,7 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
           }
         >
           <div className="space-y-3 text-[12.5px]">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <div className="p-3 bg-[#FAFBFD] rounded-[4px] border border-[#D3DAE6] text-[12px] space-y-1">
               <div>
                 <span className="text-[#69707D]">Hostname: </span>
@@ -469,12 +527,18 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
       {rejectTarget && (
         <WuiModal
           title="Tolak Pendaftaran Agent"
-          onClose={() => setRejectTarget(null)}
+          onClose={() => {
+            setRejectTarget(null);
+            setModalError(null);
+          }}
           footer={
             <>
               <button
                 type="button"
-                onClick={() => setRejectTarget(null)}
+                onClick={() => {
+                  setRejectTarget(null);
+                  setModalError(null);
+                }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#F5F7FA] cursor-pointer"
               >
                 Batal
@@ -492,6 +556,7 @@ export function AgentDeploymentView({ onBackToAgents, userRole = 'viewer' }: Age
           }
         >
           <div className="space-y-3">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <p className="text-[12px] text-[#535966] leading-relaxed">
               Apakah Anda yakin ingin menolak permohonan pendaftaran dari host{' '}
               <strong className="text-[#1A1C21] font-mono">{rejectTarget.hostname}</strong>?

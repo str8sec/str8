@@ -9,6 +9,10 @@ interface PaginationProps {
   total: number;
   rowsPerPage: number;
   rowsOptions?: number[];
+  /** Batas maksimum baris saat memilih opsi All (misal 500). */
+  maxAllCap?: number;
+  /** Jumlah baris yang benar-benar tampil pada halaman saat ini. */
+  visibleCount?: number;
   onPageChange: (page: number) => void;
   onRowsChange: (rows: number) => void;
 }
@@ -20,14 +24,23 @@ export const Pagination = React.memo(function Pagination({
   total,
   rowsPerPage,
   rowsOptions = [10, 25, 50],
+  maxAllCap,
+  visibleCount,
   onPageChange,
   onRowsChange,
 }: PaginationProps) {
   const isAll = rowsPerPage <= 0;
   const effectivePageCount = isAll ? 1 : Math.max(1, pageCount);
   const safePage = Math.min(page, Math.max(0, effectivePageCount - 1));
+  const allShown =
+    visibleCount !== undefined
+      ? visibleCount
+      : maxAllCap !== undefined
+        ? Math.min(total, maxAllCap)
+        : total;
+  const isCapped = isAll && total > allShown;
   const from = total === 0 ? 0 : isAll ? 1 : safePage * rowsPerPage + 1;
-  const to = isAll ? total : Math.min(safePage * rowsPerPage + rowsPerPage, total);
+  const to = isAll ? allShown : Math.min(safePage * rowsPerPage + rowsPerPage, total);
 
   return (
     <div className="flex items-center justify-between mt-3 text-[12px] text-[#5A626F]">
@@ -43,12 +56,13 @@ export const Pagination = React.memo(function Pagination({
         >
           {rowsOptions.map((n) => (
             <option key={n} value={n}>
-              {n <= 0 ? 'All' : n}
+              {n <= 0 ? (maxAllCap ? `All (maks ${maxAllCap})` : 'All') : n}
             </option>
           ))}
         </select>
         <span>
-          {from}-{to} dari {total}
+          {from.toLocaleString('en-US')}-{to.toLocaleString('en-US')} dari {total.toLocaleString('en-US')}
+          {isCapped ? ` (maks ${maxAllCap ?? allShown} ditampilkan)` : ''}
         </span>
       </div>
 

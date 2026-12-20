@@ -42,8 +42,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: string;
       scriptLabel: string;
       binHref: string;
+      binFileName: string;
       binLabel: string;
       altBinHref?: string;
+      altBinFileName?: string;
       altBinLabel?: string;
     }
   > = {
@@ -53,8 +55,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'install-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
+      binFileName: 'soar-agent',
       binLabel: 'soar-agent (Linux x86_64)',
       altBinHref: '/api/installer/download/soar-agent-linux-arm64',
+      altBinFileName: 'soar-agent-linux-arm64',
       altBinLabel: 'soar-agent-linux-arm64 (Linux ARM64)',
     },
     windows: {
@@ -63,6 +67,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'Get-ScheduledTask -TaskName "SOAR Agent"',
       scriptLabel: 'install-soar-agent.ps1',
       binHref: '/api/installer/download/soar-agent.exe',
+      binFileName: 'soar-agent.exe',
       binLabel: 'soar-agent.exe (Windows x64)',
     },
     macos: {
@@ -71,8 +76,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'install-soar-agent-macos.sh',
       binHref: '/api/installer/download/soar-agent-macos-arm64',
+      binFileName: 'soar-agent-macos-arm64',
       binLabel: 'soar-agent-macos-arm64 (Apple Silicon)',
       altBinHref: '/api/installer/download/soar-agent-macos-x86_64',
+      altBinFileName: 'soar-agent-macos-x86_64',
       altBinLabel: 'soar-agent-macos-x86_64 (Intel)',
     },
   };
@@ -85,8 +92,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: string;
       scriptLabel: string;
       binHref: string;
+      binFileName: string;
       binLabel: string;
       altBinHref?: string;
+      altBinFileName?: string;
       altBinLabel?: string;
     }
   > = {
@@ -96,8 +105,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'update-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
+      binFileName: 'soar-agent',
       binLabel: 'soar-agent (Linux x86_64)',
       altBinHref: '/api/installer/download/soar-agent-linux-arm64',
+      altBinFileName: 'soar-agent-linux-arm64',
       altBinLabel: 'soar-agent-linux-arm64 (Linux ARM64)',
     },
     windows: {
@@ -106,6 +117,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'Get-ScheduledTask -TaskName "SOAR Agent"',
       scriptLabel: 'update-soar-agent.ps1',
       binHref: '/api/installer/download/soar-agent.exe',
+      binFileName: 'soar-agent.exe',
       binLabel: 'soar-agent.exe (Windows x64)',
     },
     macos: {
@@ -114,8 +126,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'update-soar-agent-macos.sh',
       binHref: '/api/installer/download/soar-agent-macos-arm64',
+      binFileName: 'soar-agent-macos-arm64',
       binLabel: 'soar-agent-macos-arm64 (Apple Silicon)',
       altBinHref: '/api/installer/download/soar-agent-macos-x86_64',
+      altBinFileName: 'soar-agent-macos-x86_64',
       altBinLabel: 'soar-agent-macos-x86_64 (Intel)',
     },
   };
@@ -182,24 +196,22 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
           <div className="flex-1 min-w-0 pb-2 space-y-3">
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
-                Select the operating system
+                Pilih sistem operasi target
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
                   ? 'Pilih platform target endpoint yang akan dihubungkan ke str8 Control Plane.'
-                  : 'Pilih sistem operasi endpoint yang ingin diperbarui biner agennya.'}
+                  : 'Pilih sistem operasi endpoint yang ingin diperbarui biner agent-nya.'}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Sistem operasi target">
               {OS_CARDS.map((card) => {
                 const selected = targetOs === card.id;
                 return (
-                  <button
+                  <label
                     key={card.id}
-                    type="button"
-                    onClick={() => setTargetOs(card.id)}
-                    className={`text-left p-3 rounded-[4px] border transition-colors cursor-pointer flex items-start gap-2.5 ${
+                    className={`text-left p-3 rounded-[4px] border transition-colors cursor-pointer flex items-start gap-2.5 focus-within:ring-2 focus-within:ring-[#006BB4] ${
                       selected
                         ? 'border-[#006BB4] bg-[#F4F9FD] ring-1 ring-[#006BB4]'
                         : 'border-[#D3DAE6] bg-white hover:border-[#98A2B3]'
@@ -208,10 +220,10 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                     <input
                       type="radio"
                       name="str8-agent-os"
+                      value={card.id}
                       checked={selected}
                       onChange={() => setTargetOs(card.id)}
-                      className="mt-1 accent-[#006BB4] pointer-events-none"
-                      tabIndex={-1}
+                      className="mt-1 accent-[#006BB4] cursor-pointer"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#1A1C21]">
@@ -222,7 +234,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                         {card.sub}
                       </div>
                     </div>
-                  </button>
+                  </label>
                 );
               })}
             </div>
@@ -239,8 +251,8 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
                 {mode === 'install'
-                  ? 'Server address & enrollment policy'
-                  : 'Server address & token policy'}
+                  ? 'Alamat server & kebijakan enrollment'
+                  : 'Alamat server & kebijakan token'}
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
@@ -250,7 +262,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl text-[12px]">
               <div>
-                <div className="text-[#535966] font-medium mb-1">Server address</div>
+                <div className="text-[#535966] font-medium mb-1">Alamat Server</div>
                 <div className="h-8 px-3 bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px] flex items-center font-mono text-[#1A1C21]">
                   {serverDisplay}
                 </div>
@@ -279,8 +291,8 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
                 {mode === 'install'
-                  ? 'Remember to run the command as administrator'
-                  : 'Run update command as administrator'}
+                  ? 'Jalankan perintah instalasi sebagai administrator'
+                  : 'Jalankan perintah pembaruan sebagai administrator'}
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
@@ -302,6 +314,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                       ? `/api/enroll/script?os=${targetOs}&action=update`
                       : `/api/enroll/script?os=${targetOs}`
                   }
+                  download={activeCommandsByOs[targetOs].scriptLabel}
                   className="text-[#006BB4] hover:underline font-mono text-[11.5px] inline-flex items-center gap-1"
                 >
                   <WuiIcon type="download" size="s" />
@@ -309,6 +322,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                 </a>
                 <a
                   href={activeCommandsByOs[targetOs].binHref}
+                  download={activeCommandsByOs[targetOs].binFileName}
                   className="text-[#006BB4] hover:underline font-mono text-[11.5px] inline-flex items-center gap-1"
                 >
                   <WuiIcon type="download" size="s" />
@@ -317,6 +331,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                 {activeCommandsByOs[targetOs].altBinHref && (
                   <a
                     href={activeCommandsByOs[targetOs].altBinHref}
+                    download={activeCommandsByOs[targetOs].altBinFileName}
                     className="text-[#006BB4] hover:underline font-mono text-[11.5px] inline-flex items-center gap-1"
                   >
                     <WuiIcon type="download" size="s" />
@@ -337,8 +352,8 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
                 {mode === 'install'
-                  ? 'Approve and verify agent connection'
-                  : 'Verify updated agent connection'}
+                  ? 'Setujui (Approve) dan verifikasi koneksi agent'
+                  : 'Verifikasi koneksi agent setelah pembaruan'}
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'

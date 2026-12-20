@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
-import { WuiHealth, WuiPanel } from '../wui/WuiPrimitives';
+import { WuiCallOut, WuiHealth, WuiModal, WuiPanel } from '../wui/WuiPrimitives';
 import { formatTimestamp } from '@/lib/fleet';
 import { postCommand } from '@/lib/commands';
+import { copyTextToClipboard } from '@/lib/clipboard';
 
 export interface CommandRecord {
   id: string;
@@ -86,32 +87,78 @@ export function CommandQueueHistoryPanel({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [actionFilter, setActionFilter] = useState<string>('all');
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pollingStopped, setPollingStopped] = useState<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(() => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const load = useCallback((isManual = false) => {
+    if (!isManual && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     const params = new URLSearchParams();
     if (agentIdFilter) params.set('agent_id', agentIdFilter);
     if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter);
     if (actionFilter && actionFilter !== 'all') params.set('action', actionFilter);
     params.set('limit', compact ? '25' : '100');
 
-    fetch(`/api/commands/history?${params.toString()}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d) {
-          setCommands(Array.isArray(d.commands) ? d.commands : []);
-          setCounts(d.counts || {});
+    fetch(`/api/commands/history?${params.toString()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (r.status === 401 || r.status === 403) {
+          setPollingStopped(true);
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              (r.status === 401
+                ? 'Sesi berakhir. Silakan muat ulang atau login kembali untuk melihat riwayat command.'
+                : 'Akses ditolak untuk melihat riwayat command queue.')
+          );
+          return;
         }
+        if (!r.ok || !d) {
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              `Gagal memuat riwayat command queue (HTTP ${r.status}).`
+          );
+          return;
+        }
+        setPollingStopped(false);
+        setLoadError(null);
+        setCommands(Array.isArray(d.commands) ? d.commands : []);
+        setCounts(d.counts || {});
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setLoadError(
+          err instanceof Error && err.message
+            ? `Gagal memuat riwayat command: ${err.message}`
+            : 'Tidak dapat menghubungi endpoint command queue.'
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
   }, [agentIdFilter, statusFilter, actionFilter, compact]);
 
   useEffect(() => {
-    load();
-    const id = setInterval(load, 15000);
-    return () => clearInterval(id);
+    load(true);
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [load]);
+
+  useEffect(() => {
+    if (pollingStopped) return;
+    const id = setInterval(() => load(false), 15000);
+    return () => clearInterval(id);
+  }, [load, pollingStopped]);
+
+  const tableColSpan = agentIdFilter ? 7 : 8;
 
   return (
     <div className="space-y-3 text-[12px]">
@@ -155,13 +202,15 @@ export function CommandQueueHistoryPanel({
           </select>
           <button
             type="button"
-            onClick={load}
+            onClick={() => load(true)}
             className="px-2.5 py-1 rounded-[4px] border border-[#D3DAE6] text-[11px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
           >
             Muat ulang
           </button>
         </div>
       </div>
+
+      {loadError && <WuiCallOut tone="danger">{loadError}</WuiCallOut>}
 
       <div className="overflow-x-auto border border-[#D3DAE6] rounded-[4px] bg-white">
         <table className="w-full text-left text-[11.5px]">
@@ -180,13 +229,13 @@ export function CommandQueueHistoryPanel({
           <tbody className="divide-y divide-[#EBEFF5]">
             {loading && commands.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-6 text-center text-[#8A94A6]">
+                <td colSpan={tableColSpan} className="py-6 text-center text-[#8A94A6]">
                   Memuat riwayat command queue...
                 </td>
               </tr>
             ) : commands.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-6 text-center text-[#8A94A6]">
+                <td colSpan={tableColSpan} className="py-6 text-center text-[#8A94A6]">
                   Belum ada riwayat perintah Active Response untuk filter ini.
                 </td>
               </tr>
@@ -244,30 +293,72 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
   const [total, setTotal] = useState<number>(0);
   const [search, setSearch] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pollingStopped, setPollingStopped] = useState<boolean>(false);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<QuarantinedFileRecord | null>(null);
   const [feedback, setFeedback] = useState<{ key: string; text: string; ok: boolean } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(() => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    fetch('/api/quarantine?limit=200', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d) {
-          setFiles(Array.isArray(d.files) ? d.files : []);
-          setTotal(typeof d.total === 'number' ? d.total : 0);
+  const load = useCallback((isManual = false) => {
+    if (!isManual && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    fetch('/api/quarantine?limit=200', { cache: 'no-store', signal: controller.signal })
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (r.status === 401 || r.status === 403) {
+          setPollingStopped(true);
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              (r.status === 401
+                ? 'Sesi berakhir. Silakan login ulang untuk melihat Quarantine Vault.'
+                : 'Akses ditolak untuk melihat Quarantine Vault.')
+          );
+          return;
         }
+        if (!r.ok || !d) {
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              `Gagal memuat Quarantine Vault (HTTP ${r.status}).`
+          );
+          return;
+        }
+        setPollingStopped(false);
+        setLoadError(null);
+        setFiles(Array.isArray(d.files) ? d.files : []);
+        setTotal(typeof d.total === 'number' ? d.total : 0);
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setLoadError(
+          err instanceof Error && err.message
+            ? `Gagal memuat Quarantine Vault: ${err.message}`
+            : 'Tidak dapat menghubungi endpoint Quarantine Vault.'
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
-    load();
-    const id = setInterval(load, 20000);
-    return () => clearInterval(id);
+    load(true);
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [load]);
 
-  const handleRestore = async (rec: QuarantinedFileRecord) => {
+  useEffect(() => {
+    if (pollingStopped) return;
+    const id = setInterval(() => load(false), 20000);
+    return () => clearInterval(id);
+  }, [load, pollingStopped]);
+
+  const executeRestore = async (rec: QuarantinedFileRecord) => {
     const rowKey = `${rec.agent_id}:${rec.target}`;
     setRestoringKey(rowKey);
     setFeedback(null);
@@ -285,13 +376,15 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
       }
       const cmdStatus =
         typeof body?.status === 'string' && body.status ? body.status : 'queued';
+      setRestoreTarget(null);
       setFeedback({
         key: rowKey,
         ok: true,
         text: `Perintah pulihkan dikirim ke agent ${rec.agent_id} (${cmdStatus}).`,
       });
-      setTimeout(load, 2500);
+      setTimeout(() => load(true), 2500);
     } catch (err) {
+      setRestoreTarget(null);
       setFeedback({
         key: rowKey,
         ok: false,
@@ -329,12 +422,14 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
         </div>
         <button
           type="button"
-          onClick={load}
+          onClick={() => load(true)}
           className="px-2.5 py-1 rounded-[4px] border border-[#D3DAE6] text-[11px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
         >
           Muat ulang
         </button>
       </div>
+
+      {loadError && <WuiCallOut tone="danger">{loadError}</WuiCallOut>}
 
       {feedback && (
         <div
@@ -399,7 +494,7 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
                         <button
                           type="button"
                           disabled={restoringKey === rowKey}
-                          onClick={() => handleRestore(f)}
+                          onClick={() => setRestoreTarget(f)}
                           className="text-[11px] font-medium text-[#006BB4] border border-[#B8D5E5] bg-[#F0F7FC] hover:bg-[#E1EFF8] px-2 py-0.5 rounded-[4px] disabled:opacity-50 cursor-pointer"
                         >
                           {restoringKey === rowKey ? 'Mengirim...' : 'Pulihkan'}
@@ -415,70 +510,215 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
           </tbody>
         </table>
       </div>
+
+      {restoreTarget && (
+        <WuiModal
+          title={
+            <>
+              <WuiIcon type="alert" size="m" className="text-[#B25E09]" />
+              <span>Konfirmasi Pemulihan Berkas Karantina</span>
+            </>
+          }
+          onClose={() => {
+            if (!restoringKey) setRestoreTarget(null);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={Boolean(restoringKey)}
+                onClick={() => setRestoreTarget(null)}
+                className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(restoringKey)}
+                onClick={() => executeRestore(restoreTarget)}
+                className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#B25E09] hover:bg-[#914C07] transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {restoringKey ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
+                <span>Ya, Pulihkan Berkas</span>
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[12px] text-[#535966]">
+            <WuiCallOut tone="warning">
+              Memulihkan berkas dari Quarantine Vault akan mengembalikan berkas tersebut ke lokasi aslinya di endpoint dan dapat kembali dieksekusi jika benar-benar berbahaya. Pastikan berkas ini telah terverifikasi sebagai false positive.
+            </WuiCallOut>
+            <div className="p-2.5 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] space-y-1 text-[#1A1C21]">
+              <div>
+                <span className="text-[#69707D]">Agent:</span> {restoreTarget.agent_id}
+                {restoreTarget.agent_name ? ` (${restoreTarget.agent_name})` : ''}
+              </div>
+              <div className="break-all">
+                <span className="text-[#69707D]">Path:</span> {restoreTarget.target}
+              </div>
+              <div>
+                <span className="text-[#69707D]">Command ID:</span> {restoreTarget.command_id}
+              </div>
+            </div>
+          </div>
+        </WuiModal>
+      )}
     </div>
   );
 }
 
 export function AuditTrailPanel() {
   const [logs, setLogs] = useState<AuditRecord[]>([]);
-  const [chainValid, setChainValid] = useState<boolean>(true);
+  const [chainValid, setChainValid] = useState<boolean | null>(null);
   const [verifiedCount, setVerifiedCount] = useState<number>(0);
   const [brokenAtId, setBrokenAtId] = useState<number | null>(null);
   const [query, setQuery] = useState<string>('');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [actionFilter, setActionFilter] = useState<string>('all');
   const [actionsList, setActionsList] = useState<{ action: string; count: number }[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [authBlocked, setAuthBlocked] = useState<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(() => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const load = useCallback((force = false) => {
+    if (!force && authBlocked) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     const params = new URLSearchParams();
     params.set('verify', '1');
     params.set('limit', '150');
     if (actionFilter && actionFilter !== 'all') params.set('action', actionFilter);
-    if (query.trim()) params.set('q', query.trim());
+    if (debouncedQuery) params.set('q', debouncedQuery);
 
-    fetch(`/api/audit?${params.toString()}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d) {
-          setLogs(Array.isArray(d.logs) ? d.logs : []);
-          setChainValid(Boolean(d.chain_valid));
-          setVerifiedCount(Number(d.verified_count || 0));
-          setBrokenAtId(d.broken_at_id ?? null);
-          if (Array.isArray(d.actions)) setActionsList(d.actions);
+    fetch(`/api/audit?${params.toString()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (r.status === 401 || r.status === 403) {
+          setAuthBlocked(true);
+          setChainValid(null);
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              (r.status === 401
+                ? 'Sesi berakhir. Silakan login ulang untuk memverifikasi audit trail.'
+                : 'Akses ditolak untuk melihat audit trail.')
+          );
+          return;
         }
+        if (!r.ok || !d) {
+          setChainValid(null);
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              `Gagal memverifikasi audit trail (HTTP ${r.status}).`
+          );
+          return;
+        }
+        setAuthBlocked(false);
+        setLoadError(null);
+        setLogs(Array.isArray(d.logs) ? d.logs : []);
+        setChainValid(typeof d.chain_valid === 'boolean' ? d.chain_valid : null);
+        setVerifiedCount(Number(d.verified_count || 0));
+        setBrokenAtId(d.broken_at_id ?? null);
+        if (Array.isArray(d.actions)) setActionsList(d.actions);
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [actionFilter, query]);
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setChainValid(null);
+        setLoadError(
+          err instanceof Error && err.message
+            ? `Gagal memuat audit trail: ${err.message}`
+            : 'Tidak dapat menghubungi server untuk verifikasi audit trail.'
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+  }, [actionFilter, debouncedQuery, authBlocked]);
 
   useEffect(() => {
-    load();
+    load(false);
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [load]);
+
+  const bannerState: 'loading' | 'error' | 'valid' | 'tampered' = loadError
+    ? 'error'
+    : chainValid === true
+      ? 'valid'
+      : chainValid === false
+        ? 'tampered'
+        : 'loading';
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-[#D3DAE6] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <WuiIcon
-            type={chainValid ? 'checkInCircleFilled' : 'crossInCircleFilled'}
-            size="m"
-            className={chainValid ? 'text-[#017D73]' : 'text-[#BD271E]'}
-          />
-          <div>
-            <div className="text-[13px] font-semibold text-[#1A1C21]">
-              {chainValid
-                ? 'Integritas Audit Trail Terverifikasi (SHA-256 Hash Chain OK)'
-                : `Peringatan Integritas: Rantai Hash Rusak pada Entri #${brokenAtId}`}
-            </div>
-            <div className="text-[11.5px] text-[#535966]">
-              {verifiedCount} entri berantai diverifikasi dari anchor GENESIS. Setiap perubahan database tanpa otorisasi memutus rantai hash.
+      {bannerState === 'error' ? (
+        <WuiCallOut tone="danger" title="Verifikasi Integritas Audit Trail Gagal">
+          {loadError}
+        </WuiCallOut>
+      ) : (
+        <div
+          className={`border rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-4 ${
+            bannerState === 'tampered'
+              ? 'bg-[#FDF5F5] border-[#F3C5C3]'
+              : 'bg-white border-[#D3DAE6]'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            {bannerState === 'loading' ? (
+              <WuiIcon type="refresh" size="m" className="text-[#006BB4] animate-spin" />
+            ) : (
+              <WuiIcon
+                type={bannerState === 'valid' ? 'checkInCircleFilled' : 'crossInCircleFilled'}
+                size="m"
+                className={bannerState === 'valid' ? 'text-[#017D73]' : 'text-[#BD271E]'}
+              />
+            )}
+            <div>
+              <div className="text-[13px] font-semibold text-[#1A1C21]">
+                {bannerState === 'loading'
+                  ? 'Memverifikasi Integritas Audit Trail (SHA-256 Hash Chain)...'
+                  : bannerState === 'valid'
+                    ? 'Integritas Audit Trail Terverifikasi (SHA-256 Hash Chain OK)'
+                    : `Peringatan Integritas: Rantai Hash Rusak pada Entri #${brokenAtId ?? '?'}`}
+              </div>
+              <div className="text-[11.5px] text-[#535966]">
+                {bannerState === 'loading'
+                  ? 'Menunggu hasil verifikasi rantai hash dari server.'
+                  : `${verifiedCount} entri berantai diverifikasi dari anchor GENESIS. Setiap perubahan database tanpa otorisasi memutus rantai hash.`}
+              </div>
             </div>
           </div>
+          <WuiHealth
+            tone={
+              bannerState === 'valid'
+                ? 'success'
+                : bannerState === 'tampered'
+                  ? 'danger'
+                  : 'default'
+            }
+          >
+            {bannerState === 'loading'
+              ? 'Memverifikasi...'
+              : bannerState === 'valid'
+                ? `Verified (${verifiedCount} blocks)`
+                : 'Tamper Detected'}
+          </WuiHealth>
         </div>
-        <WuiHealth tone={chainValid ? 'success' : 'danger'}>
-          {chainValid ? `Verified (${verifiedCount} blocks)` : 'Tamper Detected'}
-        </WuiHealth>
-      </div>
+      )}
 
       <WuiPanel
         title="Centralized SOC Audit Trail"
@@ -505,7 +745,12 @@ export function AuditTrailPanel() {
             />
             <button
               type="button"
-              onClick={load}
+              onClick={() => {
+                setLoading(true);
+                setChainValid(null);
+                setLoadError(null);
+                load(true);
+              }}
               className="h-7 px-2.5 rounded border border-[#D3DAE6] text-[11.5px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
             >
               Verifikasi Ulang
@@ -589,35 +834,54 @@ export function AuditTrailPanel() {
   );
 }
 
+function buildTokenUpdateCommand(token: string, agentOs?: string): { label: string; command: string } {
+  const osLower = String(agentOs || '').toLowerCase();
+  if (osLower.includes('win')) {
+    return {
+      label: 'Perbarui di endpoint Windows (PowerShell Admin):',
+      command: `Set-Content -Path 'C:\\ProgramData\\soar-agent\\fleet.token' -Value '${token}' -NoNewline; Stop-ScheduledTask -TaskName 'SOAR Agent' -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName 'SOAR Agent'`,
+    };
+  }
+  if (osLower.includes('mac') || osLower.includes('darwin')) {
+    return {
+      label: 'Perbarui di endpoint macOS (Terminal sudo):',
+      command: `printf '%s\\n' '${token}' | sudo tee /etc/soar-agent/fleet.token >/dev/null && sudo launchctl kickstart -k system/io.soar.agent`,
+    };
+  }
+  return {
+    label: 'Perbarui di endpoint Linux (systemd):',
+    command: `printf '%s\\n' '${token}' | sudo tee /etc/soar-agent/fleet.token >/dev/null && sudo systemctl restart soar-agent`,
+  };
+}
+
 export function AgentCredentialLifecyclePanel({
   agentId,
   agentName,
+  agentOs,
   canManage,
   onRevoked,
 }: {
   agentId: string;
   agentName: string;
+  agentOs?: string;
   canManage: boolean;
   onRevoked?: () => void;
 }) {
   const [rotatedToken, setRotatedToken] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string>('');
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [rotateModalOpen, setRotateModalOpen] = useState<boolean>(false);
+  const [revokeModalOpen, setRevokeModalOpen] = useState<boolean>(false);
+  const [revokeReason, setRevokeReason] = useState<string>('Token compromised / decommissioned');
+  const [modalError, setModalError] = useState<string | null>(null);
 
   if (!canManage) return null;
 
-  async function handleRotate() {
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(
-        `Rotasi poll_token untuk agent ${agentId} (${agentName})? Token lama akan langsung tidak berlaku.`
-      )
-    ) {
-      return;
-    }
+  async function executeRotate() {
     setBusy(true);
-    setStatusMsg('Membuat poll_token baru...');
+    setModalError(null);
     setRotatedToken(null);
     try {
       const res = await fetch('/api/enroll', {
@@ -625,31 +889,28 @@ export function AgentCredentialLifecyclePanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'rotate', agent_id: agentId }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.result?.poll_token) {
         setRotatedToken(data.result.poll_token);
-        setStatusMsg('Token berhasil dirotasi. Simpan token di bawah ini ke endpoint.');
+        setRotateModalOpen(false);
+        setStatusMsg({
+          ok: true,
+          text: 'Token berhasil dirotasi. Simpan token di bawah ini ke endpoint.',
+        });
       } else {
-        setStatusMsg(`Gagal rotasi: ${data.error || res.status}`);
+        setModalError(`Gagal rotasi: ${data.error || `HTTP ${res.status}`}`);
       }
     } catch {
-      setStatusMsg('Gagal menghubungi server.');
+      setModalError('Gagal menghubungi server.');
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleRevoke() {
-    const reason =
-      typeof window !== 'undefined'
-        ? window.prompt(
-            `Cabut akses (revoke) poll_token untuk agent ${agentId} (${agentName})? Masukkan alasan singkat:`,
-            'Token compromised / decommissioned'
-          )
-        : null;
-    if (reason === null) return;
+  async function executeRevoke(e: React.FormEvent) {
+    e.preventDefault();
     setBusy(true);
-    setStatusMsg('Mencabut token agent...');
+    setModalError(null);
     setRotatedToken(null);
     try {
       const res = await fetch('/api/enroll', {
@@ -658,23 +919,29 @@ export function AgentCredentialLifecyclePanel({
         body: JSON.stringify({
           action: 'revoke',
           agent_id: agentId,
-          reason,
+          reason: revokeReason.trim() || 'Revoked by administrator',
           remove_heartbeat: true,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        setStatusMsg(`Akses agent ${agentId} telah dicabut (revoked) dan antrean command dibatalkan.`);
+        setRevokeModalOpen(false);
+        setStatusMsg({
+          ok: true,
+          text: `Akses agent ${agentId} telah dicabut (revoked) dan antrean command dibatalkan.`,
+        });
         onRevoked?.();
       } else {
-        setStatusMsg(`Gagal mencabut token: ${data.error || res.status}`);
+        setModalError(`Gagal mencabut token: ${data.error || `HTTP ${res.status}`}`);
       }
     } catch {
-      setStatusMsg('Gagal menghubungi server.');
+      setModalError('Gagal menghubungi server.');
     } finally {
       setBusy(false);
     }
   }
+
+  const updateCmd = rotatedToken ? buildTokenUpdateCommand(rotatedToken, agentOs) : null;
 
   return (
     <div className="space-y-3 text-[12px]">
@@ -687,7 +954,10 @@ export function AgentCredentialLifecyclePanel({
           <button
             type="button"
             disabled={busy}
-            onClick={handleRotate}
+            onClick={() => {
+              setModalError(null);
+              setRotateModalOpen(true);
+            }}
             className="px-3 py-1.5 rounded-[4px] border border-[#006BB4] text-[#006BB4] hover:bg-[#EBF5FB] text-[11.5px] font-medium transition cursor-pointer disabled:opacity-50"
           >
             Rotate Poll Token
@@ -695,7 +965,11 @@ export function AgentCredentialLifecyclePanel({
           <button
             type="button"
             disabled={busy}
-            onClick={handleRevoke}
+            onClick={() => {
+              setModalError(null);
+              setRevokeReason('Token compromised / decommissioned');
+              setRevokeModalOpen(true);
+            }}
             className="px-3 py-1.5 rounded-[4px] border border-[#BD271E] text-[#BD271E] hover:bg-[#FDF3F2] text-[11.5px] font-medium transition cursor-pointer disabled:opacity-50"
           >
             Revoke Agent Access
@@ -704,36 +978,144 @@ export function AgentCredentialLifecyclePanel({
       </div>
 
       {statusMsg && (
-        <div className="text-[11.5px] text-[#1A1C21] bg-[#FAFBFD] border border-[#D3DAE6] rounded px-3 py-2">
-          {statusMsg}
-        </div>
+        <WuiCallOut tone={statusMsg.ok ? 'success' : 'danger'}>
+          {statusMsg.text}
+        </WuiCallOut>
       )}
 
-      {rotatedToken && (
+      {rotatedToken && updateCmd && (
         <div className="p-3 rounded-[4px] bg-[#FEF6E8] border border-[#F5D9A8] space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11.5px] font-semibold text-[#935E00]">
               Token Baru (Hanya Ditampilkan Sekali):
             </span>
             <button
               type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(rotatedToken);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
+              onClick={async () => {
+                setCopyError(null);
+                const ok = await copyTextToClipboard(rotatedToken);
+                if (ok) {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                } else {
+                  setCopyError('Clipboard tidak tersedia. Salin token secara manual dari kotak di bawah.');
+                }
               }}
               className="px-2 py-0.5 rounded bg-white border border-[#D3DAE6] text-[11px] font-medium text-[#1A1C21] cursor-pointer"
             >
               {copied ? 'Tersalin' : 'Salin Token'}
             </button>
           </div>
+          {copyError && (
+            <div className="text-[11px] text-[#BD271E]">{copyError}</div>
+          )}
           <div className="font-mono text-[11.5px] bg-white border border-[#D3DAE6] rounded px-2.5 py-1.5 break-all select-all">
             {rotatedToken}
           </div>
-          <div className="text-[11px] text-[#535966] font-mono">
-            Perbarui di endpoint: <code>printf &apos;%s\n&apos; &apos;{rotatedToken}&apos; | sudo tee /etc/soar-agent/fleet.token &gt;/dev/null &amp;&amp; sudo systemctl restart soar-agent</code>
+          <div className="text-[11px] text-[#535966] space-y-1">
+            <div>{updateCmd.label}</div>
+            <div className="font-mono bg-white border border-[#D3DAE6] rounded px-2.5 py-1.5 break-all select-all text-[#1A1C21]">
+              {updateCmd.command}
+            </div>
           </div>
         </div>
+      )}
+
+      {rotateModalOpen && (
+        <WuiModal
+          title={
+            <>
+              <WuiIcon type="refresh" size="m" className="text-[#006BB4]" />
+              <span>Konfirmasi Rotasi Poll Token</span>
+            </>
+          }
+          onClose={() => {
+            if (!busy) setRotateModalOpen(false);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRotateModalOpen(false)}
+                className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={executeRotate}
+                className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#006BB4] hover:bg-[#00538C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {busy ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
+                <span>Rotasi Token</span>
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[12px] text-[#535966]">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
+            <p className="leading-relaxed">
+              Rotasi <code className="font-mono text-[#1A1C21]">poll_token</code> untuk agent{' '}
+              <strong className="text-[#1A1C21]">{agentName} ({agentId})</strong>? Token lama akan langsung tidak berlaku dan Anda perlu memperbarui berkas token di endpoint.
+            </p>
+          </div>
+        </WuiModal>
+      )}
+
+      {revokeModalOpen && (
+        <WuiModal
+          title={
+            <>
+              <WuiIcon type="alert" size="m" className="text-[#BD271E]" />
+              <span>Cabut Akses Agent (Revoke)</span>
+            </>
+          }
+          onClose={() => {
+            if (!busy) setRevokeModalOpen(false);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRevokeModalOpen(false)}
+                className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form={`revoke-agent-form-${agentId}`}
+                disabled={busy}
+                className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#BD271E] hover:bg-[#9E1F18] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {busy ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
+                <span>Cabut Akses</span>
+              </button>
+            </>
+          }
+        >
+          <form id={`revoke-agent-form-${agentId}`} onSubmit={executeRevoke} className="space-y-3 text-[12px]">
+            {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
+            <p className="text-[#535966] leading-relaxed">
+              Cabut akses <code className="font-mono text-[#1A1C21]">poll_token</code> untuk agent{' '}
+              <strong className="text-[#1A1C21]">{agentName} ({agentId})</strong>? Agent tidak akan bisa melapor atau menerima command lagi hingga didaftarkan ulang.
+            </p>
+            <div>
+              <label className="block text-[#1A1C21] font-medium mb-1">Alasan Pencabutan</label>
+              <input
+                type="text"
+                required
+                value={revokeReason}
+                onChange={(e) => setRevokeReason(e.target.value)}
+                placeholder="Token compromised / decommissioned"
+                className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] text-[12px] bg-white focus:outline-none focus:border-[#006BB4]"
+              />
+            </div>
+          </form>
+        </WuiModal>
       )}
     </div>
   );
@@ -750,14 +1132,32 @@ export function HitlPendingQueuePanel({
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [busyDid, setBusyDid] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string>('');
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [loadError, setLoadError] = useState<string>('');
+  const [pollingStopped, setPollingStopped] = useState<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(() => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    fetch(`/api/hitl?all=${showHistory ? '1' : '0'}&limit=30`, { cache: 'no-store' })
+  const load = useCallback((isManual = false) => {
+    if (!isManual && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    fetch(`/api/hitl?all=${showHistory ? '1' : '0'}&limit=30`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
       .then(async (r) => {
         const d = await r.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (r.status === 401 || r.status === 403) {
+          setPollingStopped(true);
+          setLoadError(
+            (d && typeof d.error === 'string' && d.error) ||
+              `Akses antrean HITL ditolak atau sesi berakhir (HTTP ${r.status})`
+          );
+          return;
+        }
         if (!r.ok || !d || d.ok === false) {
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
@@ -765,6 +1165,7 @@ export function HitlPendingQueuePanel({
           );
           return;
         }
+        setPollingStopped(false);
         setLoadError('');
         if (Array.isArray(d.decisions)) {
           setDecisions(d.decisions);
@@ -772,22 +1173,31 @@ export function HitlPendingQueuePanel({
         }
       })
       .catch(() => {
-        setLoadError('Tidak dapat menghubungi endpoint antrean HITL.');
+        if (!controller.signal.aborted) {
+          setLoadError('Tidak dapat menghubungi endpoint antrean HITL.');
+        }
       });
   }, [showHistory]);
 
   useEffect(() => {
-    load();
-    const id = setInterval(load, 15000);
-    return () => clearInterval(id);
+    load(true);
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [load]);
+
+  useEffect(() => {
+    if (pollingStopped) return;
+    const id = setInterval(() => load(false), 15000);
+    return () => clearInterval(id);
+  }, [load, pollingStopped]);
 
   async function resolveDecision(
     rec: HitlDecisionRecord,
     action: 'quarantine' | 'sinkhole' | 'false_positive' | 'acknowledged'
   ) {
     setBusyDid(rec.did || rec.hash);
-    setFeedback('');
+    setFeedback(null);
     try {
       const res = await fetch('/api/hitl', {
         method: 'POST',
@@ -800,19 +1210,28 @@ export function HitlPendingQueuePanel({
           note: `Resolved via SOC Web Dashboard (${action})`,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         const arMsg = data.ar_dispatched?.command_id
           ? ` (Command AR ${data.ar_dispatched.command_id} diantrekan ke agent ${rec.agent_id})`
           : '';
-        setFeedback(`Keputusan HITL '${action}' untuk ${rec.filename || rec.filepath} tercatat${arMsg}.`);
-        load();
+        setFeedback({
+          ok: true,
+          text: `Keputusan HITL '${action}' untuk ${rec.filename || rec.filepath} tercatat${arMsg}.`,
+        });
+        load(true);
         onResolved?.();
       } else {
-        setFeedback(`Gagal memproses HITL: ${data.resolved?.error || data.error || res.status}`);
+        setFeedback({
+          ok: false,
+          text: `Gagal memproses HITL: ${data.resolved?.error || data.error || res.status}`,
+        });
       }
     } catch {
-      setFeedback('Gagal menghubungi endpoint HITL.');
+      setFeedback({
+        ok: false,
+        text: 'Gagal menghubungi endpoint HITL.',
+      });
     } finally {
       setBusyDid(null);
     }
@@ -863,7 +1282,7 @@ export function HitlPendingQueuePanel({
           </button>
           <button
             type="button"
-            onClick={load}
+            onClick={() => load(true)}
             className="text-[#535966] hover:text-[#1A1C21] cursor-pointer"
           >
             Refresh
@@ -878,8 +1297,14 @@ export function HitlPendingQueuePanel({
       )}
 
       {feedback && (
-        <div className="px-4 py-2 bg-[#E6F4F3] border-b border-[#B2DFDB] text-[11.5px] text-[#017D73] font-medium">
-          {feedback}
+        <div
+          className={`px-4 py-2 border-b text-[11.5px] font-medium ${
+            feedback.ok
+              ? 'bg-[#E6F4F3] border-[#B2DFDB] text-[#017D73]'
+              : 'bg-[#FCEAE8] border-[#F5C2BC] text-[#BD271E]'
+          }`}
+        >
+          {feedback.text}
         </div>
       )}
 
@@ -903,11 +1328,11 @@ export function HitlPendingQueuePanel({
                 </td>
               </tr>
             ) : (
-              decisions.map((d) => {
+              decisions.map((d, idx) => {
                 const isPending = d.status === 'pending' || d.status === 'escalated';
                 const isBusy = busyDid === (d.did || d.hash);
                 return (
-                  <tr key={`${d.agent_id}-${d.hash}`} className="hover:bg-[#FAFBFD]">
+                  <tr key={d.did || `${d.agent_id}-${d.hash}-${d.created_at || idx}`} className="hover:bg-[#FAFBFD]">
                     <td className="py-2 px-3 font-mono text-[#5A626F]">
                       <div className="font-semibold text-[#1A1C21]">{d.did || d.hash.slice(0, 12)}</div>
                       <div className="text-[10.5px]">{d.created_at ? formatTimestamp(d.created_at) : '-'}</div>

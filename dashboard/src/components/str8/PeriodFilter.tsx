@@ -29,15 +29,25 @@ interface PeriodFilterProps {
 }
 
 function dateInputValue(iso: string | null): string {
-  return iso ? iso.slice(0, 10) : '';
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 /** Awal hari (00:00) / akhir hari (23:59:59) lokal -> ISO. */
 function dayStartIso(date: string): string | null {
-  return date ? new Date(`${date}T00:00:00`).toISOString() : null;
+  if (!date) return null;
+  const d = new Date(`${date}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 function dayEndIso(date: string): string | null {
-  return date ? new Date(`${date}T23:59:59.999`).toISOString() : null;
+  if (!date) return null;
+  const d = new Date(`${date}T23:59:59.999`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 /**

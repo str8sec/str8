@@ -2,14 +2,32 @@
 
 import React, { useMemo, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
-
 import { formatTimestamp, severityLevel, useEventHistory, periodToWindow } from '@/lib/fleet';
-import { PeriodFilter } from './PeriodFilter';
-import { WuiHealth, WuiModal } from '../wui/WuiPrimitives';
-import type { PeriodValue, FleetEvent } from '@/lib/fleet';
+import type { EventHistoryQuery, PeriodValue, FleetEvent } from '@/lib/fleet';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { postCommand } from '@/lib/commands';
+import { useAuth } from '../AuthContext';
+import { PeriodFilter } from './PeriodFilter';
+import { WuiBadge, WuiCallOut, WuiHealth, WuiModal } from '../wui/WuiPrimitives';
 
 const DEFAULT_PERIOD: PeriodValue = { preset: '7d', since: null, until: null };
+
+interface FimDashboardProps {
+  /** Mode tertanam (misal di dalam tab SecurityEventsDashboard). */
+  embedded?: boolean;
+  /** Filter agent awal (opsional). */
+  initialAgentId?: string;
+}
+
+function fileCompositeKey(e: Pick<FleetEvent, 'agent_id' | 'agent' | 'path'>): string {
+  return `${e.agent_id || e.agent || '-'}:${e.path}`;
+}
+
+function isValidFimPath(path?: string): boolean {
+  if (!path) return false;
+  const trimmed = path.trim();
+  return trimmed.length > 0 && trimmed !== '-';
+}
 
 function verdictTextClass(verdict: string): string {
   const v = verdict.trim().toUpperCase().replace(/-/g, '_');
@@ -99,261 +117,271 @@ function resolveFileMetadata(e: FleetEvent | undefined) {
   };
 }
 
-export function FimDashboard() {
-  const [activeSubtab, setActiveSubtab] = useState<'inventory' | 'dashboard' | 'events'>('inventory');
-  const [selectedPath, setSelectedPath] = useState('');
+export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardProps = {}) {
+  const { user } = useAuth();
+  const canWrite = user?.role === 'admin' || user?.role === 'analyst';
+
+  const [selectedFileKey, setSelectedFileKey] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [period, setPeriod] = useState<PeriodValue>(DEFAULT_PERIOD);
+  const [agentFilter, setAgentFilter] = useState<string>(initialAgentId || '');
+  const [prevInitialAgentId, setPrevInitialAgentId] = useState(initialAgentId);
+
+  if (initialAgentId !== prevInitialAgentId) {
+    setPrevInitialAgentId(initialAgentId);
+    setAgentFilter(initialAgentId || '');
+    setSelectedFileKey('');
+  }
+
+  /** Status antrean AR per `${fileKey}:${action}` agar quarantine & restore tidak saling kunci. */
   const [arState, setArState] = useState<Record<string, string>>({});
   const [copiedHash, setCopiedHash] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
+    fileKey: string;
     agentId: string;
     action: 'quarantine' | 'restore';
     target: string;
   } | null>(null);
 
-  const handleCopyHash = (hash: string) => {
+  const handleCopyHash = async (hash: string) => {
     if (!hash || hash === '-') return;
-    try {
-      navigator.clipboard?.writeText(hash);
-      setCopiedHash(true);
-      setTimeout(() => setCopiedHash(false), 2000);
-    } catch {}
+    const ok = await copyTextToClipboard(hash);
+    if (!ok) return;
+    setCopiedHash(true);
+    setTimeout(() => setCopiedHash(false), 2000);
   };
 
   const timeWindow = useMemo(() => periodToWindow(period), [period]);
-  const { events } = useEventHistory(
-    { since: timeWindow.since, until: timeWindow.until, source: 'all', limit: 500 },
-    30000
+  const historyQuery = useMemo<EventHistoryQuery>(
+    () => ({
+      since: timeWindow.since,
+      until: timeWindow.until,
+      agentId: agentFilter || undefined,
+      source: 'all',
+      limit: 500,
+    }),
+    [timeWindow.since, timeWindow.until, agentFilter]
   );
 
-  /** Reset pilihan file + pencarian (tombol X di header detail). */
-  const resetSelection = () => {
-    setSelectedPath('');
-    setSearchTerm('');
-  };
+  const { events, loading, error, refresh } = useEventHistory(historyQuery, 30000);
 
-  /** Buka dialog konfirmasi aksi karantina atau pemulihan ke agent. */
-  function handleQueueAction(
-    agentId: string,
-    action: 'quarantine' | 'restore',
-    target: string
-  ) {
-    setConfirmAction({ agentId, action, target });
-  }
-
-  /** Eksekusi perintah Active Response setelah dikonfirmasi in-app. */
-  async function executeQueuedAction(
-    agentId: string,
-    action: 'quarantine' | 'restore',
-    target: string
-  ) {
-    setConfirmAction(null);
-    setArState((s) => ({ ...s, [target]: 'mengirim...' }));
-    try {
-      const r = await postCommand({ agent_id: agentId, action, target });
-      const j = await r.json();
-      setArState((s) => ({
-        ...s,
-        [target]: r.ok && j.status === 'queued' ? 'queued' : `gagal: ${j.error || r.status}`,
-      }));
-    } catch {
-      setArState((s) => ({ ...s, [target]: 'gagal: jaringan' }));
-    }
-  }
+  // Filter hanya event berbasis file/FIM dengan path valid non-kosong dan bukan '-'
+  const fimEvents = useMemo(
+    () => events.filter((e) => isValidFimPath(e.path)),
+    [events]
+  );
 
   // Satu baris per kombinasi (agent_id, path) unik agar path sama di agent berbeda tidak saling menimpa.
   const files = useMemo(() => {
     const seen = new Map<string, FleetEvent>();
-    events.forEach((e) => {
-      if (!e.path) return;
-      const key = `${e.agent_id || e.agent || '-'}:${e.path}`;
+    for (const e of fimEvents) {
+      const key = fileCompositeKey(e);
       if (!seen.has(key)) {
         seen.set(key, e);
       }
-    });
+    }
     return [...seen.values()];
-  }, [events]);
+  }, [fimEvents]);
 
-  const currentFile = files.find((f) => f.path === selectedPath) || files[0];
+  const filteredFiles = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return files;
+    return files.filter((f) => {
+      const p = (f.path || '').toLowerCase();
+      const ag = (f.agent || '').toLowerCase();
+      const aid = (f.agent_id || '').toLowerCase();
+      return p.includes(q) || ag.includes(q) || aid.includes(q);
+    });
+  }, [files, searchTerm]);
+
+  const currentFile =
+    files.find((f) => fileCompositeKey(f) === selectedFileKey) ||
+    filteredFiles[0] ||
+    files[0];
+  const currentFileKey = currentFile ? fileCompositeKey(currentFile) : '';
   const currentPath = currentFile?.path || '-';
-  const fileEvents = currentFile ? events.filter((e) => e.path === currentFile.path) : [];
+  const fileEvents = useMemo(
+    () =>
+      currentFile
+        ? fimEvents.filter((e) => fileCompositeKey(e) === currentFileKey)
+        : [],
+    [fimEvents, currentFile, currentFileKey]
+  );
+
   const latestEvent = fileEvents[0] || currentFile;
   const latestLevel = latestEvent ? severityLevel(latestEvent.severity) : 0;
   const latestSeverity = (latestEvent?.severity || 'INFO').toUpperCase();
   const fileHash = latestEvent?.hash || currentFile?.hash || '';
-  const agentId = latestEvent?.agent_id || latestEvent?.agent || '001';
+  const rawAgentId = (latestEvent?.agent_id || currentFile?.agent_id || '').trim();
+  const validAgentId = rawAgentId && rawAgentId !== '-' ? rawAgentId : '';
+  const agentLabel = latestEvent?.agent || currentFile?.agent || validAgentId || '-';
 
   const metadata = resolveFileMetadata(latestEvent);
 
-  const filteredFiles = files.filter((f) =>
-    f.path.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const quarantineKey = `${currentFileKey}:quarantine`;
+  const restoreKey = `${currentFileKey}:restore`;
+  const quarantineStatus = arState[quarantineKey];
+  const restoreStatus = arState[restoreKey];
+  const activeArStatus = quarantineStatus || restoreStatus;
 
-  // Ringkasan untuk subtab Dashboard: hitung dari event live.
-  const totalHits = events.length;
-  const topFiles = useMemo(() => {
-    const counts = new Map<string, number>();
-    events.forEach((e) => {
-      if (e.path) counts.set(e.path, (counts.get(e.path) || 0) + 1);
-    });
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  }, [events]);
-  const topMax = topFiles.length ? topFiles[0][1] : 1;
+  /** Buka dialog konfirmasi aksi karantina atau pemulihan ke agent. */
+  function handleQueueAction(
+    fileKey: string,
+    agentId: string,
+    action: 'quarantine' | 'restore',
+    target: string
+  ) {
+    if (!agentId) return;
+    setConfirmAction({ fileKey, agentId, action, target });
+  }
 
-  const subtabCls = (active: boolean) =>
-    `font-medium pb-2.5 -mb-2 transition-colors ${
-      active
-        ? 'border-b-2 border-[#006BB4] text-[#006BB4]'
-        : 'text-[#5A626F] hover:text-[#1A1C21]'
-    }`;
+  /** Eksekusi perintah Active Response setelah dikonfirmasi in-app. */
+  async function executeQueuedAction(
+    fileKey: string,
+    agentId: string,
+    action: 'quarantine' | 'restore',
+    target: string
+  ) {
+    const stateKey = `${fileKey}:${action}`;
+    setConfirmAction(null);
+    setArState((s) => ({ ...s, [stateKey]: 'mengirim...' }));
+    try {
+      const r = await postCommand({ agent_id: agentId, action, target });
+      const j = await r.json().catch(() => ({}));
+      setArState((s) => ({
+        ...s,
+        [stateKey]:
+          r.ok && j.status === 'queued' ? 'queued' : `gagal: ${j.error || r.status}`,
+      }));
+    } catch {
+      setArState((s) => ({ ...s, [stateKey]: 'gagal: jaringan' }));
+    }
+  }
 
   return (
     <div className="space-y-4">
-      {/* Sub-tabs + kontrol periode */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D3DAE6] pb-2 text-[13px]">
-        <div className="flex items-center gap-6">
-          <button onClick={() => setActiveSubtab('inventory')} className={subtabCls(activeSubtab === 'inventory')}>
-            Inventory
-          </button>
-          <button onClick={() => setActiveSubtab('dashboard')} className={subtabCls(activeSubtab === 'dashboard')}>
-            Dashboard
-          </button>
-          <button onClick={() => setActiveSubtab('events')} className={subtabCls(activeSubtab === 'events')}>
-            Events
-          </button>
-        </div>
-        <PeriodFilter value={period} onChange={setPeriod} />
-      </div>
-
-      {activeSubtab === 'dashboard' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 bg-white border border-[#D3DAE6] rounded-[4px] divide-y sm:divide-y-0 sm:divide-x divide-[#E9EDF3] text-center">
-            <div className="py-3 px-4">
-              <div className="text-[12px] text-[#535966] font-medium">File termonitor</div>
-              <div className="text-[24px] font-semibold text-[#1A1C21] tabular-nums leading-tight mt-1">{files.length}</div>
-            </div>
-            <div className="py-3 px-4">
-              <div className="text-[12px] text-[#535966] font-medium">Total hits</div>
-              <div className="text-[24px] font-semibold text-[#007871] tabular-nums leading-tight mt-1">{totalHits}</div>
-            </div>
-            <div className="py-3 px-4">
-              <div className="text-[12px] text-[#535966] font-medium">File dengan hits terbanyak</div>
-              <div className="text-[13px] font-mono text-[#1A1C21] mt-2 truncate" title={topFiles[0]?.[0] || '-'}>
-                {topFiles[0]?.[0] || '-'}
-              </div>
-            </div>
-          </div>
-          <div className="bg-white border border-[#D3DAE6] rounded-[4px] p-4">
-            <h2 className="text-[14px] font-semibold mb-3">Top 5 file per hits</h2>
-            {topFiles.length ? (
-              <div className="space-y-2">
-                {topFiles.map(([path, n]) => (
-                  <button
-                    key={path}
-                    onClick={() => {
-                      setSelectedPath(path);
-                      setActiveSubtab('inventory');
-                    }}
-                    className="w-full text-left"
-                    title={`${path} (${n} hits, klik untuk detail)`}
-                  >
-                    <div className="flex items-center justify-between text-[12px] mb-1">
-                      <span className="font-mono text-[#006BB4] hover:underline truncate max-w-[70%]">{path}</span>
-                      <span className="font-semibold text-[#5A626F] tabular-nums">{n}</span>
-                    </div>
-                    <div className="h-2 bg-[#F0F4F8] rounded">
-                      <div className="h-2 bg-[#006BB4] rounded" style={{ width: `${Math.round((n / topMax) * 100)}%` }} />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="text-[13px] text-[#69707D]">Belum ada event. Drop EICAR di folder yang diawasi agent.</div>
+      {/* Header & kontrol periode */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 ${
+          embedded ? '' : 'border-b border-[#D3DAE6] pb-3'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div>
+            <h2 className="text-[14px] font-semibold text-[#1A1C21]">
+              File Integrity Inventory
+            </h2>
+            {!embedded && (
+              <p className="text-[12px] text-[#535966]">
+                Pemantauan integritas berkas per host (master-detail) dengan metadata FIM dan pivot OSINT.
+              </p>
             )}
           </div>
+          {agentFilter && (
+            <div className="flex items-center gap-1.5 bg-[#EBF5FB] border border-[#B2D7F0] px-2.5 py-1 rounded-[4px] text-[12px] text-[#006BB4]">
+              <span className="text-[11px] font-semibold text-[#535966]">Agent:</span>
+              <span className="font-mono">{agentFilter}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAgentFilter('');
+                  setSelectedFileKey('');
+                }}
+                title="Hapus filter agent"
+                aria-label="Hapus filter agent"
+                className="text-[#5A626F] hover:text-[#BD271E] font-bold ml-1 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <PeriodFilter value={period} onChange={setPeriod} />
+          <button
+            type="button"
+            onClick={() => refresh()}
+            disabled={loading}
+            className="h-9 px-3 text-[12px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] rounded-[4px] hover:bg-[#FAFBFD] flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
+            title="Muat ulang inventaris file"
+          >
+            <WuiIcon type="refresh" size="s" className={loading ? 'animate-spin' : ''} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <WuiCallOut tone="danger" title="Gagal memuat riwayat integritas berkas">
+          {error}
+        </WuiCallOut>
       )}
 
-      {activeSubtab === 'events' && (
-        <div className="bg-white border border-[#D3DAE6] rounded p-4 space-y-3">
-          <div className="text-[14px] font-semibold">Semua event integrity ({events.length})</div>
-          <div className="overflow-x-auto text-[12px]">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-[#D3DAE6] text-[#5A626F] font-semibold bg-[#FAFBFD]">
-                  <th className="py-2 px-3">Time ↓</th>
-                  <th className="py-2 px-3">Path</th>
-                  <th className="py-2 px-3">Action</th>
-                  <th className="py-2 px-3">Agent</th>
-                  <th className="py-2 px-3 text-center">Level</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EBEFF5]">
-                {events.slice(0, 100).map((e, i) => {
-                  const level = severityLevel(e.severity);
-                  return (
-                    <tr key={`${e.ts}-${i}`} className="hover:bg-[#FAFBFD]">
-                      <td className="py-2 px-3 text-[#5A626F] whitespace-nowrap">{formatTimestamp(e.ts)}</td>
-                      <td className="py-2 px-3 font-mono text-[#006BB4] truncate max-w-[280px]" title={e.path}>{e.path || '-'}</td>
-                      <td className="py-2 px-3 font-medium text-[#1A1C21]">{e.status || '-'}</td>
-                      <td className="py-2 px-3 text-[#1A1C21]">{e.agent || '-'}</td>
-                      <td className={`py-2 px-3 text-center font-semibold ${level >= 7 ? 'text-[#BD271E]' : 'text-[#006BB4]'}`}>
-                        {level}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {!events.length && (
-                  <tr>
-                    <td colSpan={5} className="py-4 text-center text-[#8A94A6]">
-                      belum ada event untuk file ini
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {activeSubtab === 'inventory' && (
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
         {/* Left Files List Sidebar */}
         <div className="bg-white border border-[#D3DAE6] rounded p-3 space-y-3">
           <div className="flex items-center justify-between text-[13px] font-semibold text-[#1A1C21]">
             <span>Files ({files.length})</span>
+            {loading && <span className="text-[11px] font-normal text-[#69707D]">Memuat...</span>}
           </div>
 
-          <div className="relative">
+          <div className="relative flex items-center">
             <input
               type="text"
-              placeholder="Filter or search file"
+              placeholder="Cari path atau agent..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-2 pr-2 py-1 border border-[#D3DAE6] rounded text-[12px] outline-none"
+              className="w-full pl-2 pr-7 py-1 border border-[#D3DAE6] rounded text-[12px] outline-none focus:border-[#006BB4]"
             />
+            {searchTerm.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                title="Hapus pencarian"
+                aria-label="Hapus pencarian"
+                className="absolute right-1.5 text-[#69707D] hover:text-[#1A1C21] px-1 cursor-pointer"
+              >
+                ×
+              </button>
+            )}
           </div>
 
-          <div className="text-[11px] font-semibold text-[#69707D]">File</div>
+          <div className="text-[11px] font-semibold text-[#69707D]">File &amp; Host</div>
 
-          <div className="space-y-0.5 overflow-y-auto max-h-[600px] text-[12px] font-mono">
-            {filteredFiles.map((file) => (
-              <button
-                key={file.path}
-                onClick={() => setSelectedPath(file.path)}
-                className={`w-full text-left px-2 py-1.5 rounded truncate transition-colors ${
-                  currentPath === file.path
-                    ? 'bg-[#EBF5FB] text-[#006BB4] font-semibold'
-                    : 'text-[#5A626F] hover:bg-[#FAFBFD]'
-                }`}
-                title={file.path}
-              >
-                {file.path}
-              </button>
-            ))}
+          <div className="space-y-1 overflow-y-auto max-h-[600px] text-[12px]">
+            {filteredFiles.map((file) => {
+              const key = fileCompositeKey(file);
+              const isSelected = currentFileKey === key;
+              const hostBadge = file.agent || file.agent_id || '-';
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  onClick={() => setSelectedFileKey(key)}
+                  className={`w-full text-left px-2 py-1.5 rounded transition-colors cursor-pointer space-y-1 ${
+                    isSelected
+                      ? 'bg-[#EBF5FB] text-[#006BB4] font-semibold'
+                      : 'text-[#5A626F] hover:bg-[#FAFBFD]'
+                  }`}
+                  title={`${file.path} (${hostBadge})`}
+                >
+                  <div className="font-mono truncate">{file.path}</div>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <WuiBadge
+                      tone={isSelected ? 'primary' : 'default'}
+                      className="text-[10px] font-mono max-w-full truncate"
+                    >
+                      {file.agent_id ? `${file.agent_id} · ${file.agent || '-'}` : hostBadge}
+                    </WuiBadge>
+                  </div>
+                </button>
+              );
+            })}
             {!filteredFiles.length && (
-              <div className="px-2 py-3 text-[#8A94A6]">belum ada file tercatat</div>
+              <div className="px-2 py-3 text-[#8A94A6]">
+                {loading ? 'Memuat daftar berkas...' : 'Belum ada file tercatat pada periode ini.'}
+              </div>
             )}
           </div>
 
@@ -366,17 +394,33 @@ export function FimDashboard() {
         <div className="md:col-span-3 space-y-4">
           {/* File Header and Details */}
           <div className="bg-white border border-[#D3DAE6] rounded p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#EBEFF5] pb-3">
-              <div className="text-[16px] font-semibold text-[#1A1C21] font-mono">{currentPath}</div>
-              <button onClick={resetSelection} title="Reset pilihan file + pencarian" className="text-[#69707D] hover:text-[#1A1C21]" aria-label="Reset">
-                <WuiIcon type="cross" size="m" />
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EBEFF5] pb-3">
+              <div className="min-w-0 space-y-1">
+                <div className="text-[16px] font-semibold text-[#1A1C21] font-mono break-all">
+                  {currentPath}
+                </div>
+                {currentFile && (
+                  <div className="text-[11.5px] text-[#535966] flex items-center gap-2">
+                    <WuiBadge tone="primary" className="font-mono">
+                      Agent {validAgentId || '-'} ({agentLabel})
+                    </WuiBadge>
+                  </div>
+                )}
+              </div>
+              {searchTerm.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  title="Reset kata kunci pencarian"
+                  aria-label="Reset kata kunci pencarian"
+                  className="text-[#69707D] hover:text-[#1A1C21] p-1 cursor-pointer"
+                >
+                  <WuiIcon type="cross" size="m" />
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#1A1C21]">
-              <WuiIcon type="arrowDown" size="m" />
-              <span>Details</span>
-            </div>
+            <div className="text-[13px] font-semibold text-[#1A1C21]">Details</div>
 
             {/* Metadata 3-Column Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-y-4 gap-x-6 text-[12px]">
@@ -488,7 +532,6 @@ export function FimDashboard() {
           <div className="bg-white border border-[#D3DAE6] rounded-[4px] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EBEFF5] pb-3">
               <div className="flex items-center gap-2">
-                <WuiIcon type="arrowDown" size="m" className="text-[#535966]" />
                 <span className="text-[13px] font-semibold text-[#1A1C21]">
                   Threat Intelligence &amp; Security Assessment
                 </span>
@@ -507,42 +550,72 @@ export function FimDashboard() {
                 )}
               </div>
 
-              {/* Action Toolbar for Active Response (sembunyikan untuk kategori INFO) */}
-              {currentPath !== '-' && (latestSeverity !== 'INFO' || Boolean(latestEvent?.verdict)) && (
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#8A94A6] hidden sm:inline">Active Response:</span>
-                  <button
-                    type="button"
-                    disabled={Boolean(arState[currentPath]) || !agentId}
-                    onClick={() => handleQueueAction(agentId, 'quarantine', currentPath)}
-                    title={`Karantina ${currentPath} di agent ${agentId || '-'}`}
-                    className={`text-[11px] font-medium px-2.5 py-1 rounded transition-colors disabled:opacity-50 cursor-pointer ${
-                      latestLevel >= 7
-                        ? 'text-white bg-[#BD271E] hover:bg-[#9E1F18] font-semibold'
-                        : 'text-[#5A626F] border border-[#D3DAE6] bg-white hover:bg-[#F5F7FA] hover:text-[#1A1C21]'
-                    }`}
-                  >
-                    Karantina Berkas
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(arState[currentPath]) || !agentId}
-                    onClick={() => handleQueueAction(agentId, 'restore', currentPath)}
-                    title={`Pulihkan ${currentPath} dari karantina di agent ${agentId || '-'}`}
-                    className="text-[11px] font-medium text-[#5A626F] border border-[#D3DAE6] bg-white hover:bg-[#F5F7FA] hover:text-[#1A1C21] px-2.5 py-1 rounded transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    Pulihkan
-                  </button>
-                  {arState[currentPath] && (
-                    <span role="status" aria-live="polite" className="text-[11px] text-[#5A626F] font-mono">
-                      {arState[currentPath]}
-                    </span>
-                  )}
-                </div>
-              )}
+              {/* Action Toolbar for Active Response (hanya untuk admin/analyst dan bukan INFO) */}
+              {canWrite &&
+                currentPath !== '-' &&
+                (latestSeverity !== 'INFO' || Boolean(latestEvent?.verdict)) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] text-[#8A94A6] hidden sm:inline">Active Response:</span>
+                    <button
+                      type="button"
+                      disabled={quarantineStatus === 'mengirim...' || !validAgentId}
+                      onClick={() =>
+                        handleQueueAction(currentFileKey, validAgentId, 'quarantine', currentPath)
+                      }
+                      title={
+                        validAgentId
+                          ? `Karantina ${currentPath} di agent ${validAgentId}`
+                          : 'Agent ID tidak tersedia untuk Active Response'
+                      }
+                      className={`text-[11px] font-medium px-2.5 py-1 rounded transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed ${
+                        latestLevel >= 7
+                          ? 'text-white bg-[#BD271E] hover:bg-[#9E1F18] font-semibold'
+                          : 'text-[#5A626F] border border-[#D3DAE6] bg-white hover:bg-[#F5F7FA] hover:text-[#1A1C21]'
+                      }`}
+                    >
+                      {quarantineStatus === 'mengirim...'
+                        ? 'Mengirim...'
+                        : quarantineStatus?.startsWith('gagal')
+                        ? 'Coba Karantina Lagi'
+                        : 'Karantina Berkas'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={restoreStatus === 'mengirim...' || !validAgentId}
+                      onClick={() =>
+                        handleQueueAction(currentFileKey, validAgentId, 'restore', currentPath)
+                      }
+                      title={
+                        validAgentId
+                          ? `Pulihkan ${currentPath} dari karantina di agent ${validAgentId}`
+                          : 'Agent ID tidak tersedia untuk Active Response'
+                      }
+                      className="text-[11px] font-medium text-[#5A626F] border border-[#D3DAE6] bg-white hover:bg-[#F5F7FA] hover:text-[#1A1C21] px-2.5 py-1 rounded transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {restoreStatus === 'mengirim...'
+                        ? 'Mengirim...'
+                        : restoreStatus?.startsWith('gagal')
+                        ? 'Coba Pulihkan Lagi'
+                        : 'Pulihkan'}
+                    </button>
+                    {activeArStatus && (
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        className={`text-[11px] font-mono ${
+                          activeArStatus.startsWith('gagal') ? 'text-[#BD271E]' : 'text-[#5A626F]'
+                        }`}
+                      >
+                        {quarantineStatus ? `karantina: ${quarantineStatus}` : ''}
+                        {quarantineStatus && restoreStatus ? ' | ' : ''}
+                        {restoreStatus ? `pulihkan: ${restoreStatus}` : ''}
+                      </span>
+                    )}
+                  </div>
+                )}
             </div>
 
-            {/* Assessment Panel (Flat 1px border, no thick left bar / chrome slop) */}
+            {/* Assessment Panel */}
             <div className="p-3.5 rounded border border-[#E1E6EB] bg-[#FAFBFD] space-y-1.5">
               {latestEvent?.ai ? (
                 <div className="space-y-1.5">
@@ -618,7 +691,9 @@ export function FimDashboard() {
               <div className="bg-[#FAFBFD] border border-[#EBEFF5] rounded p-3 space-y-1">
                 <div className="text-[11px] font-medium text-[#8A94A6]">Sumber Deteksi &amp; ID Agen</div>
                 <div className="flex items-center gap-2 pt-0.5 text-[#1A1C21]">
-                  <span className="font-mono font-medium">Agent {agentId}</span>
+                  <span className="font-mono font-medium">
+                    Agent {validAgentId || '-'} ({agentLabel})
+                  </span>
                   <span className="text-[#8A94A6]">&middot;</span>
                   <span className="text-[#5A626F]">
                     {latestEvent?.source === 'wazuh' ? 'str8 Indexer' : 'str8 FIM Pipeline'}
@@ -627,7 +702,7 @@ export function FimDashboard() {
               </div>
             </div>
 
-            {/* External Threat Intel OSINT Pivots (sembunyikan untuk kategori INFO) */}
+            {/* External Threat Intel OSINT Pivots */}
             {(latestSeverity !== 'INFO' || Boolean(latestEvent?.verdict)) && (
               <div className="bg-[#FAFBFD] border border-[#D3DAE6] rounded p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -644,7 +719,7 @@ export function FimDashboard() {
                       {copiedHash ? (
                         <>
                           <WuiIcon type="check" size="xs" className="text-[#017D73]" />
-                          <span className="text-[#017D73] font-medium">Tersalin!</span>
+                          <span className="text-[#017D73] font-medium">Tersalin</span>
                         </>
                       ) : (
                         <>
@@ -703,17 +778,7 @@ export function FimDashboard() {
           {/* Recent Events Table */}
           <div className="bg-white border border-[#D3DAE6] rounded-[4px] p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-[#EBEFF5] pb-2">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1A1C21]">
-                <WuiIcon type="arrowDown" size="m" />
-                <span>Recent events</span>
-                <button
-                  onClick={() => setActiveSubtab('events')}
-                  title="Lihat semua event di subtab Events"
-                  className="text-[#006BB4] hover:text-[#005593]"
-                >
-                  <WuiIcon type="popout" size="s" />
-                </button>
-              </div>
+              <div className="text-[13px] font-semibold text-[#1A1C21]">Recent events</div>
               <div className="text-[12px] text-[#5A626F]">{fileEvents.length} hits</div>
             </div>
 
@@ -721,21 +786,23 @@ export function FimDashboard() {
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-[#D3DAE6] text-[#5A626F] font-semibold bg-[#FAFBFD]">
-                    <th className="py-2 px-3">Time ↓</th>
-                    <th className="py-2 px-3">Action</th>
-                    <th className="py-2 px-3">Description</th>
+                    <th className="py-2 px-3">Waktu</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3">Deskripsi</th>
                     <th className="py-2 px-3 text-center">Level</th>
-                    <th className="py-2 px-3 text-right">Rule ID</th>
+                    <th className="py-2 px-3 text-right">Severity</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EBEFF5]">
                   {fileEvents.map((e, i) => {
                     const level = severityLevel(e.severity);
                     return (
-                      <tr key={`${e.ts}-${i}`}>
-                        <td className="py-2 px-3 text-[#5A626F]">{formatTimestamp(e.ts)}</td>
+                      <tr key={`${e.ts}-${e.id || i}`}>
+                        <td className="py-2 px-3 text-[#5A626F] whitespace-nowrap">{formatTimestamp(e.ts)}</td>
                         <td className="py-2 px-3 font-medium text-[#1A1C21]">{e.status || '-'}</td>
-                        <td className="py-2 px-3 text-[#1A1C21]">{e.ai || 'Integrity event'}</td>
+                        <td className="py-2 px-3 text-[#1A1C21]">
+                          {e.ai || e.rule_desc || 'Integrity event'}
+                        </td>
                         <td
                           className={`py-2 px-3 text-center font-semibold ${
                             level >= 7 ? 'text-[#BD271E]' : 'text-[#006BB4]'
@@ -752,7 +819,7 @@ export function FimDashboard() {
                   {!fileEvents.length && (
                     <tr>
                       <td colSpan={5} className="py-4 text-center text-[#8A94A6]">
-                        belum ada event untuk file ini
+                        {loading ? 'Memuat event...' : 'Belum ada event untuk file ini.'}
                       </td>
                     </tr>
                   )}
@@ -762,7 +829,6 @@ export function FimDashboard() {
           </div>
         </div>
       </div>
-      )}
 
       {/* In-App Active Response Confirmation Modal */}
       {confirmAction && (
@@ -791,6 +857,7 @@ export function FimDashboard() {
                 type="button"
                 onClick={() =>
                   executeQueuedAction(
+                    confirmAction.fileKey,
                     confirmAction.agentId,
                     confirmAction.action,
                     confirmAction.target

@@ -16,6 +16,10 @@ import { HostRiskBadge, WuiHealth, WuiPageHeader, WuiPanel } from '../wui/WuiPri
 interface NetworkMapViewProps {
   agents: FleetAgent[];
   health?: FleetHealth;
+  /** Status konektivitas backend Fleet Monitor API. */
+  online?: boolean;
+  /** Sembunyikan header & KPI strip saat tertanam di dalam Agents. */
+  embedded?: boolean;
   onSelectAgent?: (agentId: string) => void;
 }
 
@@ -44,7 +48,13 @@ function getSubnetPrefix(ip?: string): string {
  * Menampilkan status control plane (str8 Indexer, Fleet API, Orchestrator), node endpoint
  * terstruktur per kelompok status/OS, serta ringkasan subnet jaringan.
  */
-export function NetworkMapView({ agents, health, onSelectAgent }: NetworkMapViewProps) {
+export function NetworkMapView({
+  agents,
+  health,
+  online = true,
+  embedded = false,
+  onSelectAgent,
+}: NetworkMapViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
@@ -152,69 +162,74 @@ export function NetworkMapView({ agents, health, onSelectAgent }: NetworkMapView
   }, [normalized]);
 
   const isSoarFlow = health?.orchestrator_engine === 'soar-flow';
-  const detectionOk = health
+  const detectionOk = online && (health
     ? health.wazuh_enabled === false
       ? Boolean(health.indexer)
       : health.wazuh_api
-    : true;
-  const managerOk = health ? detectionOk && health.n8n : true;
+    : false);
+  const orchestratorOk = online && Boolean(health?.n8n);
+  const managerOk = online && detectionOk && orchestratorOk;
 
   return (
     <div className="space-y-4">
-      <WuiPageHeader
-        title={
-          <>
-            <WuiIcon type="graphApp" size="l" />
-            <span>Topologi Jaringan &amp; Konektivitas Fleet</span>
-          </>
-        }
-        description="Pemetaan arsitektur str8 Control Plane, layanan orkestrasi SOAR, distribusi subnet, dan status koneksi tiap endpoint."
-        actions={
-          <WuiHealth tone={managerOk ? 'success' : 'warning'}>
-            {managerOk ? 'Control Plane Online' : 'Sebagian Layanan Degraded'}
-          </WuiHealth>
-        }
-      />
+      {!embedded && (
+        <>
+          <WuiPageHeader
+            title={
+              <>
+                <WuiIcon type="graphApp" size="l" />
+                <span>Topologi Jaringan &amp; Konektivitas Fleet</span>
+              </>
+            }
+            description="Pemetaan arsitektur str8 Control Plane, layanan orkestrasi SOAR, distribusi subnet, dan status koneksi tiap endpoint."
+            actions={
+              <WuiHealth tone={managerOk ? 'success' : 'warning'}>
+                {managerOk ? 'Control Plane Online' : 'Sebagian Layanan Degraded'}
+              </WuiHealth>
+            }
+          />
 
-      {/* OUI Split KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#D3DAE6] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#E9EDF3]">
-        <div className="py-3 px-4">
-          <div className="text-[12px] text-[#535966] font-medium">Total Node Fleet</div>
-          <div className="text-[22px] font-semibold text-[#1A1C21] font-mono tabular-nums leading-tight mt-1">
-            {agents.length + 1}
+          {/* OUI Split KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#D3DAE6] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#E9EDF3]">
+            <div className="py-3 px-4">
+              <div className="text-[12px] text-[#535966] font-medium">Total Node Fleet</div>
+              <div className="text-[22px] font-semibold text-[#1A1C21] font-mono tabular-nums leading-tight mt-1">
+                {agents.length + 1}
+              </div>
+              <div className="text-[11px] text-[#69707D] mt-0.5 font-mono tabular-nums">
+                1 Manager / {agents.length} Endpoints
+              </div>
+            </div>
+            <div className="py-3 px-4">
+              <div className="text-[12px] text-[#535966] font-medium">Active Endpoints</div>
+              <div className="text-[22px] font-semibold text-[#017D73] font-mono tabular-nums leading-tight mt-1">
+                {activeCount}
+              </div>
+              <div className="text-[11px] text-[#69707D] mt-0.5 font-mono tabular-nums">
+                {coveragePct}% terhubung
+              </div>
+            </div>
+            <div className="py-3 px-4">
+              <div className="text-[12px] text-[#535966] font-medium">Disconnected</div>
+              <div className="text-[22px] font-semibold text-[#BD271E] font-mono tabular-nums leading-tight mt-1">
+                {disconnectedCount}
+              </div>
+              <div className="text-[11px] text-[#69707D] mt-0.5">
+                {disconnectedCount === 0 ? 'Semua endpoint online' : 'Perlu pengecekan koneksi'}
+              </div>
+            </div>
+            <div className="py-3 px-4">
+              <div className="text-[12px] text-[#535966] font-medium">Agent Engine</div>
+              <div className="text-[22px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
+                {rustCount}
+              </div>
+              <div className="text-[11px] text-[#69707D] mt-0.5 font-mono">
+                soar-agent (Rust)
+              </div>
+            </div>
           </div>
-          <div className="text-[11px] text-[#69707D] mt-0.5 font-mono tabular-nums">
-            1 Manager / {agents.length} Endpoints
-          </div>
-        </div>
-        <div className="py-3 px-4">
-          <div className="text-[12px] text-[#535966] font-medium">Active Endpoints</div>
-          <div className="text-[22px] font-semibold text-[#017D73] font-mono tabular-nums leading-tight mt-1">
-            {activeCount}
-          </div>
-          <div className="text-[11px] text-[#69707D] mt-0.5 font-mono tabular-nums">
-            {coveragePct}% terhubung
-          </div>
-        </div>
-        <div className="py-3 px-4">
-          <div className="text-[12px] text-[#535966] font-medium">Disconnected</div>
-          <div className="text-[22px] font-semibold text-[#BD271E] font-mono tabular-nums leading-tight mt-1">
-            {disconnectedCount}
-          </div>
-          <div className="text-[11px] text-[#69707D] mt-0.5">
-            {disconnectedCount === 0 ? 'Semua endpoint online' : 'Perlu pengecekan koneksi'}
-          </div>
-        </div>
-        <div className="py-3 px-4">
-          <div className="text-[12px] text-[#535966] font-medium">Agent Engine</div>
-          <div className="text-[22px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
-            {rustCount}
-          </div>
-          <div className="text-[11px] text-[#69707D] mt-0.5 font-mono">
-            soar-agent (Rust)
-          </div>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* Control Plane Hierarchy */}
       <div className="space-y-0">
@@ -256,7 +271,9 @@ export function NetworkMapView({ agents, health, onSelectAgent }: NetworkMapView
                   <WuiIcon type="compute" size="s" className="text-[#006BB4]" />
                   <span>Fleet Monitor API</span>
                 </span>
-                <WuiHealth tone="success">Active</WuiHealth>
+                <WuiHealth tone={online ? 'success' : 'danger'}>
+                  {online ? 'Active' : 'Offline'}
+                </WuiHealth>
               </div>
               <div className="mt-2 pt-2 border-t border-[#E9EDF3] text-[11.5px] text-[#535966] space-y-1 font-mono">
                 <div>Heartbeat &amp; Poll: HTTP :8080</div>
@@ -270,8 +287,8 @@ export function NetworkMapView({ agents, health, onSelectAgent }: NetworkMapView
                   <WuiIcon type="bolt" size="s" className="text-[#006BB4]" />
                   <span>{isSoarFlow ? 'soar-flow Orchestrator (Rust)' : 'n8n SOAR Orchestrator'}</span>
                 </span>
-                <WuiHealth tone={health?.n8n === false ? 'danger' : 'success'}>
-                  {health?.n8n === false ? 'Offline' : 'Active'}
+                <WuiHealth tone={orchestratorOk ? 'success' : 'danger'}>
+                  {orchestratorOk ? 'Active' : 'Offline'}
                 </WuiHealth>
               </div>
               <div className="mt-2 pt-2 border-t border-[#E9EDF3] text-[11.5px] text-[#535966] space-y-1 font-mono">

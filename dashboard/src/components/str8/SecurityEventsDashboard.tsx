@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
-import { Str8FilterBar } from './Str8FilterBar';
+import { Str8FilterBar, type Str8QuickFilter } from './Str8FilterBar';
 import { ExpandableCard } from './ExpandableCard';
+import { FimDashboard } from './FimDashboard';
 import {
   AuditTrailPanel,
   CommandQueueHistoryPanel,
@@ -13,7 +14,8 @@ import {
 import { PeriodFilter } from './PeriodFilter';
 import { Pagination } from './Pagination';
 import { useAuth } from '../AuthContext';
-import { WuiModal, WuiPanel } from '../wui/WuiPrimitives';
+import { WuiCallOut, WuiModal, WuiPanel } from '../wui/WuiPrimitives';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import {
   formatTimestamp,
   severityLevel,
@@ -29,7 +31,13 @@ import type {
   PeriodValue,
 } from '@/lib/fleet';
 
-export type SecurityEventsTabId = 'dashboard' | 'events' | 'quarantine' | 'commands' | 'audit';
+export type SecurityEventsTabId =
+  | 'dashboard'
+  | 'events'
+  | 'fim'
+  | 'quarantine'
+  | 'commands'
+  | 'audit';
 
 interface SecurityEventsDashboardProps {
   onSelectAgent?: (agentId: string) => void;
@@ -42,6 +50,12 @@ interface SecurityEventsDashboardProps {
   onTabChange?: (tab: SecurityEventsTabId) => void;
   initialPeriod?: PeriodPreset;
   initialSource?: HistorySource;
+  initialQuery?: string;
+  initialFilters?: string[];
+  /** Naikkan angka ini dari parent setiap navigasi eksplisit agar filter awal selalu diterapkan deterministik. */
+  navSeq?: number;
+  /** Sembunyikan tab admin (commands & audit) bila dipindahkan ke Settings. */
+  hideAdminTabs?: boolean;
 }
 
 /** Warna seri untuk donut Top 5, disamakan dengan desain Wazuh. */
@@ -92,19 +106,37 @@ export function SecurityEventsDashboard({
   onTabChange,
   initialPeriod,
   initialSource,
+  initialQuery,
+  initialFilters,
+  navSeq,
+  hideAdminTabs = false,
 }: SecurityEventsDashboardProps) {
   const { user } = useAuth();
   const canWrite = user?.role === 'admin' || user?.role === 'analyst';
-  const [activeTab, setActiveTab] = useState<SecurityEventsTabId>(
-    () => initialTab || 'dashboard'
+  const isViewer = user?.role === 'viewer';
+
+  const sanitizeTab = (tab?: SecurityEventsTabId): SecurityEventsTabId => {
+    const resolved = tab || 'dashboard';
+    if (isViewer && resolved === 'audit') return 'dashboard';
+    if (hideAdminTabs && (resolved === 'commands' || resolved === 'audit')) {
+      return 'dashboard';
+    }
+    return resolved;
+  };
+
+  const [activeTab, setActiveTab] = useState<SecurityEventsTabId>(() =>
+    sanitizeTab(initialTab)
   );
   const selectTab = (tab: SecurityEventsTabId) => {
-    setActiveTab(tab);
-    onTabChange?.(tab);
+    const safe = sanitizeTab(tab);
+    setActiveTab(safe);
+    onTabChange?.(safe);
   };
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [activeFilters, setActiveFilters] = useState<string[]>([]);
+  const [query, setQuery] = useState(() => initialQuery || '');
+  const [activeFilters, setActiveFilters] = useState<string[]>(() =>
+    initialFilters ? [...initialFilters] : []
+  );
   const [agentFilter, setAgentFilter] = useState<string | null>(initialAgentId || null);
   const [selectedSeverities, setSelectedSeverities] = useState<string[]>(
     () => initialSeverity || []
@@ -117,7 +149,7 @@ export function SecurityEventsDashboard({
   const [source, setSource] = useState<HistorySource>(initialSource || 'all');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
-  /** Status antrean AR per baris: queued | gagal | mengirim. */
+  /** Status antrean AR per `${rowId}:${action}` agar tiap aksi independen dan bisa retry bila gagal. */
   const [arState, setArState] = useState<Record<string, string>>({});
   /** Modal konfirmasi Active Response in-app. */
   const [confirmAction, setConfirmAction] = useState<{
@@ -133,84 +165,112 @@ export function SecurityEventsDashboard({
   >({});
   const [triageNoteDrafts, setTriageNoteDrafts] = useState<Record<string, string>>({});
   const [triageSavingId, setTriageSavingId] = useState<string | null>(null);
+  const [triageError, setTriageError] = useState<string | null>(null);
 
-  const updateAlertTriage = async (eventKey: string, status: string, note?: string) => {
-    setTriageSavingId(eventKey);
-    try {
-      const res = await fetch('/api/triage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event_key: eventKey,
-          status,
-          note: note ?? triageNoteDrafts[eventKey] ?? '',
-        }),
-      });
-      if (res.ok) {
-        setTriageOverrides((prev) => ({
-          ...prev,
-          [eventKey]: {
-            status,
-            note: note ?? triageNoteDrafts[eventKey] ?? prev[eventKey]?.note ?? '',
-            assignee: user?.email || user?.username || 'analyst',
-          },
-        }));
-      }
-    } catch {
-      // ignore network error
-    } finally {
-      setTriageSavingId(null);
-    }
-  };
-
-  const handleCopyValue = (key: string, val: string) => {
-    if (!navigator?.clipboard) return;
-    navigator.clipboard.writeText(val);
+  const handleCopyValue = async (key: string, val: string) => {
+    const ok = await copyTextToClipboard(val);
+    if (!ok) return;
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1800);
   };
 
   // Serialisasi array prop agar tidak memicu reset terus-menerus akibat referensi array baru
   const serializeArray = (arr?: string[]) => (arr ? [...arr].sort().join(',') : '');
+  const [prevNavSeq, setPrevNavSeq] = useState(navSeq);
   const [prevSeverityPropKey, setPrevSeverityPropKey] = useState(() => serializeArray(initialSeverity));
   const [prevTabProp, setPrevTabProp] = useState(initialTab);
   const [prevAgentProp, setPrevAgentProp] = useState(initialAgentId);
   const [prevPeriodProp, setPrevPeriodProp] = useState(initialPeriod);
   const [prevSourceProp, setPrevSourceProp] = useState(initialSource);
+  const [prevQueryProp, setPrevQueryProp] = useState(initialQuery);
+  const [prevFiltersPropKey, setPrevFiltersPropKey] = useState(() => serializeArray(initialFilters));
 
   const currentSeverityPropKey = serializeArray(initialSeverity);
-  if (currentSeverityPropKey !== prevSeverityPropKey) {
+  const currentFiltersPropKey = serializeArray(initialFilters);
+
+  if (navSeq !== undefined && navSeq !== prevNavSeq) {
+    setPrevNavSeq(navSeq);
     setPrevSeverityPropKey(currentSeverityPropKey);
-    setSelectedSeverities(initialSeverity ? [...initialSeverity] : []);
-    setPage(0);
-  }
-
-  if (initialTab !== prevTabProp) {
     setPrevTabProp(initialTab);
-    setActiveTab(initialTab || 'dashboard');
-  }
-
-  if (initialAgentId !== prevAgentProp) {
     setPrevAgentProp(initialAgentId);
-    setAgentFilter(initialAgentId || null);
-    setPage(0);
-  }
-
-  if (initialPeriod !== prevPeriodProp) {
     setPrevPeriodProp(initialPeriod);
+    setPrevSourceProp(initialSource);
+    setPrevQueryProp(initialQuery);
+    setPrevFiltersPropKey(currentFiltersPropKey);
+
+    setSelectedSeverities(initialSeverity ? [...initialSeverity] : []);
+    setActiveTab(sanitizeTab(initialTab));
+    setAgentFilter(initialAgentId || null);
     setPeriod(
       initialPeriod
         ? { preset: initialPeriod, since: null, until: null }
         : DEFAULT_PERIOD_VALUE
     );
+    setSource(initialSource || 'all');
+    setQuery(initialQuery || '');
+    setActiveFilters(initialFilters ? [...initialFilters] : []);
     setPage(0);
+  } else if (navSeq === undefined) {
+    if (currentSeverityPropKey !== prevSeverityPropKey) {
+      setPrevSeverityPropKey(currentSeverityPropKey);
+      setSelectedSeverities(initialSeverity ? [...initialSeverity] : []);
+      setPage(0);
+    }
+
+    if (initialTab !== prevTabProp) {
+      setPrevTabProp(initialTab);
+      setActiveTab(sanitizeTab(initialTab));
+    }
+
+    if (initialAgentId !== prevAgentProp) {
+      setPrevAgentProp(initialAgentId);
+      setAgentFilter(initialAgentId || null);
+      setPage(0);
+    }
+
+    if (initialPeriod !== prevPeriodProp) {
+      setPrevPeriodProp(initialPeriod);
+      setPeriod(
+        initialPeriod
+          ? { preset: initialPeriod, since: null, until: null }
+          : DEFAULT_PERIOD_VALUE
+      );
+      setPage(0);
+    }
+
+    if (initialSource !== prevSourceProp) {
+      setPrevSourceProp(initialSource);
+      setSource(initialSource || 'all');
+      setPage(0);
+    }
+
+    if (initialQuery !== prevQueryProp) {
+      setPrevQueryProp(initialQuery);
+      setQuery(initialQuery || '');
+      setPage(0);
+    }
+
+    if (currentFiltersPropKey !== prevFiltersPropKey) {
+      setPrevFiltersPropKey(currentFiltersPropKey);
+      setActiveFilters(initialFilters ? [...initialFilters] : []);
+      setPage(0);
+    }
   }
 
-  if (initialSource !== prevSourceProp) {
-    setPrevSourceProp(initialSource);
-    setSource(initialSource || 'all');
-    setPage(0);
+  // Fallback otomatis bila viewer membuka ?tab=audit atau admin tab disembunyikan
+  const safeActiveTab = sanitizeTab(activeTab);
+  if (safeActiveTab !== activeTab) {
+    setActiveTab(safeActiveTab);
   }
+
+  useEffect(() => {
+    if (
+      (isViewer && initialTab === 'audit') ||
+      (hideAdminTabs && (initialTab === 'commands' || initialTab === 'audit'))
+    ) {
+      onTabChange?.('dashboard');
+    }
+  }, [isViewer, hideAdminTabs, initialTab, onTabChange]);
 
   const timeWindow = useMemo(() => periodToWindow(period), [period]);
   const tokens = useMemo(
@@ -258,8 +318,63 @@ export function SecurityEventsDashboard({
     refresh: refreshHistory,
   } = useEventHistory(historyQuery, 20000);
 
-  /** Pemilihan filter keparahan yang deterministik (klik filter -> aktifkan; klik ulang -> reset ke Semua). */
+  const updateAlertTriage = async (eventKey: string, status: string, note?: string) => {
+    setTriageSavingId(eventKey);
+    setTriageError(null);
+    const assignee = user?.email || user?.username || '';
+    const finalNote = note ?? triageNoteDrafts[eventKey] ?? '';
+    try {
+      const res = await fetch('/api/triage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event_key: eventKey,
+          status,
+          note: finalNote,
+          assignee,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setTriageError(
+          (errData && errData.error) || `Gagal menyimpan status triage (HTTP ${res.status})`
+        );
+        return;
+      }
+      setTriageOverrides((prev) => ({
+        ...prev,
+        [eventKey]: {
+          status,
+          note: finalNote,
+          assignee: assignee || 'analyst',
+        },
+      }));
+      await Promise.resolve(refreshHistory());
+      setTriageOverrides((prev) => {
+        if (!(eventKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[eventKey];
+        return next;
+      });
+    } catch (err: unknown) {
+      setTriageError(
+        err instanceof Error
+          ? `Gagal menyimpan status triage: ${err.message}`
+          : 'Gagal terhubung ke server saat menyimpan status triage.'
+      );
+    } finally {
+      setTriageSavingId(null);
+    }
+  };
+
+  /** Pemilihan filter keparahan: saat tab eksplisit diberikan (drill-down KPI/donut), selalu aktifkan target. */
   const handleSelectSeverityFilter = (sevs: string[], tab?: 'dashboard' | 'events') => {
+    if (tab) {
+      setSelectedSeverities(sevs);
+      selectTab(tab);
+      setPage(0);
+      return;
+    }
     const currentKey = [...selectedSeverities].sort().join(',');
     const targetKey = [...sevs].sort().join(',');
     if (currentKey === targetKey && sevs.length > 0) {
@@ -267,11 +382,82 @@ export function SecurityEventsDashboard({
     } else {
       setSelectedSeverities(sevs);
     }
-    if (tab) {
-      selectTab(tab);
-    }
     setPage(0);
   };
+
+  /** Toggle satu nilai severity dari popover + Add filter. */
+  const toggleSingleSeverity = (sevKey: string) => {
+    setSelectedSeverities((prev) =>
+      prev.includes(sevKey) ? prev.filter((s) => s !== sevKey) : [...prev, sevKey]
+    );
+    setPage(0);
+  };
+
+  const quickFilters = useMemo<Str8QuickFilter[]>(
+    () => [
+      {
+        label: 'CRITICAL',
+        group: 'Severity',
+        active: selectedSeverities.includes('CRITICAL'),
+        onToggle: () => toggleSingleSeverity('CRITICAL'),
+      },
+      {
+        label: 'HIGH',
+        group: 'Severity',
+        active: selectedSeverities.includes('HIGH'),
+        onToggle: () => toggleSingleSeverity('HIGH'),
+      },
+      {
+        label: 'MEDIUM',
+        group: 'Severity',
+        active: selectedSeverities.includes('MEDIUM'),
+        onToggle: () => toggleSingleSeverity('MEDIUM'),
+      },
+      {
+        label: 'LOW / INFO',
+        group: 'Severity',
+        active: selectedSeverities.includes('INFO'),
+        onToggle: () => toggleSingleSeverity('INFO'),
+      },
+      {
+        label: 'Open',
+        group: 'Triage',
+        active: triageFilter === 'new',
+        onToggle: () => {
+          setTriageFilter((cur) => (cur === 'new' ? 'all' : 'new'));
+          setPage(0);
+        },
+      },
+      {
+        label: 'Investigating',
+        group: 'Triage',
+        active: triageFilter === 'investigating',
+        onToggle: () => {
+          setTriageFilter((cur) => (cur === 'investigating' ? 'all' : 'investigating'));
+          setPage(0);
+        },
+      },
+      {
+        label: 'Resolved',
+        group: 'Triage',
+        active: triageFilter === 'resolved',
+        onToggle: () => {
+          setTriageFilter((cur) => (cur === 'resolved' ? 'all' : 'resolved'));
+          setPage(0);
+        },
+      },
+      {
+        label: 'False Positive',
+        group: 'Triage',
+        active: triageFilter === 'false_positive',
+        onToggle: () => {
+          setTriageFilter((cur) => (cur === 'false_positive' ? 'all' : 'false_positive'));
+          setPage(0);
+        },
+      },
+    ],
+    [selectedSeverities, triageFilter]
+  );
 
   /** Terima search + chip filter dari Str8FilterBar, reset ke halaman 1. */
   const handleSearch = (q: string, filters: string[]) => {
@@ -383,17 +569,18 @@ export function SecurityEventsDashboard({
     action: 'quarantine' | 'restore' | 'sinkhole',
     target: string
   ) {
+    const stateKey = `${rowId}:${action}`;
     setConfirmAction(null);
-    setArState((s) => ({ ...s, [rowId]: 'mengirim...' }));
+    setArState((s) => ({ ...s, [stateKey]: 'mengirim...' }));
     try {
       const r = await postCommand({ agent_id: agentId, action, target });
-      const j = await r.json();
+      const j = await r.json().catch(() => ({}));
       setArState((s) => ({
         ...s,
-        [rowId]: r.ok && j.status === 'queued' ? 'queued' : `gagal: ${j.error || r.status}`,
+        [stateKey]: r.ok && j.status === 'queued' ? 'queued' : `gagal: ${j.error || r.status}`,
       }));
     } catch {
-      setArState((s) => ({ ...s, [rowId]: 'gagal: jaringan' }));
+      setArState((s) => ({ ...s, [stateKey]: 'gagal: jaringan' }));
     }
   }
 
@@ -441,6 +628,18 @@ export function SecurityEventsDashboard({
           </button>
           <button
             type="button"
+            onClick={() => selectTab('fim')}
+            className={`inline-flex items-center gap-1.5 pb-2.5 -mb-2 font-medium transition-colors cursor-pointer ${
+              activeTab === 'fim'
+                ? 'border-b-2 border-[#006BB4] text-[#006BB4]'
+                : 'text-[#5A626F] hover:text-[#1A1C21]'
+            }`}
+          >
+            <WuiIcon type="document" size="s" />
+            <span>File Inventory</span>
+          </button>
+          <button
+            type="button"
             onClick={() => selectTab('quarantine')}
             className={`inline-flex items-center gap-1.5 pb-2.5 -mb-2 font-medium transition-colors cursor-pointer ${
               activeTab === 'quarantine'
@@ -451,19 +650,21 @@ export function SecurityEventsDashboard({
             <WuiIcon type="lock" size="s" />
             <span>Quarantine Vault</span>
           </button>
-          <button
-            type="button"
-            onClick={() => selectTab('commands')}
-            className={`inline-flex items-center gap-1.5 pb-2.5 -mb-2 font-medium transition-colors cursor-pointer ${
-              activeTab === 'commands'
-                ? 'border-b-2 border-[#006BB4] text-[#006BB4]'
-                : 'text-[#5A626F] hover:text-[#1A1C21]'
-            }`}
-          >
-            <WuiIcon type="pulse" size="s" />
-            <span>Command Queue &amp; ACK</span>
-          </button>
-          {user?.role !== 'viewer' && (
+          {!hideAdminTabs && (
+            <button
+              type="button"
+              onClick={() => selectTab('commands')}
+              className={`inline-flex items-center gap-1.5 pb-2.5 -mb-2 font-medium transition-colors cursor-pointer ${
+                activeTab === 'commands'
+                  ? 'border-b-2 border-[#006BB4] text-[#006BB4]'
+                  : 'text-[#5A626F] hover:text-[#1A1C21]'
+              }`}
+            >
+              <WuiIcon type="pulse" size="s" />
+              <span>Command Queue &amp; ACK</span>
+            </button>
+          )}
+          {!hideAdminTabs && !isViewer && (
             <button
               type="button"
               onClick={() => selectTab('audit')}
@@ -502,26 +703,45 @@ export function SecurityEventsDashboard({
         )}
       </div>
 
-      {activeTab === 'quarantine' ? (
+      {activeTab === 'fim' ? (
+        <FimDashboard embedded initialAgentId={agentFilter || undefined} />
+      ) : activeTab === 'quarantine' ? (
         <WuiPanel title="Quarantine Vault (Berkas Terisolasi Aktif)" accentColor="#006BB4">
           <QuarantineVaultPanel canWrite={canWrite} />
         </WuiPanel>
-      ) : activeTab === 'commands' ? (
+      ) : activeTab === 'commands' && !hideAdminTabs ? (
         <WuiPanel title="Persistent Command Queue &amp; Agent Execution ACK History" accentColor="#006BB4">
           <CommandQueueHistoryPanel />
         </WuiPanel>
-      ) : activeTab === 'audit' && user?.role !== 'viewer' ? (
+      ) : activeTab === 'audit' && !hideAdminTabs && !isViewer ? (
         <AuditTrailPanel />
       ) : (
         <>
           {/* HITL Pending Approval Queue (SOC Dashboard Actionable Banner) */}
           <HitlPendingQueuePanel canWrite={canWrite} onResolved={refresh} />
 
+      {triageError && (
+        <WuiCallOut tone="danger" title="Gagal memperbarui status triage">
+          <div className="flex items-center justify-between gap-2">
+            <span>{triageError}</span>
+            <button
+              type="button"
+              onClick={() => setTriageError(null)}
+              className="text-[11px] font-medium text-[#BD271E] hover:underline cursor-pointer shrink-0"
+            >
+              Tutup
+            </button>
+          </div>
+        </WuiCallOut>
+      )}
+
       {/* Filter and Search Bar */}
       <Str8FilterBar
         onRefresh={refresh}
         onSearch={handleSearch}
+        query={query}
         filters={activeFilters}
+        quickFilters={quickFilters}
         agentFilter={agentFilter || undefined}
         onClearAgentFilter={() => {
           setAgentFilter(null);
@@ -961,14 +1181,14 @@ export function SecurityEventsDashboard({
             <thead>
               <tr className="bg-[#FAFBFD] border-b border-[#D3DAE6] text-[#5A626F] font-semibold select-none">
                 <th className="py-2.5 px-1.5 w-7"></th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Time ↓</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Waktu ↓</th>
                 <th className="py-2.5 px-2 whitespace-nowrap">Sumber</th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Agent</th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Agent name</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Agent ID</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Nama Agent</th>
                 <th className="py-2.5 px-2 whitespace-nowrap">Hash (VT)</th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Rule</th>
-                <th className="py-2.5 px-2">Description</th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Status</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Rule / MITRE</th>
+                <th className="py-2.5 px-2">Deskripsi</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Status Triage</th>
                 <th className="py-2.5 px-2 text-center whitespace-nowrap">Level</th>
                 <th className="py-2.5 px-2 text-right whitespace-nowrap">Severity</th>
                 <th className="py-2.5 px-2.5 text-right whitespace-nowrap sticky right-0 bg-[#FAFBFD]">
@@ -1036,12 +1256,17 @@ export function SecurityEventsDashboard({
                         {row.source === 'wazuh' ? 'Indexer' : 'str8'}
                       </td>
                       <td className="py-2 px-2 font-medium whitespace-nowrap">
-                        <button
-                          onClick={() => onSelectAgent?.(row.agentId)}
-                          className="text-[#006BB4] hover:underline"
-                        >
-                          {row.agentId}
-                        </button>
+                        {row.agentId === '-' ? (
+                          <span className="text-[#8A94A6]">-</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onSelectAgent?.(row.agentId)}
+                            className="text-[#006BB4] hover:underline cursor-pointer"
+                          >
+                            {row.agentId}
+                          </button>
+                        )}
                       </td>
                       <td className="py-2 px-2 text-[#1A1C21] font-medium max-w-[120px]">
                         <span className="block truncate" title={row.agentName}>
@@ -1112,7 +1337,15 @@ export function SecurityEventsDashboard({
                       </td>
                       <td className="py-2 px-2.5 text-right whitespace-nowrap sticky right-0 bg-white group-hover:bg-[#FAFBFD]">
                         {(() => {
-                          const st = arState[row.id];
+                          const qSt = arState[`${row.id}:quarantine`];
+                          const rSt = arState[`${row.id}:restore`];
+                          const sSt = arState[`${row.id}:sinkhole`];
+                          const statusBadges = [
+                            qSt ? `karantina: ${qSt}` : null,
+                            rSt ? `pulihkan: ${rSt}` : null,
+                            sSt ? `sinkhole: ${sSt}` : null,
+                          ].filter(Boolean) as string[];
+                          const hasFailure = [qSt, rSt, sSt].some((s) => s?.startsWith('gagal'));
                           const dom = row.rawUrl ? domainOf(row.rawUrl) : '';
                           const isLocalFilePath =
                             Boolean(row.rawPath) && !/^https?:\/\//i.test(row.rawPath);
@@ -1126,11 +1359,15 @@ export function SecurityEventsDashboard({
                                 <>
                                   <button
                                     type="button"
-                                    disabled={Boolean(st) || row.agentId === '-'}
+                                    disabled={qSt === 'mengirim...' || row.agentId === '-'}
                                     onClick={() =>
                                       queueCommand(row.id, row.agentId, 'quarantine', row.rawPath)
                                     }
-                                    title={`Karantina ${row.rawPath} di agent ${row.agentId}`}
+                                    title={
+                                      qSt?.startsWith('gagal')
+                                        ? `Coba karantina lagi: ${row.rawPath}`
+                                        : `Karantina ${row.rawPath} di agent ${row.agentId}`
+                                    }
                                     aria-label={`Karantina ${row.rawPath} di agent ${row.agentId}`}
                                     className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#FDECEB] text-[#BD271E] transition-colors cursor-pointer disabled:opacity-50"
                                   >
@@ -1138,11 +1375,15 @@ export function SecurityEventsDashboard({
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={Boolean(st) || row.agentId === '-'}
+                                    disabled={rSt === 'mengirim...' || row.agentId === '-'}
                                     onClick={() =>
                                       queueCommand(row.id, row.agentId, 'restore', row.rawPath)
                                     }
-                                    title={`Pulihkan ${row.rawPath} dari karantina di agent ${row.agentId}`}
+                                    title={
+                                      rSt?.startsWith('gagal')
+                                        ? `Coba pulihkan lagi: ${row.rawPath}`
+                                        : `Pulihkan ${row.rawPath} dari karantina di agent ${row.agentId}`
+                                    }
                                     aria-label={`Pulihkan ${row.rawPath} dari karantina di agent ${row.agentId}`}
                                     className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#EBF5FB] text-[#006BB4] transition-colors cursor-pointer disabled:opacity-50"
                                   >
@@ -1153,18 +1394,28 @@ export function SecurityEventsDashboard({
                               {dom && (
                                 <button
                                   type="button"
-                                  disabled={Boolean(st) || row.agentId === '-'}
+                                  disabled={sSt === 'mengirim...' || row.agentId === '-'}
                                   onClick={() => queueCommand(row.id, row.agentId, 'sinkhole', dom)}
-                                  title={`Blokir (sinkhole) domain ${dom} di agent ${row.agentId}`}
+                                  title={
+                                    sSt?.startsWith('gagal')
+                                      ? `Coba blokir domain lagi: ${dom}`
+                                      : `Blokir (sinkhole) domain ${dom} di agent ${row.agentId}`
+                                  }
                                   aria-label={`Blokir (sinkhole) domain ${dom} di agent ${row.agentId}`}
                                   className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#FEF6E8] text-[#B25E09] transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   <WuiIcon type="cross" size="s" />
                                 </button>
                               )}
-                              {st && (
-                                <span role="status" aria-live="polite" className="text-[11px] text-[#5A626F]">
-                                  {st}
+                              {statusBadges.length > 0 && (
+                                <span
+                                  role="status"
+                                  aria-live="polite"
+                                  className={`text-[11px] ${
+                                    hasFailure ? 'text-[#BD271E]' : 'text-[#5A626F]'
+                                  }`}
+                                >
+                                  {statusBadges.join(' | ')}
                                 </span>
                               )}
                               {!isLocalFilePath && !dom && <span className="text-[#8A94A6]">-</span>}
@@ -1347,6 +1598,8 @@ export function SecurityEventsDashboard({
           total={total}
           rowsPerPage={rowsPerPage}
           rowsOptions={[10, 25, 50, 100, 0]}
+          maxAllCap={500}
+          visibleCount={visibleAlerts.length}
           onPageChange={setPage}
           onRowsChange={setRowsPerPage}
         />
