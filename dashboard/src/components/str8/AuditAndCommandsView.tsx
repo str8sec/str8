@@ -1263,9 +1263,9 @@ export function HitlPendingQueuePanel({
       >
         <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#1A1C21]">
           <WuiIcon
-            type="alert"
-            size="s"
-            className={pendingCount > 0 ? 'text-[#B25E09]' : 'text-[#006BB4]'}
+            type="securitySignalDetected"
+            size="m"
+            className={pendingCount > 0 ? 'text-[#935E00]' : 'text-[#006BB4]'}
           />
           <span>
             Human-in-the-Loop (HITL) Decision Queue ({pendingCount} menunggu persetujuan)

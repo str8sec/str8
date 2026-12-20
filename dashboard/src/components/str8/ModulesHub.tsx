@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { WuiIcon, type WuiIconType } from '../wui/WuiIcon';
-import { HostRiskBadge, WuiBadge, WuiHealth, WuiPanel } from '../wui/WuiPrimitives';
+import { HostRiskBadge, WuiHealth, WuiPanel } from '../wui/WuiPrimitives';
 import { HitlPendingQueuePanel } from './AuditAndCommandsView';
 import {
   agentStatus,
@@ -300,14 +300,14 @@ export const ModulesHub = React.memo(function ModulesHub({
             <div className="divide-y divide-[#E9EDF3]">
               {urgentEvents.map((ev, idx) => {
                 const sev = (ev.severity || 'INFO').toUpperCase();
-                const tone =
+                const sevTextClass =
                   sev === 'CRITICAL'
-                    ? 'danger'
+                    ? 'text-[#BD271E]'
                     : sev === 'HIGH'
-                      ? 'warning'
+                      ? 'text-[#935E00]'
                       : sev === 'MEDIUM'
-                        ? 'primary'
-                        : 'default';
+                        ? 'text-[#006BB4]'
+                        : 'text-[#535966]';
                 return (
                   <div
                     key={`${ev.ts}-${ev.agent_id}-${idx}`}
@@ -322,8 +322,10 @@ export const ModulesHub = React.memo(function ModulesHub({
                     className="px-4 py-2.5 hover:bg-[#FAFBFD] transition-colors cursor-pointer flex items-start justify-between gap-3"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <WuiBadge tone={tone}>{sev}</WuiBadge>
+                      <div className="flex items-baseline gap-2">
+                        <span className={`text-[11px] font-semibold tracking-wide shrink-0 ${sevTextClass}`}>
+                          {sev}
+                        </span>
                         <span className="text-[12px] font-semibold text-[#1A1C21] truncate">
                           {ev.agent || ev.agent_id || 'Unknown host'}
                         </span>
@@ -404,9 +406,14 @@ export const ModulesHub = React.memo(function ModulesHub({
                         {ag.ip || '-'} · {ag.os || '-'}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <HostRiskBadge risk={ag.risk} showCount />
-                      <WuiHealth tone={st === 'active' ? 'success' : 'danger'}>
+                    <div className="grid grid-cols-[88px_64px] items-center gap-3 shrink-0">
+                      <div className="whitespace-nowrap">
+                        <HostRiskBadge risk={ag.risk} showCount />
+                      </div>
+                      <WuiHealth
+                        tone={st === 'active' ? 'success' : 'danger'}
+                        className="whitespace-nowrap"
+                      >
                         {st === 'active' ? 'Active' : 'Offline'}
                       </WuiHealth>
                     </div>
