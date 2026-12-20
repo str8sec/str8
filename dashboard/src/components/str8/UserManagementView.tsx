@@ -621,7 +621,6 @@ export function UserManagementView() {
 
       {/* Users Table Card */}
       <WuiPanel
-        accentColor="#006BB4"
         title={
           <div className="flex items-center gap-2">
             <span className="text-[13px] font-semibold text-[#1A1C21]">Daftar Pengguna</span>

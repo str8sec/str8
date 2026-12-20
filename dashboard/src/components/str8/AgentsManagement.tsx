@@ -255,7 +255,7 @@ export function AgentsManagement({
                 : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
             }`}
           >
-            <WuiIcon type="plusInCircle" size="s" />
+            <WuiIcon type="indexPatternApp" size="s" className="ouiIcon--mono" />
             <span>Deploy &amp; Approvals</span>
             {pendingApprovalsCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-[3px] bg-[#FFF5E6] border border-[#F5D08A] text-[#935E00] text-[10.5px] font-mono font-semibold">

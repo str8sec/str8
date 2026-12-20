@@ -706,11 +706,11 @@ export function SecurityEventsDashboard({
       {activeTab === 'fim' ? (
         <FimDashboard embedded initialAgentId={agentFilter || undefined} />
       ) : activeTab === 'quarantine' ? (
-        <WuiPanel title="Quarantine Vault (Berkas Terisolasi Aktif)" accentColor="#006BB4">
+        <WuiPanel title="Quarantine Vault (Berkas Terisolasi Aktif)">
           <QuarantineVaultPanel canWrite={canWrite} />
         </WuiPanel>
       ) : activeTab === 'commands' && !hideAdminTabs ? (
-        <WuiPanel title="Persistent Command Queue &amp; Agent Execution ACK History" accentColor="#006BB4">
+        <WuiPanel title="Persistent Command Queue &amp; Agent Execution ACK History">
           <CommandQueueHistoryPanel />
         </WuiPanel>
       ) : activeTab === 'audit' && !hideAdminTabs && !isViewer ? (

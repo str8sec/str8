@@ -144,7 +144,7 @@ export const ModulesHub = React.memo(function ModulesHub({
       id: 'deploy',
       label: 'Deploy & Approvals Agent',
       desc: 'Instalasi satu baris soar-agent (Linux/Windows/macOS) dan antrean approval',
-      icon: 'plusInCircle',
+      icon: 'indexPatternApp',
       action: () => onNavigate('agents', { agentsTab: 'deploy' }),
     },
     ...(canOperate
@@ -153,7 +153,7 @@ export const ModulesHub = React.memo(function ModulesHub({
             id: 'audit',
             label: 'Audit Trail & Command Queue',
             desc: 'Verifikasi rantai SHA-256 audit log dan status ACK perintah endpoint',
-            icon: 'list' as WuiIconType,
+            icon: 'sqlApp' as WuiIconType,
             action: () => onNavigate('settings', { stab: 'audit' }),
           },
         ]
@@ -164,7 +164,7 @@ export const ModulesHub = React.memo(function ModulesHub({
             id: 'keys',
             label: 'Users & API Keys',
             desc: 'Kelola personel RBAC dan token M2M untuk integrasi eksternal',
-            icon: 'lock' as WuiIconType,
+            icon: 'usersRolesApp' as WuiIconType,
             action: () => onNavigate('settings', { stab: 'keys' }),
           },
         ]
@@ -275,7 +275,6 @@ export const ModulesHub = React.memo(function ModulesHub({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <WuiPanel
           title="Alert Prioritas Terbaru (24 Jam)"
-          accentColor="#BD271E"
           right={
             <button
               type="button"
@@ -346,7 +345,6 @@ export const ModulesHub = React.memo(function ModulesHub({
 
         <WuiPanel
           title="Host Berisiko &amp; Status Armada"
-          accentColor="#006BB4"
           right={
             <button
               type="button"
@@ -424,7 +422,6 @@ export const ModulesHub = React.memo(function ModulesHub({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <WuiPanel
           title="Kesehatan Layanan"
-          accentColor="#017D73"
           right={
             <button
               type="button"
@@ -466,7 +463,7 @@ export const ModulesHub = React.memo(function ModulesHub({
               onClick={item.action}
               className="text-left border border-[#E9EDF3] rounded-[4px] p-3 flex items-start gap-3 bg-white hover:border-[#006BB4] hover:bg-[#FAFBFD] transition-colors cursor-pointer group"
             >
-              <WuiIcon type={item.icon} size={18} className="mt-0.5 text-[#343741] shrink-0" />
+              <WuiIcon type={item.icon} size={20} className="mt-0.5 text-[#343741] shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="text-[13px] font-semibold text-[#1A1C21] group-hover:text-[#006BB4] transition-colors">
                   {item.label}

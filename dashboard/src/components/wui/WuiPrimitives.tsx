@@ -106,7 +106,6 @@ export function WuiPanel({
   title,
   subtitle,
   right,
-  accentColor,
   children,
   className = '',
   bodyClassName = 'p-4',
@@ -114,14 +113,12 @@ export function WuiPanel({
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   right?: React.ReactNode;
-  accentColor?: string;
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
 }) {
   return (
     <section
-      style={accentColor ? { borderTopColor: accentColor, borderTopWidth: 2 } : undefined}
       className={`bg-white border border-[#D3DAE6] rounded-[4px] overflow-hidden ${className}`}
     >
       {(title || right) && (

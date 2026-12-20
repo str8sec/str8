@@ -855,7 +855,6 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       <WuiPanel
         title="AI Reasoning Engine (Large Language Model)"
         subtitle="Pengayaan narasi insiden, rekomendasi mitigasi, dan analisis triase otomatis."
-        accentColor="#006BB4"
         right={
           <label className="flex items-center gap-2 cursor-pointer">
             <input

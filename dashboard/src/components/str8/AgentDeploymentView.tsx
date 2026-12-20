@@ -280,7 +280,6 @@ export function AgentDeploymentView({
                 )}
               </div>
             }
-            accentColor="#FEC514"
             right={
               <button
                 type="button"
@@ -382,7 +381,6 @@ export function AgentDeploymentView({
       {pastRequests.length > 0 && (
         <WuiPanel
           title={`Enrollment history (${visiblePastRequests.length} dari ${pastRequests.length})`}
-          accentColor="#007871"
           right={
             pastRequests.length > 10 ? (
               <button

@@ -62,16 +62,16 @@ export const Str8Sidebar = React.memo(function Str8Sidebar({
     {
       title: 'Administration',
       items: [
-        { id: 'settings', label: 'Settings & Health', icon: 'gear' },
+        { id: 'settings', label: 'Settings & Health', icon: 'managementApp' },
         ...(canOperate
           ? [
-              { id: 'settings:audit', label: 'Audit & Commands', icon: 'list' as WuiIconType },
+              { id: 'settings:audit', label: 'Audit & Commands', icon: 'sqlApp' as WuiIconType },
             ]
           : []),
         ...(isAdmin
           ? [
               { id: 'settings:users', label: 'Users & Access', icon: 'usersRolesApp' as WuiIconType },
-              { id: 'settings:keys', label: 'API Keys', icon: 'lock' as WuiIconType },
+              { id: 'settings:keys', label: 'API Keys', icon: 'securityApp' as WuiIconType },
             ]
           : []),
       ],

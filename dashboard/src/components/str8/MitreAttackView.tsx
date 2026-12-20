@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
-import { WuiBadge, WuiPanel } from '../wui/WuiPrimitives';
+import { WuiPanel } from '../wui/WuiPrimitives';
 import type { FleetEvent, FleetHealth } from '@/lib/fleet';
 
 interface TechniqueItem {
@@ -304,6 +304,7 @@ export function MitreAttackView({
   }
 
   const [hitsState, setHitsState] = useState<MitreHitsState | null>(null);
+  const [onlyWithHits, setOnlyWithHits] = useState(false);
 
   // Hit teknik live dari riwayat 30 hari terakhir (sumber utama: /api/mitre/hits;
   // fallback /api/events/history hanya dipanggil bila /api/mitre/hits gagal).
@@ -431,28 +432,56 @@ export function MitreAttackView({
     : 'Memuat...';
 
   const totalTech = MATRIX_TECH_IDS.size;
+  const activeTechCount = useMemo(() => {
+    let count = 0;
+    for (const v of matrixCounts.values()) {
+      if (v > 0) count += 1;
+    }
+    return count;
+  }, [matrixCounts]);
+
+  const maxTechHits = useMemo(() => {
+    let max = 1;
+    for (const v of matrixCounts.values()) {
+      if (v > max) max = v;
+    }
+    return max;
+  }, [matrixCounts]);
 
   return (
     <div className="space-y-4">
       {/* KPI Header Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 bg-white border border-[#D3DAE6] rounded-[4px] divide-y sm:divide-y-0 sm:divide-x divide-[#E9EDF3] text-center">
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#D3DAE6] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#E9EDF3] text-center">
+        <div className="p-3.5">
+          <div className="text-[12px] text-[#535966] font-medium">Deteksi live (30h)</div>
+          <div
+            className={`text-[26px] font-semibold font-mono tabular-nums leading-tight mt-1 ${
+              matrixTotalHits > 0 ? 'text-[#BD271E]' : 'text-[#1A1C21]'
+            }`}
+          >
+            {matrixTotalHits.toLocaleString('en-US')}
+          </div>
+          <div className="text-[11px] text-[#69707D] mt-0.5">
+            {activeTechCount} dari {totalTech} teknik terdeteksi
+          </div>
+        </div>
         <div className="p-3.5">
           <div className="text-[12px] text-[#535966] font-medium">Playbook dipetakan</div>
-          <div className="text-[28px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
+          <div className="text-[26px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
             {PLAYBOOK_MAP.length}
           </div>
           <div className="text-[11px] text-[#69707D] mt-0.5">Workflow teruji str8-flow / Orchestrator</div>
         </div>
         <div className="p-3.5">
           <div className="text-[12px] text-[#535966] font-medium">Teknik unik</div>
-          <div className="text-[28px] font-semibold text-[#007871] font-mono tabular-nums leading-tight mt-1">
+          <div className="text-[26px] font-semibold text-[#007871] font-mono tabular-nums leading-tight mt-1">
             {totalTech}
           </div>
           <div className="text-[11px] text-[#69707D] mt-0.5">Matrix v14.1 enterprise</div>
         </div>
         <div className="p-3.5">
           <div className="text-[12px] text-[#535966] font-medium">Taktik tercover</div>
-          <div className="text-[28px] font-semibold text-[#1A1C21] font-mono tabular-nums leading-tight mt-1">
+          <div className="text-[26px] font-semibold text-[#1A1C21] font-mono tabular-nums leading-tight mt-1">
             {TACTICS_MATRIX.length}
           </div>
           <div className="text-[11px] text-[#69707D] mt-0.5">Fase rantai serangan</div>
@@ -461,107 +490,174 @@ export function MitreAttackView({
 
       {/* Subheader Toolbar & View Switcher */}
       <div className="bg-white border border-[#D3DAE6] rounded-[4px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[12px]">
-        <div className="flex items-center gap-2">
-          <WuiIcon type="grokApp" size={18} />
+        <div className="flex flex-wrap items-center gap-2">
+          <WuiIcon type="grokApp" size={20} />
           <span className="font-semibold text-[#1A1C21]">
             MITRE ATT&amp;CK Framework Navigator
           </span>
-          <span className="text-[#69707D] text-[11px]">
-            Playbook &amp; Detection Coverage Matrix
+          <span className="text-[#98A2B3]">·</span>
+          <span className="text-[#535966] text-[11.5px]">
+            Periode 30 hari terakhir
           </span>
         </div>
 
-        <div className="inline-flex rounded-[4px] border border-[#D3DAE6] bg-[#FAFBFD] p-0.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('matrix')}
-            className={`px-3 py-1 rounded-[2px] text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'matrix'
-                ? 'bg-white text-[#006BB4] font-semibold border border-[#D3DAE6]'
-                : 'text-[#535966] hover:text-[#1A1C21]'
-            }`}
-          >
-            <WuiIcon type="grid" size="s" className="text-[#006BB4]" />
-            <span>Enterprise Matrix Grid</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('playbooks')}
-            className={`px-3 py-1 rounded-[2px] text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'playbooks'
-                ? 'bg-white text-[#006BB4] font-semibold border border-[#D3DAE6]'
-                : 'text-[#535966] hover:text-[#1A1C21]'
-            }`}
-          >
-            <WuiIcon type="bolt" size="s" className="text-[#017D73]" />
-            <span>Playbook Pipeline View</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {activeTab === 'matrix' && (
+            <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#535966] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyWithHits}
+                onChange={(e) => setOnlyWithHits(e.target.checked)}
+                className="accent-[#006BB4] cursor-pointer"
+              />
+              <span>Hanya yang ada hit ({activeTechCount})</span>
+            </label>
+          )}
+
+          <div className="inline-flex rounded-[4px] border border-[#D3DAE6] bg-[#FAFBFD] p-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('matrix')}
+              className={`px-3 py-1 rounded-[2px] text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'matrix'
+                  ? 'bg-white text-[#006BB4] font-semibold border border-[#D3DAE6]'
+                  : 'text-[#535966] hover:text-[#1A1C21]'
+              }`}
+            >
+              <WuiIcon type="grid" size="s" className="text-[#006BB4]" />
+              <span>Enterprise Matrix</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('playbooks')}
+              className={`px-3 py-1 rounded-[2px] text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'playbooks'
+                  ? 'bg-white text-[#006BB4] font-semibold border border-[#D3DAE6]'
+                  : 'text-[#535966] hover:text-[#1A1C21]'
+              }`}
+            >
+              <WuiIcon type="bolt" size="s" className="text-[#017D73]" />
+              <span>Playbook Pipeline</span>
+            </button>
+          </div>
         </div>
       </div>
 
       {/* VIEW 1: Enterprise Matrix Grid */}
       {activeTab === 'matrix' && (
-        <WuiPanel bodyClassName="p-4 overflow-x-auto">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 min-w-[920px]">
-            {TACTICS_MATRIX.map((tac) => (
-              <div
-                key={tac.id}
-                className="border border-[#D3DAE6] rounded-[4px] bg-[#FAFBFD] overflow-hidden flex flex-col"
-              >
-                <div className="bg-[#EBF5FB] border-b border-[#D3DAE6] px-3.5 py-2.5">
-                  <div className="text-[10px] font-mono font-bold text-[#006BB4]">
-                    {tac.id}
-                  </div>
-                  <div className="text-[12px] font-bold text-[#1A1C21] truncate">
-                    {tac.name}
-                  </div>
-                  <div className="text-[10px] text-[#535966] font-mono mt-0.5">
-                    {tac.techniques.length} teknik aktif
-                  </div>
-                </div>
+        <WuiPanel bodyClassName="p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+            {TACTICS_MATRIX.map((tac) => {
+              const visibleTechs = onlyWithHits
+                ? tac.techniques.filter((t) => (matrixCounts.get(t.id.toUpperCase()) || 0) > 0)
+                : tac.techniques;
+              const tacticHits = tac.techniques.reduce(
+                (sum, t) => sum + (matrixCounts.get(t.id.toUpperCase()) || 0),
+                0
+              );
 
-                <div className="p-2.5 space-y-2 flex-1">
-                  {tac.techniques.map((t) => {
-                    const hits = matrixCounts.get(t.id.toUpperCase()) || 0;
-                    return (
-                      <button
-                        type="button"
-                        key={t.id}
-                        onClick={() => onSelectTechnique?.(t.id)}
-                        className="w-full text-left bg-white border border-[#D3DAE6] rounded-[4px] p-2.5 hover:border-[#006BB4] transition-colors cursor-pointer"
+              return (
+                <div
+                  key={tac.id}
+                  className="border border-[#D3DAE6] rounded-[4px] bg-[#FAFBFD] overflow-hidden flex flex-col"
+                >
+                  {/* Header kolom taktik: bersih bergaya OUI */}
+                  <div className="bg-white border-b border-[#D3DAE6] px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-mono font-semibold text-[#006BB4]">
+                        {tac.id}
+                      </span>
+                      <span
+                        className={`text-[11px] font-mono tabular-nums ${
+                          tacticHits > 0
+                            ? 'font-semibold text-[#BD271E]'
+                            : 'text-[#98A2B3]'
+                        }`}
+                        title={`Total deteksi 30 hari pada ${tac.name}`}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-mono text-[11px] font-bold text-[#006BB4]">
-                            {t.id}
-                          </span>
-                          <WuiBadge tone={hits > 0 ? 'danger' : 'default'} className="font-mono text-[10px]">
-                            {hits} hits (30d)
-                          </WuiBadge>
-                        </div>
-                        <div className="text-[11px] font-semibold text-[#1A1C21] mt-1 leading-snug">
-                          {t.name}
-                        </div>
-                        <div className="mt-2 pt-1.5 border-t border-[#E9EDF3] flex flex-wrap gap-1">
-                          {t.playbooks.map((pb) => (
-                            <span
-                              key={pb}
-                              className="text-[9.5px] px-1.5 py-0.5 rounded-[2px] bg-[#FAFBFD] text-[#535966] border border-[#E9EDF3]"
+                        {tacticHits > 0 ? `${tacticHits.toLocaleString('en-US')} hit` : '0 hit'}
+                      </span>
+                    </div>
+                    <div className="text-[13px] font-semibold text-[#1A1C21] mt-0.5 truncate" title={tac.name}>
+                      {tac.name}
+                    </div>
+                    <div className="text-[10.5px] text-[#69707D] mt-0.5">
+                      {visibleTechs.length} teknik{onlyWithHits ? ' aktif' : ''}
+                    </div>
+                  </div>
+
+                  {/* Daftar kartu teknik */}
+                  <div className="p-2 space-y-2 flex-1">
+                    {visibleTechs.length === 0 ? (
+                      <div className="py-6 px-2 text-center text-[11px] text-[#8A94A6]">
+                        Tidak ada deteksi pada periode ini.
+                      </div>
+                    ) : (
+                      visibleTechs.map((t) => {
+                        const hits = matrixCounts.get(t.id.toUpperCase()) || 0;
+                        const hasHit = hits > 0;
+                        const hitBarPct = hasHit
+                          ? Math.max(12, Math.round((hits / maxTechHits) * 100))
+                          : 0;
+                        return (
+                          <button
+                            type="button"
+                            key={t.id}
+                            onClick={() => onSelectTechnique?.(t.id)}
+                            title={`Filter Security Events untuk ${t.id} (${t.name})`}
+                            className={`w-full text-left bg-white rounded-[4px] p-2.5 transition-colors cursor-pointer group border ${
+                              hasHit
+                                ? 'border-[#D3DAE6] border-l-[3px] border-l-[#BD271E] hover:border-[#006BB4] hover:border-l-[#BD271E]'
+                                : 'border-[#E9EDF3] hover:border-[#006BB4]'
+                            }`}
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-[#006BB4] group-hover:underline">
+                                {t.id}
+                              </span>
+                              <span
+                                className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                                  hasHit
+                                    ? 'font-semibold text-[#BD271E]'
+                                    : 'text-[#98A2B3]'
+                                }`}
+                              >
+                                {hasHit ? `${hits.toLocaleString('en-US')} hit` : '0'}
+                              </span>
+                            </div>
+
+                            <div className="text-[12px] font-medium text-[#1A1C21] mt-1 leading-snug">
+                              {t.name}
+                            </div>
+
+                            {hasHit && (
+                              <div className="mt-2 h-1 w-full bg-[#F5F7FA] rounded-[1px] overflow-hidden">
+                                <div
+                                  className="h-full bg-[#BD271E]/80 rounded-[1px]"
+                                  style={{ width: `${hitBarPct}%` }}
+                                />
+                              </div>
+                            )}
+
+                            <div
+                              className="mt-2 pt-1.5 border-t border-[#F0F3F7] text-[10.5px] text-[#69707D] truncate"
+                              title={t.playbooks.join(', ')}
                             >
-                              {pb}
-                            </span>
-                          ))}
-                        </div>
-                      </button>
-                    );
-                  })}
+                              {t.playbooks.join(' · ')}
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E9EDF3] mt-4 pt-3 text-[11px] text-[#535966]">
             <span>
-              Hit live 30 hari terakhir: {matrixTotalHits.toLocaleString('en-US')} deteksi pada matrix
+              Hit live 30 hari terakhir: <strong className="text-[#1A1C21] font-mono tabular-nums">{matrixTotalHits.toLocaleString('en-US')}</strong> deteksi pada matrix
               {unmappedHits > 0
                 ? ` (+${unmappedHits.toLocaleString('en-US')} di luar matrix)`
                 : ''}
@@ -579,7 +675,6 @@ export function MitreAttackView({
           {PLAYBOOK_MAP.map((pb) => (
             <WuiPanel
               key={pb.playbook}
-              accentColor="#006BB4"
               title={
                 <span className="flex items-center gap-2 text-[13px] font-semibold text-[#1A1C21]">
                   <WuiIcon type="bolt" size="s" className="text-[#006BB4]" />
@@ -589,21 +684,38 @@ export function MitreAttackView({
               right={<span className="text-[11px] font-mono text-[#535966]">{pb.phase}</span>}
               bodyClassName="p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3"
             >
-              {pb.techniques.map((t) => (
-                <div
-                  key={t.id}
-                  className="border border-[#E9EDF3] rounded-[4px] p-3 flex items-start gap-2.5 bg-white"
-                >
-                  <WuiIcon type="securityAnalyticsApp" size="m" className="ouiIcon--mono text-[#006BB4] mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-[12px] font-semibold text-[#1A1C21]">{t.id}</span>
-                      <span className="text-[11px] font-mono text-[#535966]">{t.count} aturan</span>
+              {pb.techniques.map((t) => {
+                const hits = matrixCounts.get(t.id.toUpperCase()) || 0;
+                return (
+                  <button
+                    type="button"
+                    key={t.id}
+                    onClick={() => onSelectTechnique?.(t.id)}
+                    className={`text-left border rounded-[4px] p-3 flex items-start gap-2.5 bg-white hover:border-[#006BB4] transition-colors cursor-pointer group ${
+                      hits > 0
+                        ? 'border-[#D3DAE6] border-l-[3px] border-l-[#BD271E]'
+                        : 'border-[#E9EDF3]'
+                    }`}
+                  >
+                    <WuiIcon type="securityAnalyticsApp" size="m" className="ouiIcon--mono text-[#006BB4] mt-0.5 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[12px] font-semibold text-[#006BB4] group-hover:underline">
+                          {t.id}
+                        </span>
+                        <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums shrink-0">
+                          <span className={hits > 0 ? 'font-semibold text-[#BD271E]' : 'text-[#98A2B3]'}>
+                            {hits > 0 ? `${hits} hit` : '0 hit'}
+                          </span>
+                          <span className="text-[#D3DAE6]">|</span>
+                          <span className="text-[#535966]">{t.count} aturan</span>
+                        </div>
+                      </div>
+                      <div className="text-[12px] text-[#535966] mt-0.5 leading-snug">{t.name}</div>
                     </div>
-                    <div className="text-[12px] text-[#535966] mt-0.5 leading-snug">{t.name}</div>
-                  </div>
-                </div>
-              ))}
+                  </button>
+                );
+              })}
             </WuiPanel>
           ))}
         </div>

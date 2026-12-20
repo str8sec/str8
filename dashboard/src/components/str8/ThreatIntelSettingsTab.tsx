@@ -86,7 +86,6 @@ export function ThreatIntelSettingsTab({
     <WuiPanel
       title="Multi-Source Threat Intelligence Synthesis (Ensemble)"
       subtitle="Sintesis koroborasi multi-intelijen: VirusTotal, MalwareBazaar, AlienVault OTX, dan MISP OSINT."
-      accentColor="#007871"
       right={
         <div className="flex items-center gap-2 text-[12px]">
           <span className="text-[#535966] font-medium">Mode Konsensus:</span>

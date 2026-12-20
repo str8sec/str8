@@ -722,7 +722,6 @@ export function AuditTrailPanel() {
 
       <WuiPanel
         title="Centralized SOC Audit Trail"
-        accentColor="#006BB4"
         right={
           <div className="flex flex-wrap items-center gap-2">
             <select

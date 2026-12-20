@@ -456,7 +456,6 @@ export function ApiKeysView() {
       {/* Tabel Daftar Kunci */}
       <WuiPanel
         title="Daftar API Access Keys"
-        accentColor="#006BB4"
         right={<span className="text-[11px] font-mono text-[#535966]">{visibleKeys.length} keys</span>}
         bodyClassName="p-0"
       >

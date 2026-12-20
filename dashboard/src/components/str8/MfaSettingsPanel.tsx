@@ -301,7 +301,6 @@ export function MfaSettingsPanel() {
       <WuiPanel
         title="Autentikasi Multi-Faktor (TOTP Authenticator App)"
         subtitle="Lapisan verifikasi 6-digit berbasis RFC 6238 yang bekerja mandiri (Google Authenticator, Aegis, Bitwarden, 1Password) untuk login lokal maupun sesi Cloudflare Access Zero Trust."
-        accentColor={status?.totp_enabled ? '#017D73' : '#006BB4'}
       >
         {!status?.exists ? (
           <WuiCallOut tone="warning" title="Akun Belum Terdaftar di Tabel Lokal">
@@ -489,7 +488,6 @@ export function MfaSettingsPanel() {
         <WuiPanel
           title="Recovery Codes Cadangan (Simpan Sekarang)"
           subtitle="Ditampilkan hanya satu kali. Gunakan salah satu kode ini jika Anda kehilangan akses ke perangkat Authenticator."
-          accentColor="#B25E09"
           right={
             <div className="flex items-center gap-2">
               <button

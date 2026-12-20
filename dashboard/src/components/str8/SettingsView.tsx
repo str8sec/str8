@@ -324,7 +324,7 @@ export function SettingsView({
                 : 'border-transparent text-[#535966] hover:text-[#1A1C21]'
             }`}
           >
-            <WuiIcon type="list" size="s" />
+            <WuiIcon type="sqlApp" size="s" className="ouiIcon--mono" />
             <span>Audit &amp; Commands</span>
           </button>
         )}
@@ -400,7 +400,6 @@ export function SettingsView({
           {/* Rincian Komponen Arsitektur Utama */}
           <WuiPanel
             title="Rincian Komponen Arsitektur Utama (Status &amp; Konsumsi Memori)"
-            accentColor="#006BB4"
             right={
               <span className="text-[11px] font-mono text-[#535966]">
                 {components.length} layanan
@@ -463,7 +462,7 @@ export function SettingsView({
 
           {/* Preferensi & Data Status Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <WuiPanel title="Preferences" accentColor="#006BB4">
+            <WuiPanel title="Preferences">
               <div className="flex items-center justify-between py-1">
                 <div>
                   <div className="text-[13px] font-medium text-[#1A1C21]">Refresh interval</div>
@@ -490,7 +489,6 @@ export function SettingsView({
                   <span>Data status</span>
                 </span>
               }
-              accentColor="#017D73"
             >
               <div className="divide-y divide-[#E9EDF3] text-[12px]">
                 <div className="flex items-center justify-between py-2">
