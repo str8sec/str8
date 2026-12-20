@@ -566,6 +566,212 @@ class TestDynamicSettings(unittest.TestCase):
                 fm._test_telegram_connection(bot_token=fake_bot_token, chat_id="-100111222333")
         self.assertNotIn(fake_bot_token, str(ctx.exception))
 
+    def test_14_auto_fallback_blocks_foreign_base_url_and_resolves_fb_saved_base_url(self):
+        from unittest.mock import patch
+
+        fm._update_system_settings(
+            {
+                "ai_config": {
+                    "provider": "openai",
+                    "model": "gpt-4o-mini",
+                    "api_key": "",
+                    "fallback_enabled": True,
+                    "fallback_provider": "custom",
+                    "fallback_model": "google/gemini-2.5-flash",
+                    "fallback_base_url": "",
+                    "fallback_saved_key_id": "key_fb_or",
+                    "saved_api_keys": [
+                        {
+                            "id": "key_fb_or",
+                            "name": "Fallback OpenRouter",
+                            "provider": "custom",
+                            "model": "google/gemini-2.5-flash",
+                            "base_url": "https://openrouter.ai/api/v1",
+                            "api_key": "sk-or-fallback-secret-123456",
+                        }
+                    ],
+                }
+            },
+            updated_by="admin_test",
+        )
+
+        # 1. target="auto" dengan foreign base_url + stored fallback key harus DITOLAK (CRIT-02)
+        res_blocked = fm._test_ai_inference(
+            "openai",
+            "gpt-4o-mini",
+            "Tes exfil fallback",
+            api_key="",
+            fallback_config={
+                "enabled": True,
+                "provider": "custom",
+                "model": "google/gemini-2.5-flash",
+                "saved_key_id": "key_fb_or",
+                "base_url": "https://evil.example/v1",
+            },
+            target="auto",
+        )
+        self.assertFalse(res_blocked["success"])
+        self.assertIn("Ditolak", res_blocked["error"])
+
+        # 2. target="auto" tanpa fb.base_url harus me-resolve base_url dari fb_saved
+        captured_urls = []
+
+        class _FakeResp:
+            def __init__(self, payload):
+                self._raw = fm.json.dumps(payload).encode("utf-8")
+
+            def read(self):
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=25):
+            captured_urls.append(req.full_url)
+            return _FakeResp({"choices": [{"message": {"content": "Fallback OK"}}]})
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            res_ok = fm._test_ai_inference(
+                "openai",
+                "gpt-4o-mini",
+                "Tes auto fallback saved base",
+                api_key="",
+                fallback_config={
+                    "enabled": True,
+                    "provider": "custom",
+                    "model": "google/gemini-2.5-flash",
+                    "saved_key_id": "key_fb_or",
+                },
+                target="auto",
+            )
+        self.assertTrue(res_ok["success"])
+        self.assertTrue(res_ok.get("used_fallback"))
+        self.assertEqual(captured_urls, ["https://openrouter.ai/api/v1/chat/completions"])
+
+    def test_15_saved_key_copy_from_slot_and_auto_sync_on_edit(self):
+        # 1. Simpan key primary & fallback ke slot
+        fm._update_system_settings(
+            {
+                "ai_config": {
+                    "provider": "openai",
+                    "model": "gpt-4o-mini",
+                    "api_key": "sk-primary-slot-secret-1111",
+                    "primary_saved_key_id": "",
+                    "fallback_provider": "anthropic",
+                    "fallback_model": "claude-3-5-haiku-latest",
+                    "fallback_api_key": "sk-ant-fallback-slot-2222",
+                    "fallback_saved_key_id": "",
+                    "saved_api_keys": [],
+                }
+            },
+            updated_by="admin_test",
+        )
+        masked = fm._get_masked_settings()["ai_config"]
+
+        # 2. Simpan slot masked ke saved_api_keys menggunakan copy_from_slot (CRIT-06)
+        fm._update_system_settings(
+            {
+                "ai_config": {
+                    "primary_saved_key_id": "key_copied_primary",
+                    "fallback_saved_key_id": "key_copied_fallback",
+                    "saved_api_keys": [
+                        {
+                            "id": "key_copied_primary",
+                            "name": "Copied Primary",
+                            "provider": "openai",
+                            "model": "gpt-4o-mini",
+                            "api_key": masked["api_key"],
+                            "copy_from_slot": "primary",
+                        },
+                        {
+                            "id": "key_copied_fallback",
+                            "name": "Copied Fallback",
+                            "provider": "anthropic",
+                            "model": "claude-3-5-haiku-latest",
+                            "api_key": "",
+                            "copy_from_slot": "fallback",
+                        },
+                    ],
+                }
+            },
+            updated_by="admin_test",
+        )
+        raw_ai = fm._get_system_setting("ai_config")
+        by_id = {k["id"]: k for k in raw_ai["saved_api_keys"]}
+        self.assertEqual(by_id["key_copied_primary"]["api_key"], "sk-primary-slot-secret-1111")
+        self.assertEqual(by_id["key_copied_fallback"]["api_key"], "sk-ant-fallback-slot-2222")
+        self.assertNotIn("copy_from_slot", by_id["key_copied_primary"])
+        self.assertNotIn("copy_from_slot", by_id["key_copied_fallback"])
+
+        # 3. Edit saved_api_keys saja (tanpa kirim primary_saved_key_id/fallback_saved_key_id) -> auto-sync ke slot aktif
+        fm._update_system_settings(
+            {
+                "ai_config": {
+                    "saved_api_keys": [
+                        {
+                            "id": "key_copied_primary",
+                            "name": "Copied Primary",
+                            "provider": "openai",
+                            "model": "gpt-4o-mini",
+                            "api_key": "sk-primary-rotated-3333",
+                        },
+                        {
+                            "id": "key_copied_fallback",
+                            "name": "Copied Fallback",
+                            "provider": "anthropic",
+                            "model": "claude-3-5-haiku-latest",
+                            "api_key": "sk-ant-fallback-rotated-4444",
+                        },
+                    ]
+                }
+            },
+            updated_by="admin_test",
+        )
+        raw_after = fm._get_system_setting("ai_config")
+        self.assertEqual(raw_after["api_key"], "sk-primary-rotated-3333")
+        self.assertEqual(raw_after["fallback_api_key"], "sk-ant-fallback-rotated-4444")
+
+    def test_16_threat_intel_clear_api_key(self):
+        fm._update_system_settings(
+            {
+                "threat_intel_config": {
+                    "sources": {
+                        "virustotal": {"api_key": "vt-secret-key-123456"},
+                        "malwarebazaar": {"api_key": "mb-secret-key-123456"},
+                        "alienvault_otx": {"api_key": "otx-secret-key-123456"},
+                        "misp": {"api_key": "misp-secret-key-123456"},
+                    }
+                }
+            },
+            updated_by="admin_test",
+        )
+        raw_before = fm._get_system_setting("threat_intel_config")["sources"]
+        self.assertEqual(raw_before["virustotal"]["api_key"], "vt-secret-key-123456")
+        self.assertEqual(raw_before["malwarebazaar"]["api_key"], "mb-secret-key-123456")
+        self.assertEqual(raw_before["alienvault_otx"]["api_key"], "otx-secret-key-123456")
+        self.assertEqual(raw_before["misp"]["api_key"], "misp-secret-key-123456")
+
+        fm._update_system_settings(
+            {
+                "threat_intel_config": {
+                    "sources": {
+                        "virustotal": {"clear_api_key": True, "api_key": "vt-s••••••••3456"},
+                        "malwarebazaar": {"clear_api_key": True},
+                        "alienvault_otx": {"clear_api_key": True},
+                        "misp": {"clear_api_key": True},
+                    }
+                }
+            },
+            updated_by="admin_test",
+        )
+        raw_after = fm._get_system_setting("threat_intel_config")["sources"]
+        for sname in ("virustotal", "malwarebazaar", "alienvault_otx", "misp"):
+            self.assertEqual(raw_after[sname]["api_key"], "")
+            self.assertNotIn("clear_api_key", raw_after[sname])
+
 
 if __name__ == "__main__":
     unittest.main()

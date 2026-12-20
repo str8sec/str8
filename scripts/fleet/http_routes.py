@@ -220,18 +220,16 @@ def handle_get(h, parsed, fm):
             return
         qs = urllib.parse.parse_qs(parsed.query)
         verify_flag = (qs.get("verify", ["1"])[0] or "1").lower() not in ("0", "false", "no")
-        h._json(
-            200,
-            _fleet_soc.query_audit_logs(
-                fm._db,
-                limit=(qs.get("limit", ["100"])[0] or "100").strip(),
-                action=(qs.get("action", [""])[0] or "").strip() or None,
-                actor=(qs.get("actor", [""])[0] or "").strip() or None,
-                status=(qs.get("status", [""])[0] or "").strip() or None,
-                q=(qs.get("q", [""])[0] or "").strip() or None,
-                verify=verify_flag,
-            ),
+        res = _fleet_soc.query_audit_logs(
+            fm._db,
+            limit=(qs.get("limit", ["100"])[0] or "100").strip(),
+            action=(qs.get("action", [""])[0] or "").strip() or None,
+            actor=(qs.get("actor", [""])[0] or "").strip() or None,
+            status=(qs.get("status", [""])[0] or "").strip() or None,
+            q=(qs.get("q", [""])[0] or "").strip() or None,
+            verify=verify_flag,
         )
+        h._json(500 if res.get("error") else 200, res)
         return
     if path == "/api/triage":
         ok, _ = h._require_command_or_scope("read:intel")
@@ -1308,7 +1306,8 @@ def _post_auth(h, path, fm):
         try:
             username = str(data.get("username", "")).strip()
             password = str(data.get("password", ""))
-            rl_key = f"{h.client_address[0]}:{username.lower()}"
+            actor_ip = str(data.get("actor_ip") or h.client_address[0]).strip()[:64] or h.client_address[0]
+            rl_key = f"{actor_ip}:{username.lower()}"
             if not fm._check_login_rate_limit(rl_key):
                 fm._record_audit(
                     "auth.login.failed",
@@ -1316,7 +1315,7 @@ def _post_auth(h, path, fm):
                     status="denied",
                     detail="rate_limited",
                     actor=username or "anonymous",
-                    ip=h.client_address[0],
+                    ip=actor_ip,
                 )
                 h._json(429, {"error": "Terlalu banyak percobaan login gagal. Coba lagi nanti."})
                 return
@@ -1329,7 +1328,7 @@ def _post_auth(h, path, fm):
                     status="denied",
                     detail="invalid_credentials",
                     actor=username or "anonymous",
-                    ip=h.client_address[0],
+                    ip=actor_ip,
                 )
                 h._json(401, {"error": "Username atau password salah atau akun nonaktif"})
                 return
@@ -1341,7 +1340,7 @@ def _post_auth(h, path, fm):
                 status="ok",
                 actor=user.get("email") or user.get("username") or username,
                 role=user.get("role", ""),
-                ip=h.client_address[0],
+                ip=actor_ip,
             )
             h._json(200, {"success": True, "mfa_required": mfa_required, "user": user})
         except Exception as e:
@@ -1577,7 +1576,7 @@ def _post_settings_and_investigations(h, path, fm):
             actor = (
                 f"api_key:{key_info['name']}"
                 if valid_key and key_info
-                else str(data.get("created_by") or "dashboard-admin")
+                else (str(data.get("created_by") or "").strip() or "dashboard-admin")
             )
             created = fm._investigation_create(data, created_by=actor)
             h._json(201, {"success": True, "investigation": created})
@@ -1826,8 +1825,8 @@ def _post_triage(h, fm):
     try:
         keys = data.get("event_keys") or data.get("event_key")
         status_val = data.get("status", "")
-        assignee = data.get("assignee")
-        note = data.get("note")
+        assignee = data["assignee"] if "assignee" in data else None
+        note = data["note"] if "note" in data else None
         actor = (
             f"api_key:{key_info['name']}"
             if valid_key and key_info
@@ -1841,10 +1840,11 @@ def _post_triage(h, fm):
             note=note,
             updated_by=actor,
         )
+        effective_assignee = res["items"][0]["assignee"] if res.get("items") else (assignee or "")
         fm._record_audit(
             "triage.update",
             target=str(keys)[:120],
-            detail={"status": status_val, "updated": res["updated"], "assignee": assignee or ""},
+            detail={"status": status_val, "updated": res["updated"], "assignee": effective_assignee},
             actor=actor,
             ip=h.client_address[0],
         )

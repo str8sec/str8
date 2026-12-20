@@ -3,6 +3,7 @@ import {
   originAllowed,
   proxyAuthenticatedFleetGet,
   readBoundedJson,
+  readUpstreamJsonSafe,
 } from "../../../lib/requestGuard.ts";
 import { resolveAuthorizedSession } from "../../../lib/session.ts";
 
@@ -53,7 +54,11 @@ export async function POST(request: Request): Promise<Response> {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return Response.json({ error: "Respons backend HITL tidak valid" }, { status: 502 });
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return Response.json(
       { error: `Gagal memproses keputusan HITL: ${err instanceof Error ? err.message : String(err)}` },

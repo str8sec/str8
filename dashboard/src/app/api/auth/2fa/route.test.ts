@@ -13,6 +13,7 @@ import { POST as verifyOtp } from "./verify/route.ts";
 const originalToken = process.env.DASHBOARD_LOGIN_TOKEN;
 const originalOrigins = process.env.DASHBOARD_ALLOWED_ORIGINS;
 const originalEmail = process.env.ADMIN_EMAIL;
+const originalTrustCf = process.env.TRUST_CF_HEADERS;
 
 const validSecret = "test-secret-token-" + "x".repeat(32);
 
@@ -20,6 +21,7 @@ test.beforeEach(() => {
   process.env.DASHBOARD_LOGIN_TOKEN = validSecret;
   process.env.DASHBOARD_ALLOWED_ORIGINS = "http://dashboard.test";
   process.env.ADMIN_EMAIL = "admin@example.com";
+  process.env.TRUST_CF_HEADERS = "true";
 });
 
 test.after(() => {
@@ -29,6 +31,8 @@ test.after(() => {
   else process.env.DASHBOARD_ALLOWED_ORIGINS = originalOrigins;
   if (originalEmail === undefined) delete process.env.ADMIN_EMAIL;
   else process.env.ADMIN_EMAIL = originalEmail;
+  if (originalTrustCf === undefined) delete process.env.TRUST_CF_HEADERS;
+  else process.env.TRUST_CF_HEADERS = originalTrustCf;
 });
 
 test("maskEmail helper masking logic", () => {

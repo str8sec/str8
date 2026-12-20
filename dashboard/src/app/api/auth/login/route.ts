@@ -4,6 +4,7 @@ import {
   isHttpsRequest,
   originAllowed,
   readBoundedJson,
+  readUpstreamJsonSafe,
   SlidingWindowLimiter,
 } from "../../../../lib/requestGuard.ts";
 import {
@@ -52,7 +53,8 @@ export async function POST(request: Request): Promise<Response> {
 
   const username = (body as { username: string }).username.trim();
   const password = (body as { password: string }).password;
-  const rlKey = `${clientIpFromCf(request)}:${username.toLowerCase()}`;
+  const clientIp = clientIpFromCf(request);
+  const rlKey = `${clientIp}:${username.toLowerCase()}`;
   const rl = loginLimiter.check(rlKey);
   if (!rl.allowed) {
     return Response.json(
@@ -75,12 +77,28 @@ export async function POST(request: Request): Promise<Response> {
         Accept: "application/json",
         Authorization: `Bearer ${commandToken}`,
       },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, actor_ip: clientIp }),
       cache: "no-store",
       signal: AbortSignal.timeout(5_000),
     });
 
-    const resData = await upstream.json();
+    const parsedRes = await readUpstreamJsonSafe<{
+      success?: boolean;
+      error?: string;
+      mfa_required?: boolean;
+      user?: {
+        username: string;
+        role: SessionUser["role"];
+        email?: string;
+        name?: string;
+        totp_enabled?: boolean;
+        token_version?: number;
+      };
+    }>(upstream);
+    if (!parsedRes.ok) {
+      return errorResponse("Respons backend login tidak valid", 502);
+    }
+    const resData = parsedRes.data;
     if (!upstream.ok || !resData.success || !resData.user) {
       loginLimiter.recordFailure(rlKey);
       return errorResponse(resData.error || "Username atau password salah", upstream.status === 429 ? 429 : 401);

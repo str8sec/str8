@@ -864,6 +864,146 @@ class SocOpsTests(unittest.TestCase):
                         f"DELETE FROM alert_triage WHERE event_key IN ({placeholders})", created_ids
                     )
 
+    def test_13_triage_note_clear_vs_preserve_and_assignee_handling(self):
+        # 1. Buat triage awal dengan note dan assignee eksplisit
+        code, r1 = self.request(
+            "POST",
+            "/api/triage",
+            {
+                "event_key": "evt_note_clear_1",
+                "status": "investigating",
+                "assignee": "alice@soar.local",
+                "note": "Initial analyst note",
+                "updated_by": "alice@soar.local",
+            },
+            token=TEST_COMMAND_TOKEN,
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(r1["items"][0]["note"], "Initial analyst note")
+        self.assertEqual(r1["items"][0]["assignee"], "alice@soar.local")
+
+        # 2. Update tanpa field note & assignee -> pertahankan nilai lama
+        code, r2 = self.request(
+            "POST",
+            "/api/triage",
+            {
+                "event_key": "evt_note_clear_1",
+                "status": "contained",
+                "updated_by": "bob@soar.local",
+            },
+            token=TEST_COMMAND_TOKEN,
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(r2["items"][0]["note"], "Initial analyst note")
+        self.assertEqual(r2["items"][0]["assignee"], "alice@soar.local")
+
+        # 3. Update dengan note="" -> kosongkan note secara eksplisit
+        code, r3 = self.request(
+            "POST",
+            "/api/triage",
+            {
+                "event_key": "evt_note_clear_1",
+                "status": "resolved",
+                "note": "",
+                "updated_by": "alice@soar.local",
+            },
+            token=TEST_COMMAND_TOKEN,
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(r3["items"][0]["note"], "")
+
+        # 4. Update dengan assignee="" eksplisit -> kosongkan assignee
+        code, r4 = self.request(
+            "POST",
+            "/api/triage",
+            {
+                "event_key": "evt_note_clear_1",
+                "status": "new",
+                "assignee": "",
+                "updated_by": "alice@soar.local",
+            },
+            token=TEST_COMMAND_TOKEN,
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(r4["items"][0]["assignee"], "")
+
+        # 5. Triage baru tanpa assignee eksplisit -> simpan updated_by sebagai assignee default
+        code, r5 = self.request(
+            "POST",
+            "/api/triage",
+            {
+                "event_key": "evt_auto_assignee_2",
+                "status": "investigating",
+                "note": "Checked from dashboard",
+                "updated_by": "ravi@soar.local",
+            },
+            token=TEST_COMMAND_TOKEN,
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(r5["items"][0]["assignee"], "ravi@soar.local")
+
+    def test_14_audit_trail_db_error_returns_500_and_invalid_chain(self):
+        orig_db = fleet_monitor._db
+
+        def broken_db():
+            raise sqlite3.OperationalError("simulated database corruption")
+
+        fleet_monitor._db = broken_db
+        try:
+            code_v1, body_v1 = self.request("GET", "/api/audit?verify=1", token=TEST_COMMAND_TOKEN)
+            self.assertEqual(code_v1, 500)
+            self.assertFalse(body_v1["chain_valid"])
+            self.assertIn("simulated database corruption", body_v1.get("error", ""))
+
+            code_v0, body_v0 = self.request("GET", "/api/audit?verify=0", token=TEST_COMMAND_TOKEN)
+            self.assertEqual(code_v0, 500)
+            self.assertFalse(body_v0["chain_valid"])
+            self.assertIn("simulated database corruption", body_v0.get("error", ""))
+        finally:
+            fleet_monitor._db = orig_db
+
+    def test_15_auth_login_uses_actor_ip_for_rate_limit_and_audit(self):
+        # Clear any prior rate limit state
+        fleet_monitor._clear_login_failures("203.0.113.10:nonexistent_actor_ip_user")
+        fleet_monitor._clear_login_failures("198.51.100.22:nonexistent_actor_ip_user")
+        try:
+            for _ in range(10):
+                code, _ = self.request(
+                    "POST",
+                    "/api/auth/login",
+                    {"username": "nonexistent_actor_ip_user", "password": "wrong", "actor_ip": "203.0.113.10"},
+                    token=TEST_COMMAND_TOKEN,
+                )
+                self.assertEqual(code, 401)
+
+            # Percobaan ke-11 dari actor_ip sama harus kena 429
+            code_rl, _ = self.request(
+                "POST",
+                "/api/auth/login",
+                {"username": "nonexistent_actor_ip_user", "password": "wrong", "actor_ip": "203.0.113.10"},
+                token=TEST_COMMAND_TOKEN,
+            )
+            self.assertEqual(code_rl, 429)
+
+            # Percobaan dari actor_ip berbeda untuk username sama TIDAK boleh ikut ter-rate-limit
+            code_other_ip, _ = self.request(
+                "POST",
+                "/api/auth/login",
+                {"username": "nonexistent_actor_ip_user", "password": "wrong", "actor_ip": "198.51.100.22"},
+                token=TEST_COMMAND_TOKEN,
+            )
+            self.assertEqual(code_other_ip, 401)
+
+            # Audit log mencatat actor_ip yang dikirim bukan 127.0.0.1
+            code_aud, aud = self.request("GET", "/api/audit?action=auth.login.failed&limit=20", token=TEST_COMMAND_TOKEN)
+            self.assertEqual(code_aud, 200)
+            ips = {row["ip"] for row in aud["logs"]}
+            self.assertIn("203.0.113.10", ips)
+            self.assertIn("198.51.100.22", ips)
+        finally:
+            fleet_monitor._clear_login_failures("203.0.113.10:nonexistent_actor_ip_user")
+            fleet_monitor._clear_login_failures("198.51.100.22:nonexistent_actor_ip_user")
+
 
 if __name__ == "__main__":
     unittest.main()

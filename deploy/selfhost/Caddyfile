@@ -4,7 +4,11 @@
 {$STR8_DOMAIN:localhost} {
 	encode zstd gzip
 
-	reverse_proxy dashboard:3000
+	reverse_proxy dashboard:3000 {
+		header_up -CF-Connecting-IP
+		header_up -Cf-Access-Jwt-Assertion
+		header_up -Cf-Access-Authenticated-User-Email
+	}
 
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"

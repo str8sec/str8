@@ -195,6 +195,12 @@ def get_masked_settings(db_fn, default_ai_config=_fleet_ai.DEFAULT_AI_CONFIG, de
         sources["alienvault_otx"]["api_key_masked"] = mask_secret(otx_key)
         sources["alienvault_otx"]["api_key"] = sources["alienvault_otx"]["api_key_masked"]
 
+    if "misp" in sources and "api_key" in sources["misp"]:
+        misp_key = sources["misp"].get("api_key") or ""
+        sources["misp"]["has_api_key"] = bool(misp_key)
+        sources["misp"]["api_key_masked"] = mask_secret(misp_key)
+        sources["misp"]["api_key"] = sources["misp"]["api_key_masked"]
+
     tg = resolve_runtime_telegram_config(db_fn)
     tg_safe = {
         "enabled": bool(tg.get("enabled")),
@@ -319,7 +325,7 @@ def update_system_settings(
         if "saved_api_keys" in new_ai and isinstance(new_ai["saved_api_keys"], list):
             next_saved = []
             for raw_item in new_ai["saved_api_keys"][:30]:
-                cleaned_item = _fleet_ai.sanitize_saved_key_entry(raw_item, existing_saved)
+                cleaned_item = _fleet_ai.sanitize_saved_key_entry(raw_item, existing_saved, curr_ai=curr_ai)
                 if cleaned_item:
                     next_saved.append(cleaned_item)
             curr_ai["saved_api_keys"] = next_saved
@@ -346,19 +352,29 @@ def update_system_settings(
             curr_ai["api_key"] = ""
         elif "api_key" in new_ai and new_ai["api_key"] and "•" not in str(new_ai["api_key"]):
             curr_ai["api_key"] = str(new_ai["api_key"]).strip()
-        elif new_ai.get("primary_saved_key_id"):
-            saved_p = _fleet_ai.find_saved_key(curr_ai.get("saved_api_keys"), new_ai.get("primary_saved_key_id"))
-            if saved_p and saved_p.get("api_key"):
-                curr_ai["api_key"] = saved_p["api_key"]
+        elif curr_ai.get("primary_saved_key_id"):
+            p_id = str(curr_ai.get("primary_saved_key_id") or "").strip()
+            saved_p = _fleet_ai.find_saved_key(curr_ai.get("saved_api_keys"), p_id)
+            if saved_p is not None:
+                prev_p = existing_saved.get(p_id, {})
+                if saved_p.get("api_key", "") != prev_p.get("api_key", ""):
+                    curr_ai["api_key"] = saved_p.get("api_key", "")
+                elif new_ai.get("primary_saved_key_id") and saved_p.get("api_key"):
+                    curr_ai["api_key"] = saved_p["api_key"]
 
         if new_ai.get("clear_fallback_api_key"):
             curr_ai["fallback_api_key"] = ""
         elif "fallback_api_key" in new_ai and new_ai["fallback_api_key"] and "•" not in str(new_ai["fallback_api_key"]):
             curr_ai["fallback_api_key"] = str(new_ai["fallback_api_key"]).strip()
-        elif new_ai.get("fallback_saved_key_id"):
-            saved_fb = _fleet_ai.find_saved_key(curr_ai.get("saved_api_keys"), new_ai.get("fallback_saved_key_id"))
-            if saved_fb and saved_fb.get("api_key"):
-                curr_ai["fallback_api_key"] = saved_fb["api_key"]
+        elif curr_ai.get("fallback_saved_key_id"):
+            fb_id = str(curr_ai.get("fallback_saved_key_id") or "").strip()
+            saved_fb = _fleet_ai.find_saved_key(curr_ai.get("saved_api_keys"), fb_id)
+            if saved_fb is not None:
+                prev_fb = existing_saved.get(fb_id, {})
+                if saved_fb.get("api_key", "") != prev_fb.get("api_key", ""):
+                    curr_ai["fallback_api_key"] = saved_fb.get("api_key", "")
+                elif new_ai.get("fallback_saved_key_id") and saved_fb.get("api_key"):
+                    curr_ai["fallback_api_key"] = saved_fb["api_key"]
 
         set_system_setting(db_fn, "ai_config", curr_ai, updated_by)
 
@@ -372,12 +388,18 @@ def update_system_settings(
             for sname, sval in new_ti["sources"].items():
                 if sname in curr_ti.get("sources", {}) and isinstance(sval, dict):
                     target = curr_ti["sources"][sname]
+                    clear_key = bool(sval.get("clear_api_key"))
+                    if clear_key:
+                        target["api_key"] = ""
                     for k, v in sval.items():
+                        if k == "clear_api_key":
+                            continue
                         if k == "api_key":
-                            if v and "•" not in str(v):
+                            if not clear_key and v and "•" not in str(v):
                                 target["api_key"] = str(v).strip()
                         else:
                             target[k] = v
+                    target.pop("clear_api_key", None)
         set_system_setting(db_fn, "threat_intel_config", curr_ti, updated_by)
 
     if "telegram_config" in payload and isinstance(payload["telegram_config"], dict):

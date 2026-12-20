@@ -1,4 +1,9 @@
-import { fleetBaseUrl, originAllowed, readBoundedJson } from "../../../lib/requestGuard.ts";
+import {
+  fleetBaseUrl,
+  originAllowed,
+  readBoundedJson,
+  readUpstreamJsonSafe,
+} from "../../../lib/requestGuard.ts";
 import {
   clearAllCachedEmailSessions,
   clearCachedUserSession,
@@ -7,6 +12,7 @@ import {
 
 export const runtime = "nodejs";
 const MAX_BODY_BYTES = 16 * 1024;
+const ALLOWED_USER_ACTIONS = new Set(["create", "update", "delete", "reset_mfa", "sync_cf"]);
 
 function errorResponse(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
@@ -28,7 +34,11 @@ export async function GET(request: Request): Promise<Response> {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return errorResponse("Respons backend fleet tidak valid", 502);
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return errorResponse(`Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
@@ -50,6 +60,18 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse("Body harus berupa object JSON", 400);
   }
 
+  const payloadObj = parsed.data as Record<string, unknown>;
+  const action = typeof payloadObj.action === "string" ? payloadObj.action.trim() : "";
+  if (!ALLOWED_USER_ACTIONS.has(action)) {
+    return errorResponse("Action pengguna tidak diizinkan", 400);
+  }
+
+  const forwardedBody = {
+    ...payloadObj,
+    action,
+    actor: user.email || user.username,
+  };
+
   try {
     const upstream = await fetch(`${fleetBaseUrl()}/api/users`, {
       method: "POST",
@@ -58,14 +80,16 @@ export async function POST(request: Request): Promise<Response> {
         Accept: "application/json",
         Authorization: `Bearer ${commandToken}`,
       },
-      body: JSON.stringify(parsed.data),
+      body: JSON.stringify(forwardedBody),
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(35_000),
     });
-    const resData = await upstream.json();
+    const parsedUpstream = await readUpstreamJsonSafe<Record<string, unknown>>(upstream);
+    if (!parsedUpstream.ok) {
+      return errorResponse("Respons backend fleet tidak valid", 502);
+    }
+    const resData = parsedUpstream.data;
     if (upstream.ok) {
-      const payloadObj = parsed.data as Record<string, unknown>;
-      const action = typeof payloadObj.action === "string" ? payloadObj.action : "";
       if (action === "update" || action === "delete" || action === "reset_mfa") {
         const resUser = (resData as { user?: { email?: unknown; username?: unknown } })?.user;
         const targetEmail =

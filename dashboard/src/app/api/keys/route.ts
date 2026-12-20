@@ -1,4 +1,9 @@
-import { fleetBaseUrl, originAllowed, readBoundedJson } from "../../../lib/requestGuard.ts";
+import {
+  fleetBaseUrl,
+  originAllowed,
+  readBoundedJson,
+  readUpstreamJsonSafe,
+} from "../../../lib/requestGuard.ts";
 import { resolveAuthorizedSession } from "../../../lib/session.ts";
 
 export const runtime = "nodejs";
@@ -17,14 +22,21 @@ export async function GET(request: Request): Promise<Response> {
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
   if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
 
+  const url = new URL(request.url);
+  const qs = url.searchParams.toString();
+
   try {
-    const upstream = await fetch(`${fleetBaseUrl()}/api/keys`, {
+    const upstream = await fetch(`${fleetBaseUrl()}/api/keys${qs ? `?${qs}` : ""}`, {
       method: "GET",
       headers: { Accept: "application/json", Authorization: `Bearer ${commandToken}` },
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return errorResponse("Respons backend fleet tidak valid", 502);
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return errorResponse(`Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
@@ -69,7 +81,11 @@ export async function POST(request: Request): Promise<Response> {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return errorResponse("Respons backend fleet tidak valid", 502);
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return errorResponse(`Gagal memproses request ke backend fleet: ${err instanceof Error ? err.message : String(err)}`, 502);
   }

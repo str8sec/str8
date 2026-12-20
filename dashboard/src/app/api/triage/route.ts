@@ -3,6 +3,7 @@ import {
   originAllowed,
   proxyAuthenticatedFleetGet,
   readBoundedJson,
+  readUpstreamJsonSafe,
 } from "../../../lib/requestGuard.ts";
 import { resolveAuthorizedSession } from "../../../lib/session.ts";
 
@@ -37,6 +38,14 @@ export async function POST(request: Request): Promise<Response> {
   }
   const body = parsed.data as Record<string, unknown>;
   const actor = user.email || user.username || "analyst";
+  const forwardedBody: Record<string, unknown> = {
+    ...body,
+    updated_by: actor,
+    actor,
+  };
+  if (typeof body.assignee === "string") {
+    forwardedBody.assignee = body.assignee.trim();
+  }
   try {
     const upstream = await fetch(`${fleetBaseUrl()}/api/triage`, {
       method: "POST",
@@ -45,15 +54,15 @@ export async function POST(request: Request): Promise<Response> {
         Accept: "application/json",
         Authorization: `Bearer ${commandToken}`,
       },
-      body: JSON.stringify({
-        ...body,
-        updated_by: actor,
-        actor,
-      }),
+      body: JSON.stringify(forwardedBody),
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return Response.json({ error: "Respons backend triage tidak valid" }, { status: 502 });
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return Response.json(
       { error: `Gagal memperbarui status triage: ${err instanceof Error ? err.message : String(err)}` },

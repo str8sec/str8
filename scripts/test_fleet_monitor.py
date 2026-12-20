@@ -804,6 +804,21 @@ class AgentInvestigationApiTests(_ApiTestCase):
         self.assertEqual(st_del, 200)
         self.assertTrue(del_body["deleted"])
 
+    def test_investigation_created_by_cannot_be_spoofed_by_api_key(self):
+        key = fleet_monitor._api_key_create("real-agent-key", ["read:intel", "write:investigations"])
+        st, _, body = self.request(
+            "POST",
+            "/api/investigations",
+            {
+                "title": "Spoof attempt",
+                "summary": "Payload mencoba menimpa created_by",
+                "created_by": "admin@spoofed.local",
+            },
+            token=key["token"],
+        )
+        self.assertEqual(st, 201)
+        self.assertEqual(body["investigation"]["created_by"], "api_key:real-agent-key")
+
 
 class SecurityHardeningTests(_ApiTestCase):
     def test_protected_path_and_domain_rejected(self):

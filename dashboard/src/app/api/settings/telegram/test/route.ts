@@ -1,4 +1,9 @@
-import { fleetBaseUrl, originAllowed, readBoundedJson } from "../../../../../lib/requestGuard.ts";
+import {
+  fleetBaseUrl,
+  originAllowed,
+  readBoundedJson,
+  readUpstreamJsonSafe,
+} from "../../../../../lib/requestGuard.ts";
 import { resolveAuthorizedSession } from "../../../../../lib/session.ts";
 
 export const runtime = "nodejs";
@@ -31,9 +36,13 @@ export async function POST(request: Request): Promise<Response> {
       },
       body: JSON.stringify(parsed.data),
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(25_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return errorResponse("Respons backend pengujian Telegram tidak valid", 502);
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return errorResponse(
       `Gagal menguji koneksi Telegram: ${err instanceof Error ? err.message : String(err)}`,

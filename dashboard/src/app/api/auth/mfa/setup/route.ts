@@ -4,6 +4,7 @@ import {
   isHttpsRequest,
   originAllowed,
   readBoundedJson,
+  readUpstreamJsonSafe,
   SlidingWindowLimiter,
 } from "../../../../../lib/requestGuard.ts";
 import {
@@ -41,8 +42,11 @@ export async function GET(request: Request): Promise<Response> {
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),
     });
-    const data = await upstream.json();
-    return Response.json(data, { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return errorResponse("Respons backend MFA tidak valid", 502);
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return errorResponse(
       `Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}`,
@@ -102,7 +106,11 @@ export async function POST(request: Request): Promise<Response> {
       signal: AbortSignal.timeout(10_000),
     });
 
-    const resData = await upstream.json();
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return errorResponse("Respons backend MFA tidak valid", 502);
+    }
+    const resData = parsedUpstream.data;
     if (!upstream.ok) {
       if (RATE_LIMITED_ACTIONS.has(action) && (upstream.status === 400 || upstream.status === 401)) {
         mfaSetupLimiter.recordFailure(rlKey);

@@ -3,6 +3,7 @@ import {
   originAllowed,
   proxyAuthenticatedFleetGet,
   readBoundedJson,
+  readUpstreamJsonSafe,
 } from "../../../lib/requestGuard.ts";
 import { resolveAuthorizedSession } from "../../../lib/session.ts";
 
@@ -52,9 +53,13 @@ export async function POST(request: Request): Promise<Response> {
       },
       body: JSON.stringify({ agent_id: agentId }),
       cache: "no-store",
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(55_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return Response.json({ error: "Respons backend analisis scan tidak valid" }, { status: 502 });
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return Response.json(
       { error: `Gagal menjalankan analisis AI scan: ${err instanceof Error ? err.message : String(err)}` },

@@ -41,8 +41,14 @@ export function isHttpsRequest(request: Request): boolean {
 }
 
 export function clientIpFromCf(request: Request): string {
-  const cf = request.headers.get("cf-connecting-ip")?.trim();
-  if (cf && /^[0-9a-fA-F:.]{3,64}$/.test(cf)) return cf;
+  const trustCf =
+    Boolean((process.env.CF_ACCESS_AUD ?? "").trim()) ||
+    process.env.TRUST_CF_HEADERS === "true" ||
+    process.env.TRUST_PROXY_IP_HEADERS === "true";
+  if (trustCf) {
+    const cf = request.headers.get("cf-connecting-ip")?.trim();
+    if (cf && /^[0-9a-fA-F:.]{3,64}$/.test(cf)) return cf;
+  }
   if (process.env.TRUST_PROXY_IP_HEADERS === "true") {
     const realIp = request.headers.get("x-real-ip")?.trim();
     if (realIp && /^[0-9a-fA-F:.]{3,64}$/.test(realIp)) return realIp;
@@ -54,6 +60,43 @@ export function clientIpFromCf(request: Request): string {
     }
   }
   return "local-client";
+}
+
+const M2M_KEY_PREFIX = "soar_live_";
+
+export function extractM2MBearer(request: Request): string | null {
+  const auth = (request.headers.get("authorization") ?? "").trim();
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    const token = auth.slice(7).trim();
+    if (token.startsWith(M2M_KEY_PREFIX) && token.length > M2M_KEY_PREFIX.length && !/\s/.test(token)) {
+      return token;
+    }
+  }
+  const apiKey = (request.headers.get("x-api-key") ?? "").trim();
+  if (apiKey.startsWith(M2M_KEY_PREFIX) && apiKey.length > M2M_KEY_PREFIX.length && !/\s/.test(apiKey)) {
+    return apiKey;
+  }
+  return null;
+}
+
+export async function readUpstreamJsonSafe<T = Record<string, unknown>>(
+  res: Response,
+): Promise<{ ok: true; data: T } | { ok: false; raw: string }> {
+  let raw = "";
+  try {
+    raw = await res.text();
+  } catch {
+    return { ok: false, raw: "" };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, raw: "" };
+  }
+  try {
+    return { ok: true, data: JSON.parse(trimmed) as T };
+  } catch {
+    return { ok: false, raw: trimmed.slice(0, 500) };
+  }
 }
 
 export async function readBoundedJson(
@@ -146,13 +189,20 @@ export async function proxyAuthenticatedFleetGet(
   resolveSession: (req: Request) => Promise<{ username: string; role: string } | null>,
   timeoutMs = 15_000,
 ): Promise<Response> {
-  const user = await resolveSession(request);
-  if (!user) {
-    return Response.json({ error: "Login dashboard diperlukan" }, { status: 401 });
-  }
-  const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) {
-    return Response.json({ error: "FLEET_COMMAND_TOKEN belum dikonfigurasi" }, { status: 503 });
+  const m2mKey = extractM2MBearer(request);
+  let upstreamAuth = "";
+  if (m2mKey) {
+    upstreamAuth = `Bearer ${m2mKey}`;
+  } else {
+    const user = await resolveSession(request);
+    if (!user) {
+      return Response.json({ error: "Login dashboard diperlukan" }, { status: 401 });
+    }
+    const commandToken = process.env.FLEET_COMMAND_TOKEN;
+    if (!commandToken) {
+      return Response.json({ error: "FLEET_COMMAND_TOKEN belum dikonfigurasi" }, { status: 503 });
+    }
+    upstreamAuth = `Bearer ${commandToken}`;
   }
   const url = new URL(request.url);
   const qs = url.searchParams.toString();
@@ -162,7 +212,7 @@ export async function proxyAuthenticatedFleetGet(
       method: "GET",
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${commandToken}`,
+        Authorization: upstreamAuth,
       },
       cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),

@@ -1,4 +1,4 @@
-import { fleetBaseUrl } from "../../../lib/requestGuard.ts";
+import { fleetBaseUrl, readUpstreamJsonSafe } from "../../../lib/requestGuard.ts";
 import { resolveAuthorizedSession } from "../../../lib/session.ts";
 
 export const runtime = "nodejs";
@@ -27,7 +27,11 @@ export async function GET(request: Request): Promise<Response> {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    return Response.json(await upstream.json(), { status: upstream.status });
+    const parsedUpstream = await readUpstreamJsonSafe(upstream);
+    if (!parsedUpstream.ok) {
+      return Response.json({ error: "Respons backend audit tidak valid" }, { status: 502 });
+    }
+    return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return Response.json(
       { error: `Gagal memuat audit log: ${err instanceof Error ? err.message : String(err)}` },

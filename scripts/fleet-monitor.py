@@ -1791,7 +1791,7 @@ def _investigation_row_to_dict(row):
     return _fleet_api_keys.investigation_row_to_dict(row)
 
 
-def _investigation_create(data, created_by="external-agent"):
+def _investigation_create(data, created_by=None):
     return _fleet_api_keys.investigation_create(_db, data, created_by=created_by)
 
 
@@ -2025,8 +2025,8 @@ def _sanitize_discovered_models(raw_models):
     return _fleet_ai.sanitize_discovered_models(raw_models)
 
 
-def _sanitize_saved_key_entry(item, existing_by_id):
-    return _fleet_ai.sanitize_saved_key_entry(item, existing_by_id)
+def _sanitize_saved_key_entry(item, existing_by_id, curr_ai=None):
+    return _fleet_ai.sanitize_saved_key_entry(item, existing_by_id, curr_ai=curr_ai)
 
 
 def _resolve_ai_key(inline_key, saved_key_id, stored_ai, slot_key_field="api_key", provider=""):

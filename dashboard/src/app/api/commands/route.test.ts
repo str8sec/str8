@@ -43,7 +43,7 @@ test("returns 503 when server command credentials are missing", { concurrency: f
   assert.equal(response.status, 503);
 });
 
-test("forwards only a server-side bearer token and dashboard actor", { concurrency: false }, async () => {
+test("forwards only a server-side bearer token and authenticated session actor", { concurrency: false }, async () => {
   process.env.FLEET_COMMAND_TOKEN = "server-token";
   process.env.FLEET_API_URL = "http://fleet.test";
   process.env.DASHBOARD_ALLOWED_ORIGINS = "http://dashboard.test";
@@ -81,7 +81,7 @@ test("forwards only a server-side bearer token and dashboard actor", { concurren
     agent_id: "009",
     action: "quarantine",
     target: "/home/ravi/Downloads/eicar.com",
-    by: "dashboard",
+    by: "master_admin",
   });
 });
 
@@ -232,4 +232,81 @@ test("POST rejects deactivated or revoked user cookie session even with valid HM
 
   const response = await POST(request);
   assert.equal(response.status, 401);
+});
+
+test("POST supports M2M soar_live_ bearer token without browser origin or session cookie", { concurrency: false }, async () => {
+  process.env.FLEET_API_URL = "http://fleet.test";
+  process.env.DASHBOARD_ALLOWED_ORIGINS = "http://dashboard.test";
+  let receivedAuth = "";
+  globalThis.fetch = async (_input, init) => {
+    receivedAuth = (init?.headers as Record<string, string>).Authorization ?? "";
+    return new Response(JSON.stringify({ status: "queued", agent_id: "009", action: "unsinkhole" }), {
+      status: 200,
+    });
+  };
+  const request = new Request("http://dashboard.test/api/commands", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer soar_live_test_m2m_key_123456",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ agent_id: "009", action: "unsinkhole", target: "evil.example" }),
+  });
+
+  const response = await POST(request);
+  assert.equal(response.status, 200);
+  assert.equal(receivedAuth, "Bearer soar_live_test_m2m_key_123456");
+});
+
+test("POST forwards upstream 404/429 safe errors and handles non-JSON upstream body", { concurrency: false }, async () => {
+  process.env.FLEET_COMMAND_TOKEN = "server-token";
+  process.env.FLEET_API_URL = "http://fleet.test";
+  process.env.DASHBOARD_ALLOWED_ORIGINS = "http://dashboard.test";
+
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ error: "agent tidak terdaftar" }), { status: 404 });
+  const res404 = await POST(
+    new Request("http://dashboard.test/api/commands", {
+      method: "POST",
+      headers: {
+        cookie: `soar_session=${sessionCookie}`,
+        "content-type": "application/json",
+        origin: "http://dashboard.test",
+      },
+      body: JSON.stringify({ agent_id: "404", action: "scan", target: "/tmp" }),
+    }),
+  );
+  assert.equal(res404.status, 404);
+  assert.deepEqual(await res404.json(), { error: "agent tidak terdaftar" });
+
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ error: "queue agent penuh" }), { status: 429 });
+  const res429 = await POST(
+    new Request("http://dashboard.test/api/commands", {
+      method: "POST",
+      headers: {
+        cookie: `soar_session=${sessionCookie}`,
+        "content-type": "application/json",
+        origin: "http://dashboard.test",
+      },
+      body: JSON.stringify({ agent_id: "009", action: "scan", target: "/tmp" }),
+    }),
+  );
+  assert.equal(res429.status, 429);
+  assert.deepEqual(await res429.json(), { error: "queue agent penuh" });
+
+  globalThis.fetch = async () => new Response("<html>Bad Gateway</html>", { status: 502 });
+  const resHtml = await POST(
+    new Request("http://dashboard.test/api/commands", {
+      method: "POST",
+      headers: {
+        cookie: `soar_session=${sessionCookie}`,
+        "content-type": "application/json",
+        origin: "http://dashboard.test",
+      },
+      body: JSON.stringify({ agent_id: "009", action: "scan", target: "/tmp" }),
+    }),
+  );
+  assert.equal(resHtml.status, 502);
+  assert.deepEqual(await resHtml.json(), { error: "respons fleet monitor tidak valid" });
 });

@@ -1,5 +1,10 @@
-import { fleetBaseUrl } from "../../../lib/requestGuard.ts";
-import { resolveAuthorizedSession } from "../../../lib/session.ts";
+import {
+  extractM2MBearer,
+  fleetBaseUrl,
+  originAllowed,
+  readUpstreamJsonSafe,
+} from "../../../lib/requestGuard.ts";
+import { resolveAuthorizedSession, sessionFromRequest } from "../../../lib/session.ts";
 
 export const runtime = "nodejs";
 
@@ -12,23 +17,11 @@ type CommandPayload = {
   agent_id: string;
   action: string;
   target: string;
-  by: "dashboard";
+  by: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isAllowedOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  const configured = new Set(
-    (process.env.DASHBOARD_ALLOWED_ORIGINS ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean),
-  );
-  return configured.has(origin);
 }
 
 function fleetCommandUrl(value: string): URL | null {
@@ -122,25 +115,42 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const sessionUser = await resolveAuthorizedSession(request);
-  if (!sessionUser) {
-    return errorResponse("login dashboard diperlukan", 401);
-  }
-  if (sessionUser.role === "viewer") {
-    return errorResponse(
-      "Akses ditolak: Role 'viewer' tidak memiliki izin untuk mengeksekusi aksi mitigasi",
-      403,
-    );
-  }
-  if (!isAllowedOrigin(request)) {
-    return errorResponse("origin tidak diizinkan", 403);
-  }
+  const m2mKey = extractM2MBearer(request);
+  const isM2M = Boolean(m2mKey && !sessionFromRequest(request));
 
-  const commandToken = process.env.FLEET_COMMAND_TOKEN;
   const fleetUrl = process.env.FLEET_API_URL || fleetBaseUrl();
   const commandUrl = fleetCommandUrl(fleetUrl);
-  if (!commandToken || !commandUrl) {
-    return errorResponse("command service belum dikonfigurasi", 503);
+
+  let upstreamAuth = "";
+  let actor = "dashboard";
+
+  if (isM2M && m2mKey) {
+    if (!commandUrl) {
+      return errorResponse("command service belum dikonfigurasi", 503);
+    }
+    upstreamAuth = `Bearer ${m2mKey}`;
+    actor = "m2m";
+  } else {
+    const sessionUser = await resolveAuthorizedSession(request);
+    if (!sessionUser) {
+      return errorResponse("login dashboard diperlukan", 401);
+    }
+    if (sessionUser.role === "viewer") {
+      return errorResponse(
+        "Akses ditolak: Role 'viewer' tidak memiliki izin untuk mengeksekusi aksi mitigasi",
+        403,
+      );
+    }
+    if (!originAllowed(request)) {
+      return errorResponse("origin tidak diizinkan", 403);
+    }
+
+    const commandToken = process.env.FLEET_COMMAND_TOKEN;
+    if (!commandToken || !commandUrl) {
+      return errorResponse("command service belum dikonfigurasi", 503);
+    }
+    upstreamAuth = `Bearer ${commandToken}`;
+    actor = sessionUser.email || sessionUser.username;
   }
 
   const contentType = request.headers.get("content-type") ?? "";
@@ -187,7 +197,7 @@ export async function POST(request: Request): Promise<Response> {
     agent_id: normalizedAgentId,
     action: normalizedAction,
     target: normalizedTarget,
-    by: "dashboard",
+    by: actor,
   };
 
   let upstream: Response;
@@ -196,7 +206,7 @@ export async function POST(request: Request): Promise<Response> {
       method: "POST",
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${commandToken}`,
+        Authorization: upstreamAuth,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(command),
@@ -208,17 +218,27 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse("fleet monitor tidak dapat dihubungi", 502);
   }
 
-  let responseBody: unknown;
-  try {
-    responseBody = await upstream.json();
-  } catch {
+  const parsedUpstream = await readUpstreamJsonSafe<Record<string, unknown>>(upstream);
+  if (!parsedUpstream.ok) {
+    if (isM2M && (upstream.status === 401 || upstream.status === 403)) {
+      return errorResponse("unauthorized", upstream.status);
+    }
     return errorResponse("respons fleet monitor tidak valid", 502);
   }
 
   if (!upstream.ok) {
-    const status = upstream.status === 400 ? 400 : 502;
-    return errorResponse("fleet monitor menolak command", status);
+    const upstreamErr =
+      typeof parsedUpstream.data?.error === "string" ? parsedUpstream.data.error.trim().slice(0, 240) : "";
+    if (
+      upstream.status === 400 ||
+      upstream.status === 404 ||
+      upstream.status === 429 ||
+      (isM2M && (upstream.status === 401 || upstream.status === 403))
+    ) {
+      return errorResponse(upstreamErr || "fleet monitor menolak command", upstream.status);
+    }
+    return errorResponse("fleet monitor menolak command", 502);
   }
 
-  return Response.json(responseBody, { status: 200 });
+  return Response.json(parsedUpstream.data, { status: 200 });
 }

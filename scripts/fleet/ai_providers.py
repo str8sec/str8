@@ -115,7 +115,7 @@ def sanitize_discovered_models(raw_models):
     return cleaned
 
 
-def sanitize_saved_key_entry(item, existing_by_id):
+def sanitize_saved_key_entry(item, existing_by_id, curr_ai=None):
     if not isinstance(item, dict):
         return None
     kid = str(item.get("id") or "").strip() or f"key_{uuid.uuid4().hex[:10]}"
@@ -127,6 +127,20 @@ def sanitize_saved_key_entry(item, existing_by_id):
         final_key = raw_in
     else:
         final_key = str(prev.get("api_key") or "").strip()
+        if not final_key and isinstance(curr_ai, dict):
+            slot_src = str(item.get("copy_from_slot") or "").strip().lower()
+            if slot_src == "primary":
+                final_key = str(curr_ai.get("api_key") or "").strip()
+                if not final_key:
+                    ref_saved = find_saved_key(curr_ai.get("saved_api_keys"), curr_ai.get("primary_saved_key_id"))
+                    if ref_saved:
+                        final_key = str(ref_saved.get("api_key") or "").strip()
+            elif slot_src == "fallback":
+                final_key = str(curr_ai.get("fallback_api_key") or "").strip()
+                if not final_key:
+                    ref_saved = find_saved_key(curr_ai.get("saved_api_keys"), curr_ai.get("fallback_saved_key_id"))
+                    if ref_saved:
+                        final_key = str(ref_saved.get("api_key") or "").strip()
 
     models = (
         sanitize_discovered_models(item.get("models"))
@@ -688,8 +702,13 @@ def test_ai_inference(
     fb_prov = fb.get("provider") or stored_ai.get("fallback_provider") or "pollinations"
     fb_model = fb.get("model") or stored_ai.get("fallback_model") or "deepseek/deepseek-v4-flash"
     fb_slot = "fallback_api_key" if stored_ai.get("fallback_provider") == fb_prov else ""
+    fb_saved = find_saved_key(stored_ai.get("saved_api_keys"), fb.get("saved_key_id"))
+    fb_base = fb.get("base_url") if fb.get("base_url") is not None else (fb_saved.get("base_url") if fb_saved else stored_ai.get("fallback_base_url"))
+    if fb_base and not (fb.get("api_key") and "•" not in str(fb.get("api_key"))) and not base_url_allowed_for_stored_key(
+        stored_ai, fb_prov, fb_base, saved_key_id=fb.get("saved_key_id"), slot_field="fallback_api_key"
+    ):
+        return {"success": False, "provider": fb_prov, "model": fb_model, "error": "Ditolak: stored API key tidak boleh dikirim ke custom base_url asing"}
     fb_key = resolve_ai_key(fb.get("api_key"), fb.get("saved_key_id"), stored_ai, fb_slot, fb_prov)
-    fb_base = fb.get("base_url") if fb.get("base_url") is not None else stored_ai.get("fallback_base_url")
     fb_res = invoke(
         fb_prov,
         fb_model,

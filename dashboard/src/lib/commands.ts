@@ -1,27 +1,25 @@
 export interface DashboardCommand {
   agent_id: string;
-  action: "quarantine" | "sinkhole" | "scan" | "restore";
+  action: "quarantine" | "sinkhole" | "unsinkhole" | "scan" | "restore";
   target: string;
 }
 
-async function sendCommand(command: DashboardCommand): Promise<Response> {
-  return fetch("/api/commands", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...command, by: "dashboard" }),
-  });
-}
-
 export async function postCommand(command: DashboardCommand): Promise<Response> {
-  const first = await sendCommand(command);
-  if (first.status !== 401) return first;
-  const token = window.prompt("Masukkan DASHBOARD_LOGIN_TOKEN:");
-  if (!token) return first;
-  const login = await fetch("/api/session", {
+  const response = await fetch("/api/commands", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify(command),
   });
-  if (!login.ok) return login;
-  return sendCommand(command);
+  if (response.status === 401) {
+    return new Response(
+      JSON.stringify({
+        error: "Sesi login berakhir atau belum terautentikasi. Silakan login ulang ke dashboard.",
+      }),
+      {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  }
+  return response;
 }

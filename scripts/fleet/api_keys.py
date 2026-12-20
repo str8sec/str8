@@ -203,7 +203,7 @@ def investigation_row_to_dict(row):
     return d
 
 
-def investigation_create(db_fn, data, created_by="external-agent"):
+def investigation_create(db_fn, data, created_by=None):
     if not isinstance(data, dict):
         raise ValueError("Payload investigasi harus berupa JSON object")
     title = str(data.get("title", "")).strip()[:200]
@@ -233,7 +233,7 @@ def investigation_create(db_fn, data, created_by="external-agent"):
 
     inv_id = f"inv_{uuid.uuid4().hex[:12]}"
     ts = datetime.now(WITA).isoformat()
-    actor = (str(data.get("created_by") or created_by or "external-agent")).strip()[:120]
+    actor = (str(created_by or "").strip() or str(data.get("created_by") or "").strip() or "external-agent")[:120]
 
     with closing(db_fn()) as conn, conn:
         conn.execute(

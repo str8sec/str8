@@ -656,7 +656,7 @@ def verify_audit_chain(db_fn, max_verify=5000):
             }
         except Exception as exc:
             print(f"verify_audit_chain error: {exc}", flush=True)
-            return {"chain_valid": False, "verified_count": 0, "broken_at_id": -1}
+            return {"chain_valid": False, "verified_count": 0, "broken_at_id": -1, "error": str(exc)}
 
 
 def query_audit_logs(db_fn, limit=100, action=None, actor=None, status=None, q=None, verify=True):
@@ -699,6 +699,15 @@ def query_audit_logs(db_fn, limit=100, action=None, actor=None, status=None, q=N
             actions_summary = [{"action": r["action"], "count": r["cnt"]} for r in act_rows]
     except Exception as exc:
         print(f"query_audit_logs error: {exc}", flush=True)
+        return {
+            "logs": [],
+            "total": 0,
+            "actions": [],
+            "chain_valid": False,
+            "verified_count": 0,
+            "broken_at_id": -1,
+            "error": str(exc),
+        }
 
     chain_info = verify_audit_chain(db_fn) if verify else {"chain_valid": True, "verified_count": 0, "broken_at_id": None}
     return {
@@ -712,7 +721,7 @@ def query_audit_logs(db_fn, limit=100, action=None, actor=None, status=None, q=N
 # ---------------------------------------------------------------------------
 # 3. Alert Triage Lifecycle
 # ---------------------------------------------------------------------------
-def upsert_triage(db_fn, event_keys, status, assignee="", note="", updated_by="analyst", now_iso=None):
+def upsert_triage(db_fn, event_keys, status, assignee=None, note=None, updated_by="analyst", now_iso=None):
     norm_status = str(status or "").strip().lower()
     if norm_status not in TRIAGE_STATUSES:
         raise ValueError(f"status triage harus salah satu dari: {', '.join(TRIAGE_STATUSES)}")
@@ -732,8 +741,8 @@ def upsert_triage(db_fn, event_keys, status, assignee="", note="", updated_by="a
     if not keys:
         raise ValueError("event_key tidak boleh kosong")
 
-    clean_assignee = _redact_text(assignee, max_len=120)
-    clean_note = _redact_text(note, max_len=1000)
+    clean_assignee = _redact_text(assignee, max_len=120) if assignee is not None else None
+    clean_note = _redact_text(note, max_len=1000) if note is not None else None
     clean_by = _redact_text(updated_by or "analyst", max_len=120)
     ts = now_iso or _now_wita_iso()
 
@@ -744,8 +753,15 @@ def upsert_triage(db_fn, event_keys, status, assignee="", note="", updated_by="a
                 prev = conn.execute(
                     "SELECT assignee, note FROM alert_triage WHERE event_key = ?", (ek,)
                 ).fetchone()
-                final_assignee = clean_assignee if assignee is not None and str(assignee) != "" else (prev["assignee"] if prev else "")
-                final_note = clean_note if note is not None and str(note) != "" else (prev["note"] if prev else "")
+                if assignee is not None:
+                    final_assignee = clean_assignee
+                else:
+                    prev_assignee = prev["assignee"] if prev else ""
+                    final_assignee = prev_assignee or clean_by
+                if note is not None:
+                    final_note = clean_note
+                else:
+                    final_note = prev["note"] if prev else ""
                 conn.execute(
                     """INSERT INTO alert_triage (event_key, status, assignee, note, updated_by, updated_at)
                        VALUES (?, ?, ?, ?, ?, ?)
@@ -894,7 +910,7 @@ def sync_decision_triage(
             event_keys=keys,
             status=triage_status,
             assignee=updated_by,
-            note=note,
+            note=note if note else None,
             updated_by=updated_by,
         )
         return int(res.get("updated") or 0)
