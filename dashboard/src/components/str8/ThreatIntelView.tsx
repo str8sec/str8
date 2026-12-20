@@ -985,19 +985,31 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                                 type="button"
                                 onClick={() => requestQuarantine(event)}
                                 disabled={isBusy || !validAgentId}
-                                title={
-                                  validAgentId
-                                    ? `Karantina ${event.path} di agent ${validAgentId}`
-                                    : 'Agent ID tidak tersedia untuk karantina langsung'
+                                aria-label={
+                                  isBusy
+                                    ? 'Memproses karantina file'
+                                    : validAgentId
+                                      ? `Karantina file ${event.path}`
+                                      : 'Agent ID tidak tersedia untuk karantina langsung'
                                 }
-                                className={`flex items-center gap-1.5 px-3 py-1 rounded-[4px] font-medium text-[11px] transition cursor-pointer disabled:cursor-not-allowed ${
+                                title={
+                                  isBusy
+                                    ? 'Memproses...'
+                                    : validAgentId
+                                      ? `Karantina ${event.path} di agent ${validAgentId}`
+                                      : 'Agent ID tidak tersedia untuk karantina langsung'
+                                }
+                                className={`inline-flex items-center justify-center w-7 h-7 rounded-[4px] transition cursor-pointer disabled:cursor-not-allowed ${
                                   analysis.verdict === 'MALICIOUS'
                                     ? 'bg-[#BD271E] hover:bg-[#9E1F18] text-white'
-                                    : 'bg-white border border-[#D3DAE6] text-[#1A1C21] hover:bg-[#F5F7FA]'
+                                    : 'bg-white border border-[#D3DAE6] text-[#535966] hover:text-[#BD271E] hover:border-[#BD271E] hover:bg-[#FAFBFD]'
                                 } disabled:opacity-50`}
                               >
-                                <WuiIcon type="console" size="xs" />
-                                <span>{isBusy ? 'Memproses...' : 'Karantina File'}</span>
+                                <WuiIcon
+                                  type={isBusy ? 'refresh' : 'lock'}
+                                  size="s"
+                                  className={isBusy ? 'animate-spin' : ''}
+                                />
                               </button>
                             )}
                           </div>
