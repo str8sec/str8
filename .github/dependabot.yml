@@ -36,6 +36,9 @@ updates:
       - dependency-name: "@types/node"
         update-types:
           - "version-update:semver-major"
+      - dependency-name: "typescript"
+        versions:
+          - ">=6.1.0"
 
   - package-ecosystem: "cargo"
     directory: "/agent-rs"
