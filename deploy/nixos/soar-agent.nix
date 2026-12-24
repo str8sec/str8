@@ -29,7 +29,12 @@ let
   soar-agent = pkgs.rustPlatform.buildRustPackage {
     pname = "soar-agent";
     version = "0.4.0";
-    src = cfg.packageSource;
+    # Tanpa filter, target/ (hasil build cargo, bisa >10 GB) ikut tersalin ke
+    # /nix/store pada setiap rebuild.
+    src = lib.cleanSourceWith {
+      src = cfg.packageSource;
+      filter = path: type: !(type == "directory" && baseNameOf path == "target");
+    };
     cargoLock.lockFile = cfg.packageSource + "/Cargo.lock";
     nativeBuildInputs = [ pkgs.pkg-config ];
     # cargoUseSystemLibs memaksa AWS_LC_SYS_USE_SYSTEM=1; kompilasi aws-lc-sys dari vendor Cargo.lock.

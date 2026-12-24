@@ -53,9 +53,9 @@ Kedelapan berkas jinak → **AR terpicu = 0** (semua disuppress).
 |--------|-----------------------------|------------------|
 | Alert FIM dihasilkan | **8** (rule 553/554) | 8 |
 | **Notifikasi / Active Response** | **8** (setiap berkas baru = 1 alert) | **0** |
-| **Reduksi false-positive** | — | **100% (8/8)** |
+| **Reduksi false-positive** | — | **100% (8/8; CI 95% Clopper-Pearson: 63-100%)** |
 
-**Interpretasi:** Wazuh **tetap mendeteksi** kedelapan berkas (baseline rule-only akan memunculkan 8 notifikasi), tetapi lapisan VT-gating **menekan 100%**-nya karena VirusTotal bersih → analis tidak dibanjiri alert palsu. Ini mekanisme konkret penekan *alert fatigue*.
+**Interpretasi:** Wazuh **tetap mendeteksi** kedelapan berkas (baseline rule-only akan memunculkan 8 notifikasi), tetapi lapisan VT-gating **menekan 100%**-nya karena VirusTotal bersih → analis tidak dibanjiri alert palsu. Ini mekanisme konkret penekan *alert fatigue*. Karena N=8, angka ini membuktikan mekanismenya bekerja, belum tingkat FP di lapangan.
 
 ## 6. Ringkasan hasil
 
@@ -65,7 +65,7 @@ Kedelapan berkas jinak → **AR terpicu = 0** (semua disuppress).
 | MTTR phishing auto-block (N=5) | **2,13 dtk** (±0,27) |
 | Reduksi false-positive (N=8) | **100%** (8 alert baseline → 0 notifikasi) |
 
-Ketiga angka mendukung klaim keunggulan pada tabel perbandingan (respons berjenjang berbasis keyakinan) dengan **bukti terukur**, bukan asumsi: respons otomatis ~1,7–2,1 dtk dan penekanan false-positive total pada berkas jinak.
+Ketiga angka mendukung klaim keunggulan pada tabel perbandingan (respons berjenjang berbasis keyakinan) dengan **bukti terukur**, bukan asumsi: respons otomatis ~1,7–2,1 dtk dan 8/8 berkas jinak uji tidak memunculkan notifikasi (sampel kecil).
 
 ## 7. Keterbatasan (jujur)
 
@@ -125,13 +125,11 @@ Pemetaan teknik ATT&CK ke setiap playbook:
 - **T1204.002** (Malicious File) → FIM malware detection
 - **T1027** (Obfuscation) → VT hash lookup
 - **T1036** (Masquerading) → G2 exec-bit detection
-- **T1484** (Domain Policy) → AR quarantine/block
-- **T1005** (Local Data) → FIM file monitoring
 - **T1059** (Scripting) → risky extension detection
-- **T1070.004** (File Deletion) → quarantine remediation
-- **T1499** (Availability) → health monitor
 
-Total: **10 teknik unik** tercakup (lihat `docs/ilmiah/MITRE-ATTACK-MAPPING.md`).
+Total: **6 teknik** dari playbook di atas; sensor process-chain menambah teknik lain (lihat `docs/ilmiah/MITRE-ATTACK-MAPPING.md`).
+
+> **Koreksi 2026-12-24:** T1484, T1005, T1070.004, dan T1499 dihapus dari daftar ini. Keempatnya teknik **penyerang**, sedangkan yang dipetakan adalah tindakan **pertahanan** (karantina, sinkhole, FIM, health monitor). Tindakan itu kini dipetakan ke MITRE D3FEND. (T1070.004 tetap sah sebagai deteksi lewat rule Wazuh 553, lihat dokumen pemetaan.)
 
 ### 8.3 Justifikasi n8n vs Shuffle (`docs/ilmiah/N8N-VS-SHUFFLE.md`)
 
@@ -177,7 +175,7 @@ Seluruh benchmark dijalankan via `scripts/benchmark-soar.py` terhadap sistem liv
 | **Throughput** | **34,11 alert/detik** |
 | Wall time | 0,6 detik (20 alert) |
 
-**Interpretasi:** n8n mampu memproses **34 alert per detik** (webhook response). Pipeline backend (VT/MB/LLM) berjalan async di background. Throughput ini jauh di atas beban normal SOC (~1-5 alert/menit).
+**Interpretasi:** n8n **menerima** 34 request per detik pada burst 0,6 detik. Pipeline backend (VT/MB/LLM) berjalan async, jadi angka ini **bukan** laju alert yang selesai diproses dan bukan throughput berkelanjutan. Laju verdict sebenarnya belum diukur dan dibatasi kuota VT free (4 lookup/menit untuk hash baru).
 
 ### 9.4 False-Negative Rate (N=15, risky extension + unknown hash)
 
@@ -196,8 +194,8 @@ Seluruh benchmark dijalankan via `scripts/benchmark-soar.py` terhadap sistem liv
 | MTTR malware (N) | 1,68 dtk (N=15) | 0,03 dtk webhook (N=30) | Async vs end-to-end |
 | MTTR phishing (N) | 2,13 dtk (N=5) | 0,03 dtk webhook (N=10) | Async vs end-to-end |
 | FP suppression | 100% (N=8) | — | Tidak diuji ulang |
-| FN rate | — | **0,0%** (N=15) | Baru diuji |
-| Throughput | — | **34,11 alert/detik** | Baru diuji |
+| FN rate | — | **Belum valid** | Hanya mengukur ACK webhook (§9.4); wajib uji ulang |
+| Laju penerimaan webhook | — | **34,11 request/detik** | Burst 0,6 dtk, bukan verdict selesai |
 
 ### 9.6 File Hasil Benchmark
 
@@ -317,14 +315,14 @@ Pengukuran dieksekusi melalui `scripts/benchmark-llm-consistency.py` terhadap 7 
    - Pada alert **LOLBin**, model 100% konsisten menganalisis rantai proses dan tidak pernah merekomendasikan penghapusan binary sistem `powershell.exe`.
    - Pada alert **file baru tak dikenal**, model 100% mematuhi instruksi peninjauan manual dan menahan diri dari vonis malware tergesa-gesa.
    - Pada ancaman **kritis dan tinggi**, model 100% mengarahkan tindakan isolasi segera, penahanan lateral, dan mitigasi aktif.
-2. **Keseimbangan Determinisme Semantik dan Variasi Frasa (Jaccard ~0,46)**:
-   - Indeks Jaccard rata-rata 0,464 menunjukkan model mempertahankan korpus terminologi teknis yang stabil (kata kunci esensial selalu hadir), sekaligus memiliki variasi susunan kalimat alami yang wajar tanpa degradasi akurasi makna.
-   - Deviasi jumlah kata sangat rendah (standar deviasi ~1,7 hingga 3,7 kata per skenario), membuktikan kontrol panjang respons sangat stabil.
+2. **Keseimbangan Determinisme Semantik dan Variasi Frasa (Jaccard 0,450)**:
+   - Indeks Jaccard rata-rata 0,450 (0,359-0,568 per skenario) menunjukkan model mempertahankan korpus terminologi teknis yang stabil (kata kunci esensial selalu hadir), sekaligus memiliki variasi susunan kalimat alami yang wajar tanpa degradasi akurasi makna.
+   - Standar deviasi jumlah kata berkisar 1,3 hingga 14,0 kata per skenario: panjang respons stabil pada file tak dikenal, tetapi cukup bervariasi pada rantai proses (LOLBin).
 3. **Kepatuhan Format dan Sanitasi (100% Clean)**:
    - Evaluasi pasca-sanitasi regex n8n menghasilkan 100% bebas dari karakter markdown khusus yang berisiko merusak parser Telegram Bot.
-   - Struktur penjelasan konsisten berkisar pada 3 kalimat ringkas (analisis ancaman, alasan teknis, rekomendasi mitigasi).
+   - Batas 2-3 kalimat dipatuhi 100% pada 6 skenario dan 75% (3/4) pada skenario file tak dikenal.
 4. **Karakteristik Latensi Inferensi**:
-   - Rata-rata latensi inferensi cloud adalah **11,78 detik** (median 10,23 detik). Temuan ini selaras penuh dengan hasil pengukuran MTTR HITL pada §11 (komponen notifikasi ~21 detik, di mana latensi inferensi LLM mendominasi rantai eksekusi).
+   - Rata-rata latensi inferensi cloud adalah **10,52 detik** (median 9,82 detik). Temuan ini selaras penuh dengan hasil pengukuran MTTR HITL pada §11 (komponen notifikasi ~21 detik, di mana latensi inferensi LLM mendominasi rantai eksekusi).
 
 Detail data pengujian mentah: `docs/evaluasi/bench-llm-consistency-20261022.json`
 

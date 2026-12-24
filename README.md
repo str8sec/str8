@@ -226,12 +226,13 @@ All metrics below are measured directly against live deployments (`scripts/bench
 | Metric | Measured Result | Sample / Scope | Source |
 |--------|-----------------|----------------|--------|
 | **Malware Auto-Containment MTTR** | **1.68s** mean (median `1.42s`, range `1.21-2.42s`) | `N=15`, warm VT cache, Wazuh FIM -> quarantine | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
-| **Rust `soar-agent` Malware MTTR** | **0.04s** mean (median `0.03s`, P95 `0.05s`) | `N=30`, warm VT cache, local HTTP quarantine | [`bench-rust-mttr-malware.json`](docs/evaluasi/bench-rust-mttr-malware.json) |
-| **Phishing Domain Sinkhole MTTR** | **2.13s** mean (range `1.83-2.44s`) | `N=5`, Google Safe Browsing fast path | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
+| **Webhook ACK Latency (`rust-agent-ravi` run)** | **0.04s** mean (median `0.03s`, P95 `0.05s`) | `N=30`, n8n accepts the alert (`Workflow was started`); **not** containment time. End-to-end MTTR for `soar-agent` is not measured yet | [`bench-rust-mttr-malware.json`](docs/evaluasi/bench-rust-mttr-malware.json) |
+| **Phishing Domain Sinkhole MTTR (Wazuh-era stack)** | **2.13s** mean (range `1.83-2.44s`) | `N=5`, Google Safe Browsing fast path | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
 | **End-to-End Verdict Pipeline Latency** | **3.00s** mean (P95 `4.09s`, `0/30` timeouts) | `N=30`, live VT + OTX lookup -> `fleet-log` | [`bench-mttr-fleet-20260915-N30.json`](docs/evaluasi/bench-mttr-fleet-20260915-N30.json) |
+| **Phishing Pipeline Latency (Native Rust Core)** | **10.25s** mean (P95 `12.67s`, `0/10` timeouts) | `N=10`, injection -> GSB -> `fleet-log` | [`bench-phishing-e2e-20261205.json`](docs/evaluasi/bench-phishing-e2e-20261205.json) |
 | **HITL Automated Dispatch Overhead** | **21.05s** Telegram prep + **0.07s** Wazuh AR dispatch | `N=5` (automated portion; ~18s is cloud LLM call) | [`bench-mttr-hitl-20261008.json`](docs/evaluasi/bench-mttr-hitl-20261008.json) |
-| **False-Positive Suppression Rate** | **100%** (`8/8` benign files suppressed to `0` alerts/AR) | `N=8` mixed extensions vs `8` raw Wazuh FIM alerts | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
-| **Sustained Webhook Throughput** | **34.11 alerts/s** (`142.12 ms` avg) / **29.49 alerts/s** (`soar-agent`) | `N=20`, concurrency `5` | [`bench-load.json`](docs/evaluasi/bench-load.json), [`bench-rust-load.json`](docs/evaluasi/bench-rust-load.json) |
+| **False-Positive Suppression** | **8/8** benign files suppressed (95% CI `63-100%`) | `N=8` mixed extensions vs `8` raw Wazuh FIM alerts; small sample. False-negative rate not validly measured yet | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
+| **Webhook Intake Rate (short burst)** | **34.11 req/s** (`142.12 ms` avg) / **29.49 req/s** (second run) | `N=20`, concurrency `5`, under 1s total; counts accepted requests, not completed verdicts | [`bench-load.json`](docs/evaluasi/bench-load.json), [`bench-rust-load.json`](docs/evaluasi/bench-rust-load.json) |
 | **VT Verdict Cache Hit Rate** | **41.7%** (`10/24` lookups, saves free-tier 4 req/min quota) | `N=12` cold/hot runs | [`bench-vt-cold-vs-cache-20261008.json`](docs/evaluasi/bench-vt-cold-vs-cache-20261008.json) |
 | **LLM Guardrail & Prompt-Injection Resilience** | **100%** rule adherence (`34/35` API successes, Jaccard `0.450`) | `7` scenarios x `N=5` (incl. malicious filename injection) | [`bench-llm-consistency-20261022.json`](docs/evaluasi/bench-llm-consistency-20261022.json) |
 | **Rust Endpoint Agent Footprint** | **~5.4 MB** Linux / **~12 MB** Windows binary, **~7-10 MB** RSS | >90% RAM reduction vs traditional Wazuh agent (~80-150 MB) | [`PERBANDINGAN-PENELITIAN.md`](docs/ilmiah/PERBANDINGAN-PENELITIAN.md) |
@@ -257,9 +258,9 @@ Detailed empirical comparisons are documented in [`docs/ilmiah/N8N-VS-SHUFFLE.md
 
 ### Positioning vs Existing Open-Source & Commercial SOAR
 
-- **vs Rule-Only Wazuh / 1-Way Alerting**: Raw FIM rules alert on every new file; VT/MalwareBazaar/MISP gating suppresses 100% of benign noise while isolating high-confidence threats autonomously.
+- **vs Rule-Only Wazuh / 1-Way Alerting**: Raw FIM rules alert on every new file; VT/MalwareBazaar/MISP gating suppressed all 8 benign test files (`N=8`) while isolating high-confidence threats autonomously.
 - **vs Commercial SOAR (Cortex XSOAR, Splunk SOAR)**: Commercial platforms target large enterprise SOCs with broad SaaS/IAM/cloud connectors at high licensing cost. This project targets SMEs and research labs with zero software license cost, transparent self-hosted workflows, reversible containment (`quarantine` + `restore`, `sinkhole` + `unsinkhole`), and native MCP agent access.
-- **MITRE ATT&CK Coverage**: Covers endpoint malware execution (`T1204.002`, `T1059`, `T1027`, `T1036`), phishing initial access (`T1566.002`, `T1189`), LOLBin & pre-encryption ransomware chains (`T1059.001`, `T1059.006`, `T1105`, `T1140`, `T1197`, `T1218.005/.010/.011`, `T1490`), persistence (`T1547.001`, `T1053.005`), and active remediation (`T1484`, `T1070.004`, `T1499`). See [`docs/ilmiah/MITRE-ATTACK-MAPPING.md`](docs/ilmiah/MITRE-ATTACK-MAPPING.md).
+- **MITRE ATT&CK Coverage**: Covers endpoint malware execution (`T1204.002`, `T1059`, `T1027`, `T1036`), phishing initial access (`T1566.002`, `T1189`), LOLBin & pre-encryption ransomware chains (`T1059.001`, `T1059.006`, `T1105`, `T1140`, `T1197`, `T1218.005/.010/.011`, `T1490`), persistence (`T1547.001`, `T1053.005`). Response and monitoring actions are mapped to MITRE D3FEND instead (`D3-CQ`, `D3-RF`, `D3-DNSDL`, `D3-FIM`, `D3-SDM`). See [`docs/ilmiah/MITRE-ATTACK-MAPPING.md`](docs/ilmiah/MITRE-ATTACK-MAPPING.md).
 
 ---
 
@@ -314,10 +315,10 @@ str8/
 ## Local Verification & Tests
 
 ```bash
-# Dashboard unit tests (40/40), ESLint, TypeScript check, and Next.js production build
+# Dashboard unit tests (49/49), ESLint, TypeScript check, and Next.js production build
 npm --prefix dashboard run check
 
-# Full Python Backend, SOC Ops, MCP, AR & Setup test suites (279/279 in scripts, 13/13 in deploy)
+# Full Python Backend, SOC Ops, MCP, AR & Setup test suites (306/306 in scripts, 20/20 in deploy)
 python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 -m unittest discover -s deploy -p 'test_*.py'
 

@@ -11,13 +11,28 @@ Bertujuan untuk membuktikan cakupan deteksi & respons secara terstruktur (bukan 
 
 | Playbook | Fase ATT&CK | Teknik yang Dipetakan | Status |
 |----------|-------------|----------------------|--------|
-| **Deteksi Malware** (FIM + VT) | TA0002 Execution, TA0005 Defense Evasion, TA0001 Initial Access | T1204.002, T1059, T1027, T1036 | ✅ Aktif |
+| **Deteksi Malware** (FIM + VT) | TA0002 Execution, TA0005 Defense Evasion, TA0001 Initial Access | T1204.002, T1059, T1027, T1036, T1070.004 (mode Wazuh) | ✅ Aktif |
 | **Deteksi Phishing** (URL + GSB/URLScan) | TA0001 Initial Access | T1566.002, T1189 | ✅ Aktif |
 | **Proaktif Phishing** (URLhaus feed) | TA0001 Initial Access (preventif) | T1566.002 | ✅ Aktif |
 | **Deteksi LOLBin Chain & Pre-Encryption** (Sysmon ProcessCreate) | TA0002 Execution, TA0003 Persistence, TA0005 Defense Evasion, TA0040 Impact | T1059.001, T1059.006, T1218.005, T1218.010, T1218.011, T1105, T1140, T1197, T1547.001, T1053.005, T1490 | ✅ Aktif (Azure Sentinel & Sigma adaptation) |
-| **Active Response — Quarantine** | TA0005 Defense Evasion → TA0040 Impact | T1070.004 (remedi), AR manual | ✅ Aktif |
-| **Active Response — Block Domain** | TA0001 Initial Access → TA0040 Impact | T1189 (remedi), AR manual | ✅ Aktif |
-| **Health Monitor** | TA0040 Impact (availability) | T1499 (availability monitoring) | ✅ Aktif |
+
+### 1.1 Tindakan Pertahanan (MITRE D3FEND)
+
+ATT&CK mengkatalogkan teknik **penyerang**. Tindakan sistem ini sendiri dipetakan ke [D3FEND](https://d3fend.mitre.org/), pasangan ATT&CK untuk teknik pertahanan.
+
+| Kemampuan sistem | Teknik D3FEND |
+|------------------|---------------|
+| Pemantauan file (FIM) | **D3-FIM** File Integrity Monitoring |
+| Lookup hash (VT/MalwareBazaar/MISP) | **D3-FHRA** File Hash Reputation Analysis |
+| Lookup URL (GSB/URLScan/URLhaus) | **D3-URA** URL Reputation Analysis |
+| Sensor process-chain | **D3-PSA** Process Spawn Analysis |
+| Karantina file | **D3-CQ** Content Quarantine |
+| Pemulihan file dari karantina | **D3-RF** Restore File |
+| Sinkhole domain via `/etc/hosts` | **D3-DNSDL** DNS Denylisting (padanan terdekat: pemblokiran di resolver host, bukan di trafik DNS) |
+| File canary anti-ransomware | **D3-DF** Decoy File |
+| Health monitor | **D3-SDM** System Daemon Monitoring |
+
+> **Koreksi 2026-12-24:** versi sebelumnya memetakan karantina/sinkhole ke T1484 dan T1070.004, FIM ke T1005, dan health monitor ke T1499. Itu keliru karena keempatnya teknik penyerang, bukan tindakan respons. T1070.004 tetap dipetakan sebagai **deteksi** lewat rule bawaan Wazuh 553 (*File deleted*), hanya pada mode Wazuh (`WAZUH_ENABLED=true`).
 
 ---
 
@@ -27,12 +42,12 @@ Bertujuan untuk membuktikan cakupan deteksi & respons secara terstruktur (bukan 
 
 | Komponen | Teknik MITRE | Keterangan |
 |----------|-------------|------------|
-| **FIM (File Integrity Monitoring)** | **T1005** — Data from Local System | Wazuh syscheck memantau file baru/berubah di direktori kritis |
-| | **T1204.002** — User Execution: Malicious File | FIM mendeteksi file jatuh ke disk (Downloads/) → pemicu pipeline |
+| **FIM (File Integrity Monitoring)** | **T1204.002** — User Execution: Malicious File | FIM mendeteksi file jatuh ke disk (Downloads/) → pemicu pipeline |
 | | **T1059** — Command and Scripting Interpreter | Ekstensi .sh/.ps1/.bat/.py terdeteksi sebagai risky → jalur review |
+| | **T1070.004** — Indicator Removal: File Deletion | Rule Wazuh 553 mendeteksi file terhapus; hanya mode Wazuh, `soar-agent` tidak melaporkan penghapusan selain file canary |
 | **VT Hash Lookup** | **T1027** — Obfuscated Files or Information | Hash VT mencocokkan pola malware yang dikenal (meski diobfuskasi) |
 | | **T1036** — Masquerading | File tanpa ekstensi tapi executable (G2 magic-byte) tertangkap |
-| **Auto-Isolate (CRITICAL)** | **T1484** — Domain Policy Modification | AR `!quarantine-file` mengkarantina file → mencegah eksekusi lebih lanjut |
+| **Auto-Isolate (CRITICAL)** | Respons: **D3-CQ** Content Quarantine | AR `!quarantine-file` mengkarantina file → mencegah eksekusi lebih lanjut |
 | **HITL Review (HIGH/MEDIUM)** | — | Tombol Isolasi/Abaikan di Telegram → keputusan analis tercatat (F: audit-trail) |
 | **G2: Exec-bit Detection** | **T1036.005** — Masquerading: Match Legitimate Name or Location | File tanpa ekstensi + execute bit →dideteksi sebagai risky |
 
@@ -50,7 +65,7 @@ FIM alert (Wazuh) → Filter noise → Ekstrak hash → Cek cache VT
 | **URL Detection (log akses)** | **T1566.002** — Phishing: Spearphishing Link | Wazuh logcollector mendeteksi URL berbahaya di log akses |
 | **GSB Lookup** | **T1189** — Drive-by Compromise | Google Safe Browsing verifikasi URL sebagai phishing/malware |
 | **URLScan.io** | **T1189** — Drive-by Compromise | Screenshot + verdict untuk URL tidak dikenal GSB |
-| **Auto-Block Domain** | **T1484** — Domain Policy Modification | AR `!block-domain` → sinkhole domain ke 0.0.0.0 di /etc/hosts |
+| **Auto-Block Domain** | Respons: **D3-DNSDL** DNS Denylisting | AR `!block-domain` → sinkhole domain ke 0.0.0.0 di /etc/hosts |
 | **HITL (suspicious/unverified)** | — | Tombol Blokir/Abaikan di Telegram → keputusan analis |
 
 **Jalur eksekusi:**
@@ -92,7 +107,7 @@ powershell.exe = bunuh sistem). Respons = analis via Telegram.
 |----------|-------------|------------|
 | **URLhaus Feed** | **T1566.002** — Phishing: Spearphishing Link | Feed publik URLhaus CSV → deteksi URL belum sempat diklik |
 | **GSB Verification** | **T1189** — Drive-by Compromise | Verifikasi URL terhadap GSB sebelum blokir |
-| **Auto-Block** | **T1484** — Domain Policy Modification | `!block-domain` ke agent via Wazuh API |
+| **Auto-Block** | Respons: **D3-DNSDL** DNS Denylisting | `!block-domain` ke agent via Wazuh API |
 
 ---
 
@@ -103,18 +118,18 @@ powershell.exe = bunuh sistem). Respons = analis via Telegram.
                         
 INITIAL ACCESS    EXECUTION        PERSISTENCE       DEFENSE EVASION   IMPACT
 ─────────────     ─────────        ───────────       ───────────────   ──────
-T1566.002 ●●●     T1204.002 ●●     T1547.001 ●       T1027 ●           T1499 ●
-(Phishing Link)   (Malicious File) (Run Keys)        (Obfuscation)     (DoS - health)
-T1566.001 ●       T1059 ●●●        T1053.005 ●       T1036 ●●●         T1484 ●●●
-(Attachment)      (Scripting)      (Scheduled Task)  (Masquerading)    (Domain Policy)
-T1189 ●●          T1059.001 ●●                       T1070.004 ●       T1490 ●
-(Drive-by)        (PowerShell)                       (File Deletion)   (Inhibit Recovery)
-                  T1059.006 ●                        T1140 ●
-                  (Python)                           (Deobfuscate)
-                  T1218.010 ●                        T1105 ●●
-                  (Regsvr32)                         (Ingress Transfer)
-                  T1218.011 ●                        T1197 ●
-                  (Rundll32)                         (BITS Jobs)
+T1566.002 ●●●     T1204.002 ●●     T1547.001 ●       T1027 ●           T1490 ●
+(Phishing Link)   (Malicious File) (Run Keys)        (Obfuscation)     (Inhibit Recovery)
+T1566.001 ●       T1059 ●●●        T1053.005 ●       T1036 ●●●
+(Attachment)      (Scripting)      (Scheduled Task)  (Masquerading)
+T1189 ●●          T1059.001 ●●                       T1140 ●
+(Drive-by)        (PowerShell)                       (Deobfuscate)
+                  T1059.006 ●                        T1105 ●●
+                  (Python)                           (Ingress Transfer)
+                  T1218.010 ●                        T1197 ●
+                  (Regsvr32)                         (BITS Jobs)
+                  T1218.011 ●                        T1070.004 ●
+                  (Rundll32)                         (File Deletion)
                   T1218.005 ●
                   (Mshta)
 ```
@@ -142,7 +157,7 @@ Teknik ATT&CK yang **belum** ditangani oleh sistem ini (bukan kelemahan desain �
 | Aspek | SOAR ini | Pembanding ( Shuffle / Demisto ) |
 |-------|----------|----------------------------------|
 | **Fase tercakup** | IA, Execution, Defense Evasion, Impact | Sama (tergantung playbook) |
-| **Jumlah teknik** | 10 teknik unik | Tergantung integrasi |
+| **Jumlah teknik** | 20 teknik/sub-teknik ATT&CK | Tergantung integrasi |
 | **Automated vs Manual** | Auto-isolate (≥20 malicious) + HITL | Auto/manual tergantung playbook |
 | **Explainability** | ✅ Alasan keputusan + self-aware | ❌ Black-box (kebanyakan) |
 | **Audit trail** | ✅ Callback handler catat keputusan analis | Tergantung config |

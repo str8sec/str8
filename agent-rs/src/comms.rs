@@ -15,6 +15,29 @@ use crate::sinkhole::{do_sinkhole, do_unsinkhole};
 /// apalagi saat event storm.
 pub(crate) const MAX_SPOOL_ITEMS: usize = 200;
 
+/// Server menolak ISI event (bukan gangguan sementara): dikirim ulang pun pasti ditolak lagi.
+/// 401/404 sengaja tidak termasuk: itu masalah token/workflow yang bisa pulih.
+#[derive(Debug)]
+struct PayloadRejected(String);
+
+impl std::fmt::Display for PayloadRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PayloadRejected {}
+
+fn is_payload_rejection(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 400 | 413 | 415 | 422)
+}
+
+/// Event keamanan yang dibuang harus tetap terlihat di log lokal.
+fn log_rejected_event(error: &anyhow::Error, payload: &serde_json::Value) {
+    let preview: String = payload.to_string().chars().take(2000).collect();
+    error!(error = %error, payload = %preview, "event DIBUANG: ditolak permanen oleh server");
+}
+
 fn spool_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
@@ -100,6 +123,8 @@ pub(crate) async fn replay_spool_from_path(
         };
         match post_to_n8n(client, wh, webhook_secret, poll_token, payload).await {
             Ok(_) => replayed += 1,
+            // Lewati, jangan berhenti: satu event rusak tidak boleh menahan event di belakangnya.
+            Err(e) if e.is::<PayloadRejected>() => log_rejected_event(&e, payload),
             Err(_) => {
                 remaining.extend(lines[idx..].iter().cloned());
                 break;
@@ -134,6 +159,10 @@ pub(crate) async fn post_payload_with_retry(
     for attempt in 1..=3 {
         match post_to_n8n(client, webhook, webhook_secret, poll_token, payload).await {
             Ok(_) => return true,
+            Err(e) if e.is::<PayloadRejected>() => {
+                log_rejected_event(&e, payload);
+                return false;
+            }
             Err(e) => {
                 warn!(attempt, target = %target_label, error = %e, "POST gagal, retry");
                 tokio::time::sleep(Duration::from_secs(attempt)).await;
@@ -178,7 +207,11 @@ pub(crate) async fn post_to_n8n(
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
         let preview: String = body.chars().take(200).collect();
-        anyhow::bail!("n8n webhook {} -> {} body: {}", webhook, status, preview);
+        let message = format!("n8n webhook {} -> {} body: {}", webhook, status, preview);
+        if is_payload_rejection(status) {
+            return Err(PayloadRejected(message).into());
+        }
+        anyhow::bail!(message);
     }
     info!(status = %status, "POST ok ke n8n");
     Ok(())
@@ -510,5 +543,68 @@ pub(crate) async fn poll_and_execute_commands(
         },
         Ok(resp) => warn!(status = %resp.status(), "poll commands ditolak"),
         Err(e) => warn!(error = %e, "poll commands gagal"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Server HTTP palsu: balas tiap koneksi dengan status berikutnya, lalu kembalikan jumlah request.
+    async fn serve_statuses(statuses: Vec<&'static str>) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api/agent/webhook/alert", listener.local_addr().unwrap());
+        let handle = tokio::spawn(async move {
+            for status in statuses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let _ = sock.read(&mut buf).await.unwrap();
+                let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        (url, handle)
+    }
+
+    fn spool_with(name: &str, url: &str, count: usize) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("soar-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let spool = dir.join("event-spool.jsonl");
+        for seq in 0..count {
+            spool_event_to_path(&spool, url, &serde_json::json!({ "seq": seq }));
+        }
+        (dir, spool)
+    }
+
+    #[tokio::test]
+    async fn replay_continues_past_event_the_server_rejects() {
+        init_pqc_tls_provider();
+        let (url, server) = serve_statuses(vec!["400 Bad Request", "200 OK", "200 OK"]).await;
+        let (dir, spool) = spool_with("spool-poison", &url, 3);
+
+        let replayed = replay_spool_from_path(&spool, &reqwest::Client::new(), "", "tok", 20).await;
+
+        assert_eq!(replayed, 2, "event sehat di belakang event rusak harus tetap terkirim");
+        assert!(!spool.exists(), "event yang ditolak permanen tidak boleh diantre ulang");
+        server.await.unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn replay_keeps_all_events_when_server_is_unavailable_or_unauthorized() {
+        init_pqc_tls_provider();
+        for status in ["502 Bad Gateway", "401 Unauthorized", "404 Not Found", "429 Too Many Requests"] {
+            let (url, server) = serve_statuses(vec![status]).await;
+            let (dir, spool) = spool_with("spool-transient", &url, 3);
+
+            let replayed = replay_spool_from_path(&spool, &reqwest::Client::new(), "", "tok", 20).await;
+
+            assert_eq!(replayed, 0);
+            let kept = std::fs::read_to_string(&spool).unwrap().lines().count();
+            assert_eq!(kept, 3, "{status}: gangguan sementara tidak boleh membuang event");
+            server.await.unwrap();
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 }
