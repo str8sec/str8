@@ -1,0 +1,268 @@
+{
+  "mode": "mttr_drop",
+  "stats": {
+    "label": "MTTR containment (file muncul -> terkarantina)",
+    "n": 30,
+    "mean": 3.0,
+    "median": 2.89,
+    "min": 1.21,
+    "max": 4.23,
+    "stdev": 0.94,
+    "p95": 4.17,
+    "p99": 4.23,
+    "samples": [
+      1.2063634929945692,
+      1.708838590006053,
+      1.7573649559999467,
+      1.7574817850036197,
+      2.0568014129967196,
+      2.1083227540002554,
+      2.1599737090000417,
+      2.2085171599974274,
+      2.260028010001406,
+      2.359630389000813,
+      2.40905030000431,
+      2.509933572000591,
+      2.6584110440016957,
+      2.814202194000245,
+      2.8664074760017684,
+      2.9121476209984394,
+      3.06083197100088,
+      3.1117703069976415,
+      3.263165996999305,
+      3.6688735209972947,
+      3.91786630700517,
+      4.064407455000037,
+      4.068404740995902,
+      4.070648900997185,
+      4.11604049300513,
+      4.117427601006057,
+      4.121971597000083,
+      4.169047235001926,
+      4.1707541619980475,
+      4.22635853200336
+    ],
+    "unit": "detik",
+    "timeouts": 0
+  },
+  "runs": [
+    {
+      "run": 1,
+      "path": "/home/ravi/Downloads/bench-jldxbb-000.com",
+      "elapsed_sec": 1.757,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:27:26.513465+00:00"
+    },
+    {
+      "run": 2,
+      "path": "/home/ravi/Downloads/bench-jldxbb-001.com",
+      "elapsed_sec": 2.108,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:27:33.934061+00:00"
+    },
+    {
+      "run": 3,
+      "path": "/home/ravi/Downloads/bench-jldxbb-002.com",
+      "elapsed_sec": 2.16,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:27:45.979673+00:00"
+    },
+    {
+      "run": 4,
+      "path": "/home/ravi/Downloads/bench-jldxbb-003.com",
+      "elapsed_sec": 1.757,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:27:53.051646+00:00"
+    },
+    {
+      "run": 5,
+      "path": "/home/ravi/Downloads/bench-jldxbb-004.com",
+      "elapsed_sec": 4.116,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:28:04.492206+00:00"
+    },
+    {
+      "run": 6,
+      "path": "/home/ravi/Downloads/bench-jldxbb-005.com",
+      "elapsed_sec": 2.912,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:28:14.526262+00:00"
+    },
+    {
+      "run": 7,
+      "path": "/home/ravi/Downloads/bench-jldxbb-006.com",
+      "elapsed_sec": 3.918,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:28:25.728087+00:00"
+    },
+    {
+      "run": 8,
+      "path": "/home/ravi/Downloads/bench-jldxbb-007.com",
+      "elapsed_sec": 2.057,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:28:36.062229+00:00"
+    },
+    {
+      "run": 9,
+      "path": "/home/ravi/Downloads/bench-jldxbb-008.com",
+      "elapsed_sec": 2.36,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:28:48.147472+00:00"
+    },
+    {
+      "run": 10,
+      "path": "/home/ravi/Downloads/bench-jldxbb-009.com",
+      "elapsed_sec": 4.117,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:28:59.915226+00:00"
+    },
+    {
+      "run": 11,
+      "path": "/home/ravi/Downloads/bench-jldxbb-010.com",
+      "elapsed_sec": 4.068,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:29:13.718767+00:00"
+    },
+    {
+      "run": 12,
+      "path": "/home/ravi/Downloads/bench-jldxbb-011.com",
+      "elapsed_sec": 4.226,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:29:26.863341+00:00"
+    },
+    {
+      "run": 13,
+      "path": "/home/ravi/Downloads/bench-jldxbb-012.com",
+      "elapsed_sec": 2.866,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:29:36.973364+00:00"
+    },
+    {
+      "run": 14,
+      "path": "/home/ravi/Downloads/bench-jldxbb-013.com",
+      "elapsed_sec": 4.071,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:29:47.483862+00:00"
+    },
+    {
+      "run": 15,
+      "path": "/home/ravi/Downloads/bench-jldxbb-014.com",
+      "elapsed_sec": 1.709,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:29:57.570014+00:00"
+    },
+    {
+      "run": 16,
+      "path": "/home/ravi/Downloads/bench-jldxbb-015.com",
+      "elapsed_sec": 4.064,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:30:09.541559+00:00"
+    },
+    {
+      "run": 17,
+      "path": "/home/ravi/Downloads/bench-jldxbb-016.com",
+      "elapsed_sec": 3.112,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:30:19.669418+00:00"
+    },
+    {
+      "run": 18,
+      "path": "/home/ravi/Downloads/bench-jldxbb-017.com",
+      "elapsed_sec": 4.122,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:30:29.915033+00:00"
+    },
+    {
+      "run": 19,
+      "path": "/home/ravi/Downloads/bench-jldxbb-018.com",
+      "elapsed_sec": 2.409,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:30:39.993659+00:00"
+    },
+    {
+      "run": 20,
+      "path": "/home/ravi/Downloads/bench-jldxbb-019.com",
+      "elapsed_sec": 2.209,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:30:51.650039+00:00"
+    },
+    {
+      "run": 21,
+      "path": "/home/ravi/Downloads/bench-jldxbb-020.com",
+      "elapsed_sec": 2.26,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:31:03.568256+00:00"
+    },
+    {
+      "run": 22,
+      "path": "/home/ravi/Downloads/bench-jldxbb-021.com",
+      "elapsed_sec": 2.814,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:31:15.511775+00:00"
+    },
+    {
+      "run": 23,
+      "path": "/home/ravi/Downloads/bench-jldxbb-022.com",
+      "elapsed_sec": 4.171,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:31:25.115020+00:00"
+    },
+    {
+      "run": 24,
+      "path": "/home/ravi/Downloads/bench-jldxbb-023.com",
+      "elapsed_sec": 4.169,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:31:35.062760+00:00"
+    },
+    {
+      "run": 25,
+      "path": "/home/ravi/Downloads/bench-jldxbb-024.com",
+      "elapsed_sec": 2.658,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:31:45.203722+00:00"
+    },
+    {
+      "run": 26,
+      "path": "/home/ravi/Downloads/bench-jldxbb-025.com",
+      "elapsed_sec": 3.669,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:31:56.636487+00:00"
+    },
+    {
+      "run": 27,
+      "path": "/home/ravi/Downloads/bench-jldxbb-026.com",
+      "elapsed_sec": 1.206,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:32:07.050165+00:00"
+    },
+    {
+      "run": 28,
+      "path": "/home/ravi/Downloads/bench-jldxbb-027.com",
+      "elapsed_sec": 3.263,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:32:20.048094+00:00"
+    },
+    {
+      "run": 29,
+      "path": "/home/ravi/Downloads/bench-jldxbb-028.com",
+      "elapsed_sec": 2.51,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:32:31.097340+00:00"
+    },
+    {
+      "run": 30,
+      "path": "/home/ravi/Downloads/bench-jldxbb-029.com",
+      "elapsed_sec": 3.061,
+      "status": "contained",
+      "timestamp": "2026-12-24T16:32:42.759652+00:00"
+    }
+  ],
+  "metadata": {
+    "timestamp": "2026-12-24T16:32:42.759931+00:00",
+    "mode": "mttr-drop",
+    "n": 30,
+    "agent": "bench-workstation",
+    "n8n_webhook_malware": "http://localhost:5678/webhook/wazuh-alert",
+    "n8n_webhook_phishing": "http://localhost:5678/webhook/wazuh-phishing"
+  }
+}

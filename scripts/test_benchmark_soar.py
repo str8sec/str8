@@ -148,6 +148,13 @@ class BenchmarkSoarTest(unittest.TestCase):
             self.assertEqual(list(Path(folder).iterdir()), [])
         self.assertEqual(result["stats"]["timeouts"], 1)
 
+    def test_drop_pause_is_randomized_over_the_agent_poll_cycle(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+            bench.random, "uniform", return_value=0
+        ) as jitter:
+            self.quiet(bench.bench_mttr_drop, 2, 0, folder, timeout=0.05)
+        jitter.assert_called_once_with(0, 5)
+
     def test_confidence_interval_matches_known_values(self):
         self.assertEqual(bench.binomial_ci_pct(8, 8), [63.06, 100.0])
         self.assertEqual(bench.binomial_ci_pct(0, 30), [0.0, 11.57])

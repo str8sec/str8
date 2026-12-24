@@ -225,8 +225,9 @@ All metrics below are measured directly against live deployments (`scripts/bench
 
 | Metric | Measured Result | Sample / Scope | Source |
 |--------|-----------------|----------------|--------|
-| **Malware Auto-Containment MTTR** | **1.68s** mean (median `1.42s`, range `1.21-2.42s`) | `N=15`, warm VT cache, Wazuh FIM -> quarantine | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
-| **Webhook ACK Latency (`rust-agent-ravi` run)** | **0.04s** mean (median `0.03s`, P95 `0.05s`) | `N=30`, n8n accepts the alert (`Workflow was started`); **not** containment time. End-to-end MTTR for `soar-agent` is not measured yet | [`bench-rust-mttr-malware.json`](docs/evaluasi/bench-rust-mttr-malware.json) |
+| **Malware Auto-Containment MTTR (Rust stack)** | **3.00s** mean (median `2.89s`, range `1.21-4.23s`, P95 `4.17s`) | `N=30`, EICAR file dropped -> quarantined by `soar-agent`, `30/30` contained | [`bench-mttr-drop-20261225.json`](docs/evaluasi/bench-mttr-drop-20261225.json) |
+| **Malware Auto-Containment MTTR (Wazuh-era stack)** | **1.68s** mean (median `1.42s`, range `1.21-2.42s`) | `N=15`, warm VT cache, Wazuh FIM -> quarantine | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
+| **Webhook ACK Latency (`rust-agent-ravi` run)** | **0.04s** mean (median `0.03s`, P95 `0.05s`) | `N=30`, n8n accepts the alert (`Workflow was started`); **not** containment time | [`bench-rust-mttr-malware.json`](docs/evaluasi/bench-rust-mttr-malware.json) |
 | **Phishing Domain Sinkhole MTTR (Wazuh-era stack)** | **2.13s** mean (range `1.83-2.44s`) | `N=5`, Google Safe Browsing fast path | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
 | **End-to-End Verdict Pipeline Latency** | **3.00s** mean (P95 `4.09s`, `0/30` timeouts) | `N=30`, live VT + OTX lookup -> `fleet-log` | [`bench-mttr-fleet-20260915-N30.json`](docs/evaluasi/bench-mttr-fleet-20260915-N30.json) |
 | **Phishing Pipeline Latency (Native Rust Core)** | **10.25s** mean (P95 `12.67s`, `0/10` timeouts) | `N=10`, injection -> GSB -> `fleet-log` | [`bench-phishing-e2e-20261205.json`](docs/evaluasi/bench-phishing-e2e-20261205.json) |

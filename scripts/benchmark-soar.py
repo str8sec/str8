@@ -98,6 +98,7 @@ EICAR_CONTENT = (
 VT_FREE_INTERVAL_SECS = 16  # kuota VirusTotal gratis: 4 lookup/menit
 EVENT_POLL_SECS = 1.0
 DROP_POLL_SECS = 0.05
+AGENT_COMMAND_POLL_SECS = 5  # default --command-poll-secs di soar-agent
 
 # Agent fiktif untuk fn-rate: fleet menolak perintah untuk agent tak terdaftar
 # (404), jadi verdict CRITICAL tidak memicu karantina di perangkat sungguhan.
@@ -836,7 +837,9 @@ def bench_mttr_drop(n, delay, folder, timeout=60):
         )
         print(f"  [{i + 1:3d}/{n}] {elapsed:.2f}s  {status}", file=sys.stderr)
         if i < n - 1:
-            time.sleep(delay)
+            # Jeda tetap terkunci ke fase polling agent: run yang sama bisa
+            # menghasilkan 2,1 dtk atau 4,1 dtk. Acak satu siklus penuh.
+            time.sleep(delay + random.uniform(0, AGENT_COMMAND_POLL_SECS))
 
     st = stats_summary(samples, "MTTR containment (file muncul -> terkarantina)")
     st = {**st, "n": len(samples), "unit": "detik", "timeouts": n - len(samples)}

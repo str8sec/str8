@@ -38,7 +38,7 @@ HITL) **divalidasi literatur 2025–2026**, tapi ada 2 aksi konkret + tekanan ke
 - **A#1** `block-domain` persist (permanen di template + config ter-version-control).
 - **A#3** notifikasi ganda diperbaiki (abaikan event FIM `deleted` akibat karantina).
 - **Reproducibility** config Wazuh manager ter-track (`config/` + `scripts/sync-wazuh-config.sh`).
-- **C** metrik kuantitatif terukur (MTTR malware 1,68 dtk · phishing 2,13 dtk · FP suppression 100%).
+- **C** metrik kuantitatif terukur (MTTR malware 1,68 dtk stack Wazuh, 3,00 dtk stack Rust · phishing 2,13 dtk · FP suppression 100%).
 - **B#1** hybrid: file eksekutabel tak-dikenal VT → tombol review (tutup celah zero-day utama).
 - **F (explainable)** notifikasi malware **&** phishing memuat `🧠 Alasan keputusan`; **F (self-aware inline)** tandai `⚠️ Deteksi TERDEGRADASI` saat sumber rate-limit/error; **F (audit-trail)** keputusan analis dicatat `oleh <analis> pada <waktu WITA>` + riwayat eksekusi n8n.
 - **F (self-aware health monitor, 2026-07-06, update Gemini 2026-09-04)** `scripts/health-monitor.py` — poll komponen inti (agent putus via Wazuh API, n8n, Gemini key), alert Telegram HANYA saat status berubah (anti-spam), state persist. Service `health-monitor` di compose.
