@@ -636,7 +636,7 @@ function ScanPanel({
               <span className="font-mono text-[#1A1C21]">{scan.path}</span> ·{' '}
               {formatTimestamp(scan.finished)}
               {scan.elapsed_ms ? ` · ${scan.elapsed_ms} ms` : ''}
-              {scan.truncated ? ' · dipotong di batas 2000 file' : ''}
+              {scan.truncated ? ' · sebagian folder (maks 2000 file per scan)' : ''}
             </div>
             {(scan.misp_hits || scan.mb_hits) ? (
               <div className="font-mono text-[11px] text-[#BD271E]">

@@ -841,7 +841,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.join("a.bin"), dir.join("link.bin")).ok();
 
-        let (files, truncated) = collect_scan_targets(&dir, 100);
+        let (files, truncated) = collect_scan_targets(&dir, None, 100);
         let names: Vec<String> = files
             .iter()
             .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
@@ -854,12 +854,12 @@ mod tests {
         assert!(!truncated, "di bawah batas -> tidak terpotong");
 
         // Batas: minta 1 file -> tepat 1 + truncated.
-        let (one, trunc1) = collect_scan_targets(&dir, 1);
+        let (one, trunc1) = collect_scan_targets(&dir, None, 1);
         assert_eq!(one.len(), 1);
         assert!(trunc1, "melewati batas -> truncated true");
 
         // Root tidak ada = kosong, bukan panic.
-        let (none, _) = collect_scan_targets(Path::new("/tidak-ada-xyz-scan"), 100);
+        let (none, _) = collect_scan_targets(Path::new("/tidak-ada-xyz-scan"), None, 100);
         assert!(none.is_empty());
 
         std::fs::remove_dir_all(&dir).ok();
