@@ -84,7 +84,7 @@ HITL) **divalidasi literatur 2025–2026**, tapi ada 2 aksi konkret + tekanan ke
 | ✅ Sebagian (2026-09-11) | **Dashboard TUI** `scripts/fleet-tui.py` — kembaran terminal fleet-monitor (GUI), sumber data sama `/api/fleet` + `/api/events`, 4 view parity, cari/saring/simulasi, stdlib curses | I | kecil |
 | ✅ **LIVE (2026-09-20)** | **Jalankan** apply-b (MalwareBazaar + TTL re-scan) + credential MB di n8n | B | sedang |
 | ✅ Sebagian (2026-09-02) | **LLM-fallback** advisory (sudah selesai); **RAG** anti-halusinasi + **trusted autonomy** (timeout/SLA) | F | berat |
-| ✅ **SELESAI (2026-10-22)** | **I — Agen Ringan**: binary Rust (`agent-rs`), cross-platform Linux/Windows/NixOS, bukti benchmark MTTR (0,04s, `bench-rust-mttr-malware.json`) & beban (29,49 req/s, `bench-rust-load.json`), kolom 0a & sub-bab arsitektur di `docs/ilmiah/PERBANDINGAN-PENELITIAN.md` | I | kecil |
+| ✅ **SELESAI (2026-10-22)** | **I — Agen Ringan**: binary Rust (`agent-rs`), cross-platform Linux/Windows/NixOS, bukti benchmark latensi ACK webhook (0,04s, bukan MTTR, `bench-rust-mttr-malware.json`) & penerimaan webhook (29,49 req/s, `bench-rust-load.json`), kolom 0a & sub-bab arsitektur di `docs/ilmiah/PERBANDINGAN-PENELITIAN.md` | I | kecil |
 | **#6** | **Arsitektur**: n8n queue-mode (Redis+worker) + PostgreSQL, HA, message-queue, observability | E | berat/berisiko ke live |
 | ✅ **LIVE (2026-12-03)** | **H6 — Native Rust SOAR Core (Pengganti Bertahap Wazuh Manager & Indexer)**: Tahap 1-3 selesai dan live (`WAZUH_ENABLED=false`). RAM server turun dari `4.562 MiB` ke `1.844-1.977 MiB` (~hemat 2,6-2,7 GiB); `soar-indexer-rs` hanya **39,57 MiB** untuk **441.132 dokumen** (`_search` median `79,89 ms`, 30d covering agg median `4,92 ms`, `events/history` end-to-end `1,49 s`, throughput baca paralel `12,34 query/s`, `errors=0`). Bukti: `docs/evaluasi/EVALUASI-METRIK.md §14`, `docs/evaluasi/bench-native-core-20261203.json` | H/I | bertahap |
 | Ditunda pasca-TA | **Upgrade Wazuh 4.9.2 → 4.14.7** terjadwal (agent ikut) | H3 | berat |
@@ -132,9 +132,9 @@ VT andal sebagai **sinyal pendukung** (ancaman dikenal), **bukan ground truth**.
 |--------|-----|----------------|
 | 🟢 **Terukur** (2026-07-02) | Klaim "unggul" belum terukur | **Data nyata (`docs/evaluasi/EVALUASI-METRIK.pdf`):** MTTR malware auto-isolate **1,68 dtk** (N=15, cache hangat); MTTR phishing auto-block **2,13 dtk** (N=5, jalur GSB); **reduksi false-positive 100%** (N=8: 8 alert FIM baseline → 0 notifikasi SOAR). **Lanjutan:** MTTR HITL & jalur URLScan, VT cold vs cache, uji beban, false-negative zero-day, ulangi N≥30 |
 | ✅ **Selesai** (2026-09-02) | Justifikasi empiris **n8n vs Shuffle** | **`docs/ilmiah/N8N-VS-SHUFFLE.md`:** perbandingan 6 aspek (code execution, state, integrasi, observability, deployment, HITL). n8n 3.8/5 vs Shuffle 2.5/5. Bukti dalam kode (staticData cache, Code node HTTP, SQLite)
-| ✅ **Selesai** (2026-09-02) | Pemetaan **MITRE ATT&CK** | **`docs/ilmiah/MITRE-ATTACK-MAPPING.md`:** 10 teknik unik (T1566.002, T1189, T1204.002, T1027, T1036, T1484, T1005, T1059, T1070.004, T1499). Visual matrix coverage + gap analysis
+| ✅ **Selesai** (2026-09-02) | Pemetaan **MITRE ATT&CK** | **`docs/ilmiah/MITRE-ATTACK-MAPPING.md`:** 20 teknik/sub-teknik ATT&CK; tindakan respons dipetakan ke D3FEND (koreksi 2026-12-24). Visual matrix coverage + gap analysis
 | ✅ **Selesai** (2026-09-02, **update 2026-10-08**) | Script benchmark (uji beban + N≥30) | **`scripts/benchmark-soar.py`:** 7 mode (mttr-malware, mttr-fleet, mttr-phishing, **mttr-hitl**, load, **vt-cold** [end-to-end, diperbaiki], fn-rate). Output JSON + tabel. **§11–§12 dijalankan 2026-10-08.**
-| ✅ **Selesai** (2026-09-02) | **Jalankan benchmark** | MTTR malware 0,03s webhook (N=30), MTTR phishing 0,03s (N=10), Load test 34,11 alert/detik (N=20), FN rate 0% (N=15). Detail di `docs/evaluasi/bench-*.json` + `docs/evaluasi/EVALUASI-METRIK.md §9`
+| ✅ **Selesai** (2026-09-02) | **Jalankan benchmark** | MTTR malware 0,03s webhook (N=30), MTTR phishing 0,03s (N=10), Penerimaan webhook 34,11 request/detik (N=20), FN rate **belum valid, perlu uji ulang** (§9.4). Detail di `docs/evaluasi/bench-*.json` + `docs/evaluasi/EVALUASI-METRIK.md §9`
 
 ## D. Gap keamanan platform SOAR itu sendiri — prioritas #3 🟢 SEBAGIAN (2026-07-06)
 
@@ -201,7 +201,7 @@ Scope sekarang (per batasan masalah 1.5): **malware via FIM + reputasi hash** da
 5. ✅ **Housekeeping versi (H1–H2)** — selesai (2026-09-02).
 6. ✅ **Perluasan cakupan (G1 + G2)** — selesai (2026-09-02).
 7. ✅ **Hardening keamanan + IaC (D)** — sebagian selesai (2026-07-06).
-8. ✅ **Jalankan benchmark** — selesai (2026-09-02): MTTR, load test, FN rate. Throughput 34 alert/detik, FN 0%.
+8. ✅ **Jalankan benchmark** — selesai (2026-09-02): MTTR, load test, FN rate. Penerimaan webhook 34 request/detik; FN perlu uji ulang (§9.4).
 9. 🟢 **I — Agen Ringan** — diagram + Rust 5.3 MB + EICAR E2E + USB recursive scanner + fleet monitor DONE (2026-09-04). Setup lintas-device + TUI dashboard (2026-09-11). Sisa Fase 3: benchmark final + laporan (`docs/agen-ringan/ROADMAP-AGEN-RINGAN.md:126`).
 10. ✅ **RAG anti-halusinasi + Trusted autonomy (F)** — selesai (2026-09-04): playbook lokal inject + SLA 15m auto-eskalasi.
 11. **Arsitektur queue-mode + HA (E)** — SKIP untuk TA (berisiko ke live); VT limiter + cache staticData cukup untuk demo 100 PC. Future work pasca-sidang.

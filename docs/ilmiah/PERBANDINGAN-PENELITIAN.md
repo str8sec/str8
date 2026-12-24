@@ -49,13 +49,13 @@ Sebagai alternatif arsitektur utama berbasis agen Wazuh (#0), karya ini mengimpl
    - Penggunaan memori residen (RSS) berada pada kisaran **~7-10 MB RAM**, menghemat lebih dari 90% memori dibandingkan agen Wazuh tradisional (~80-150 MB).
 2. **Mekanisme Deteksi dan FIM Realtime**:
    - Memanfaatkan subsistem `inotify` pada Linux dan API `ReadDirectoryChangesW` pada Windows dengan mekanisme debounce (*wait_settled*) untuk memantau direktori kerja (`--watch`).
-   - Fitur pemindaian on-demand (`collect_scan_targets`) yang dibatasi (*cap*) maksimal 2.000 berkas (`MAX_SCAN_FILES`) dengan serialisasi muteks (`SCAN_BUSY`) guna mencegah lonjakan pemakaian CPU.
+   - Fitur pemindaian on-demand (`collect_scan_targets`) yang dibatasi (*cap*) maksimal 2.000 berkas per scan (`MAX_SCAN_FILES`; folder lebih besar dilanjutkan pada scan berikutnya) dengan serialisasi muteks (`SCAN_BUSY`) guna mencegah lonjakan pemakaian CPU.
 3. **Active Response dan Mitigasi Terisolasi**:
    - Dilengkapi server HTTP lokal mandiri (`/quarantine`) yang dilindungi autentikasi token Bearer (`SOAR_FLEET_POLL_TOKEN`).
    - Proteksi keamanan jalur (*path boundary verification* via `command_target_allowed`): aksi karantina dilarang menargetkan berkas di luar watch root atau direktori sistem OS, mencegah salah sasaran Active Response.
 4. **Hasil Pengukuran Kuantitatif Empiris**:
-   - **MTTR Malware (VT cache hangat)**: Rata-rata **0,04 detik** (median 0,03 detik, P95 0,05 detik, N=30), bersumber dari `docs/evaluasi/bench-rust-mttr-malware.json`.
-   - **Throughput Uji Beban (Load Test)**: Rata-rata latensi respons **164,84 ms** dengan throughput **29,49 alert/detik** (concurrency=5, N=20), bersumber dari `docs/evaluasi/bench-rust-load.json`.
+   - **Latensi ACK webhook**: Rata-rata **0,04 detik** (median 0,03 detik, P95 0,05 detik, N=30). Ini waktu n8n menerima alert, **bukan MTTR**; MTTR end-to-end agen Rust belum diukur. Bersumber dari `docs/evaluasi/bench-rust-mttr-malware.json`.
+   - **Laju penerimaan webhook (burst singkat)**: Rata-rata latensi respons **164,84 ms**, **29,49 request/detik** diterima (concurrency=5, N=20), bukan verdict selesai. Bersumber dari `docs/evaluasi/bench-rust-load.json`.
 
 ## Catatan untuk sidang
 - Kebaruan bersifat **integratif** (kombinasi + desain), bukan fundamental — sampaikan jujur.
