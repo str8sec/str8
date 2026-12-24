@@ -61,11 +61,12 @@ Kedelapan berkas jinak → **AR terpicu = 0** (semua disuppress).
 
 | Metrik | Hasil (data nyata) |
 |--------|--------------------|
-| MTTR malware auto-isolate (N=15) | **1,68 dtk** (median 1,42; ±0,46) |
+| MTTR malware auto-isolate, stack Wazuh (N=15) | **1,68 dtk** (median 1,42; ±0,46) |
+| MTTR malware auto-isolate, stack Rust (N=30, §17) | **3,00 dtk** (median 2,89; ±0,94) |
 | MTTR phishing auto-block (N=5) | **2,13 dtk** (±0,27) |
 | Reduksi false-positive (N=8) | **100%** (8 alert baseline → 0 notifikasi) |
 
-Ketiga angka mendukung klaim keunggulan pada tabel perbandingan (respons berjenjang berbasis keyakinan) dengan **bukti terukur**, bukan asumsi: respons otomatis ~1,7–2,1 dtk dan 8/8 berkas jinak uji tidak memunculkan notifikasi (sampel kecil).
+Angka-angka ini mendukung klaim keunggulan pada tabel perbandingan (respons berjenjang berbasis keyakinan) dengan **bukti terukur**, bukan asumsi: respons otomatis ~1,7–3,0 dtk dan 8/8 berkas jinak uji tidak memunculkan notifikasi (sampel kecil).
 
 ## 7. Keterbatasan (jujur)
 
@@ -95,11 +96,14 @@ Ketiga angka mendukung klaim keunggulan pada tabel perbandingan (respons berjenj
 Script otomatis untuk menjalankan seluruh pengukuran lanjutan di atas:
 
 ```bash
-# MTTR malware N=30 (VT cache hangat)
-python3 scripts/benchmark-soar.py --mode mttr-malware --n 30 --delay 2
+# MTTR containment: file EICAR muncul -> terkarantina (jalankan di mesin agent)
+python3 scripts/benchmark-soar.py --mode mttr-drop --n 30 --delay 5
 
-# MTTR phishing N=10 (GSB + URLScan)
-python3 scripts/benchmark-soar.py --mode mttr-phishing --n 10 --delay 5
+# MTTR phishing: injeksi -> verdict tercatat di fleet
+python3 scripts/benchmark-soar.py --mode mttr-phishing-e2e --n 10 --delay 5
+
+# Latensi ACK webhook saja (BUKAN MTTR)
+python3 scripts/benchmark-soar.py --mode mttr-malware --n 30 --delay 2
 
 # Load test: 20 alert serentak, 5 thread
 python3 scripts/benchmark-soar.py --mode load --n 20 --concurrency 5
@@ -107,8 +111,8 @@ python3 scripts/benchmark-soar.py --mode load --n 20 --concurrency 5
 # VT cold vs cache
 python3 scripts/benchmark-soar.py --mode vt-cold --n 10
 
-# False-negative rate
-python3 scripts/benchmark-soar.py --mode fn-rate --n 15
+# False-negative rate (hash-malware.csv: satu sha256[,ekstensi] per baris)
+python3 scripts/benchmark-soar.py --mode fn-rate --n 30 --samples hash-malware.csv
 
 # Semua mode sekaligus
 python3 scripts/benchmark-soar.py --mode all --n 30
@@ -180,6 +184,8 @@ Seluruh benchmark dijalankan via `scripts/benchmark-soar.py` terhadap sistem liv
 ### 9.4 False-Negative Rate (N=15, risky extension + unknown hash)
 
 > **Catatan Audit Metodologi:** Pengukuran awal pada 2026-09-02 (`docs/evaluasi/bench-fn-rate.json`) membaca HTTP response langsung dari webhook n8n yang memakai `responseMode: onReceived` (`{"message":"Workflow was started"}`), sehingga 15/15 sampel masuk kategori `threat` tanpa memverifikasi hasil klasifikasi akhir di `fleet-monitor`. Metodologi pada `scripts/benchmark-soar.py` (`bench_fn_rate`) telah diperbaiki agar melakukan polling ke `/api/events` dan membedakan `silent` (INFO/timeout), `review` (MEDIUM HITL), dan `threat` (HIGH/CRITICAL). Angka di bawah dipertahankan sebagai arsip historis dan perlu dijalankan ulang terhadap stack live setelah patch.
+>
+> **Koreksi 2026-12-25:** sampelnya juga keliru. Hash acak bukan malware, jadi hasilnya tidak bisa disebut false negative. `fn-rate` kini memisahkan tiga kelas: `known-malware` (hash berlabel lewat `--samples`, satu-satunya dasar FN rate), `unknown-exec`, dan `unknown-doc` (titik buta deteksi berbasis reputasi). Verdict yang tidak muncul dilaporkan terpisah sebagai `no_verdict`. Ambil sampel dari sumber selain MalwareBazaar, karena pipeline sendiri memakai MalwareBazaar sehingga hasilnya akan bias.
 
 | Metrik | Hasil Arsip (Pra-Koreksi Webhook) |
 |--------|-------|
@@ -412,3 +418,28 @@ Pengukuran non-destruktif dilakukan terhadap container `soar-flow:fase3` (5 play
 3. Arahkan `SOAR_FLOW_BASE_URL=http://127.0.0.1:7700`, `ORCHESTRATOR_HEALTH_URL=http://127.0.0.1:7700/healthz`, `ORCHESTRATOR_ENGINE=soar-flow`, dan `SOAR_WEBHOOK_SECRET` di `.env`, lalu restart service pengonsumsi tanpa memicu ulang `n8n` dengan `docker compose up -d --no-deps fleet-monitor tg-callback-poller health-monitor` serta rebuild/restart `dashboard`.
 4. Untuk rollback cepat ke `n8n`, hentikan atau un-deploy jadwal SLA di `soar-flow`, aktifkan kembali jadwal `SLA Eskalasi HITL` dan `Proaktif Phishing (URLhaus)` di `n8n`, kosongkan `SOAR_FLOW_BASE_URL`, `SOAR_FLOW_WEBHOOK_URL`, `ORCHESTRATOR_HEALTH_URL`, dan `ORCHESTRATOR_ENGINE` pada `.env`, lalu jalankan `docker compose up -d --no-deps fleet-monitor tg-callback-poller health-monitor`.
 
+## 17. MTTR Containment Stack Rust (2026-12-25, N=30)
+
+Mengukur seluruh rantai pada stack live: `soar-agent` (laptop NixOS) → fleet relay → `soar-flow` → antrean perintah → karantina di agent.
+
+**Metode** (`scripts/benchmark-soar.py --mode mttr-drop --n 30 --delay 5`): tulis file EICAR bernama unik ke `~/Downloads`, lalu ukur sampai file itu hilang dari folder (polling 0,05 dtk). Jeda antar-sampel 5 dtk ditambah acak 0–5 dtk.
+
+| Statistik | Nilai |
+|-----------|-------|
+| **Rata-rata** | **3,00 detik** (CI 95% bootstrap 2,67 – 3,32) |
+| Median | 2,89 detik |
+| Min – Maks | 1,21 – 4,23 detik |
+| Std. deviasi | ± 0,94 detik |
+| P95 | 4,17 detik |
+| Berhasil terkarantina | 30/30 (CI 95% 88,4 – 100%) |
+
+**Rincian dari log agent:** deteksi file sampai alert dikirim rata-rata 1,03 dtk (agent menunggu ukuran file stabil), lalu alert sampai karantina rata-rata 1,97 dtk (0,18 – 3,19).
+
+**Interpretasi:**
+- Sebaran terutama berasal dari polling perintah: agent mengecek antrean tiap 5 dtk, ditambah satu cek 3 dtk setelah mengirim alert.
+- Angka ini lebih besar daripada 1,68 dtk pada stack Wazuh (§3). Keduanya **tidak dibandingkan langsung** karena host, jaringan, dan jumlah sampelnya berbeda.
+- Jeda acak wajib. Dengan jeda tetap 5 dtk, sampel terkunci ke fase polling agent: dua run awal menghasilkan 4,12 dtk (N=2) dan 2,11 dtk (N=30) pada sistem yang sama, sehingga keduanya tidak dipakai.
+
+**Batasan:** hanya EICAR dengan reputasi yang sudah dikenal, satu endpoint, dan satu file pada satu waktu. Hash baru yang belum ada di cache akan lebih lambat.
+
+Data mentah: `docs/evaluasi/bench-mttr-drop-20261225.json`
