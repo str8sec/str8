@@ -96,6 +96,12 @@ const TACTICS_MATRIX: TacticColumn[] = [
         playbooks: ['Deteksi Malware'],
       },
       {
+        id: 'T1070.004',
+        name: 'File Deletion (FIM, mode Wazuh)',
+        count: 1,
+        playbooks: ['Deteksi Malware'],
+      },
+      {
         id: 'T1218.010',
         name: 'Signed Binary: Regsvr32',
         count: 1,
@@ -111,7 +117,7 @@ const TACTICS_MATRIX: TacticColumn[] = [
   },
   {
     id: 'TA0040',
-    name: 'Impact & Remediation',
+    name: 'Impact',
     techniques: [
       {
         id: 'T1486',
@@ -124,24 +130,6 @@ const TACTICS_MATRIX: TacticColumn[] = [
         name: 'Stored Data Manipulation (FIM)',
         count: 2,
         playbooks: ['Deteksi Malware'],
-      },
-      {
-        id: 'T1070.004',
-        name: 'File Deletion (Remediasi)',
-        count: 1,
-        playbooks: ['Active Response - Quarantine'],
-      },
-      {
-        id: 'T1484',
-        name: 'Domain Policy (Sinkhole)',
-        count: 3,
-        playbooks: ['Active Response - Block Domain'],
-      },
-      {
-        id: 'T1499',
-        name: 'Endpoint DoS (Monitoring)',
-        count: 1,
-        playbooks: ['Health Monitor'],
       },
       {
         id: 'T1490',
@@ -190,6 +178,7 @@ const PLAYBOOK_MAP: Array<{
       { id: 'T1036', name: 'Masquerading', count: 2 },
       { id: 'T1036.007', name: 'Double File Extension (100003, 100005)', count: 2 },
       { id: 'T1565.001', name: 'Stored Data Manipulation / FIM (550, 554)', count: 2 },
+      { id: 'T1070.004', name: 'File Deletion / FIM mode Wazuh (553)', count: 1 },
     ],
   },
   {
@@ -219,18 +208,6 @@ const PLAYBOOK_MAP: Array<{
     ],
   },
   {
-    playbook: 'Active Response - Quarantine',
-    phase: 'Impact',
-    techniques: [
-      { id: 'T1070.004', name: 'File Deletion (remediasi)', count: 1 },
-    ],
-  },
-  {
-    playbook: 'Active Response - Block Domain',
-    phase: 'Initial Access -> Impact',
-    techniques: [{ id: 'T1484', name: 'Domain Policy Modification', count: 3 }],
-  },
-  {
     playbook: 'Deteksi Ransomware & Persistence (H6)',
     phase: 'Impact & Persistence (Sysmon)',
     techniques: [
@@ -240,11 +217,20 @@ const PLAYBOOK_MAP: Array<{
       { id: 'T1053.005', name: 'Scheduled Task Creation (110043-110044)', count: 2 },
     ],
   },
-  {
-    playbook: 'Health Monitor',
-    phase: 'Impact (availability)',
-    techniques: [{ id: 'T1499', name: 'Endpoint DoS (monitoring)', count: 1 }],
-  },
+];
+
+// ATT&CK mengkatalogkan teknik penyerang; tindakan pertahanan sistem ini memakai D3FEND.
+// Selaras dengan docs/ilmiah/MITRE-ATTACK-MAPPING.md bagian 1.1.
+const DEFENSE_ACTIONS: Array<{ id: string; name: string; action: string }> = [
+  { id: 'D3-FIM', name: 'File Integrity Monitoring', action: 'Pemantauan file (FIM)' },
+  { id: 'D3-FHRA', name: 'File Hash Reputation Analysis', action: 'Lookup hash VT, MalwareBazaar, MISP' },
+  { id: 'D3-URA', name: 'URL Reputation Analysis', action: 'Lookup URL GSB, URLScan, URLhaus' },
+  { id: 'D3-PSA', name: 'Process Spawn Analysis', action: 'Sensor process-chain' },
+  { id: 'D3-CQ', name: 'Content Quarantine', action: 'Karantina file' },
+  { id: 'D3-RF', name: 'Restore File', action: 'Pemulihan file dari karantina' },
+  { id: 'D3-DNSDL', name: 'DNS Denylisting', action: 'Sinkhole domain di hosts file' },
+  { id: 'D3-DF', name: 'Decoy File', action: 'File canary anti-ransomware' },
+  { id: 'D3-SDM', name: 'System Daemon Monitoring', action: 'Health monitor' },
 ];
 
 interface MitreHitRow {
@@ -718,6 +704,24 @@ export function MitreAttackView({
               })}
             </WuiPanel>
           ))}
+          <WuiPanel
+            title={
+              <span className="text-[13px] font-semibold text-[#1A1C21]">
+                Tindakan pertahanan (MITRE D3FEND)
+              </span>
+            }
+            bodyClassName="p-3.5"
+          >
+            <ul className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {DEFENSE_ACTIONS.map((d) => (
+                <li key={d.id} className="border border-[#E9EDF3] rounded-[4px] p-3 bg-white">
+                  <div className="font-mono text-[12px] font-semibold text-[#007871]">{d.id}</div>
+                  <div className="text-[12px] font-medium text-[#1A1C21] mt-0.5">{d.action}</div>
+                  <div className="text-[11px] text-[#535966] mt-0.5">{d.name}</div>
+                </li>
+              ))}
+            </ul>
+          </WuiPanel>
         </div>
       )}
     </div>
