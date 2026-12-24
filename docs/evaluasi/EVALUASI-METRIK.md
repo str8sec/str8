@@ -72,7 +72,7 @@ Angka-angka ini mendukung klaim keunggulan pada tabel perbandingan (respons berj
 
 - **N moderat** (15/5/8) — indikatif kuat, namun laporan akhir sebaiknya N ≥ 30 untuk uji signifikansi.
 - **MTTR diukur dengan VT cache hangat** dan jalur GSB cepat; panggilan dingin / rate-limit / jalur URLScan (±35 dtk) akan lebih lambat (perlu diukur terpisah).
-- **FP diukur untuk berkas jinak (true-negative)**; **false-negative** (malware/URL tak-dikenal/zero-day) belum diuji — keterbatasan reputasi (roadmap kategori B).
+- **FP diukur untuk berkas jinak (true-negative)**; **false-negative** malware diukur terpisah di §18; URL phishing tak-dikenal belum diuji.
 - Rate-limit VT free (≤4/mnt) membatasi **throughput** — perlu uji beban banyak-alert-serentak.
 - **Sensor file-drop, bukan proteksi browsing.** Agent memantau file yang jatuh di
   Downloads/Desktop (termasuk `.url`/`.html` untuk jalur phishing), tetapi **klik
@@ -200,7 +200,7 @@ Seluruh benchmark dijalankan via `scripts/benchmark-soar.py` terhadap sistem liv
 | MTTR malware (N) | 1,68 dtk (N=15) | 0,03 dtk webhook (N=30) | Async vs end-to-end |
 | MTTR phishing (N) | 2,13 dtk (N=5) | 0,03 dtk webhook (N=10) | Async vs end-to-end |
 | FP suppression | 100% (N=8) | — | Tidak diuji ulang |
-| FN rate | — | **Belum valid** | Hanya mengukur ACK webhook (§9.4); wajib uji ulang |
+| FN rate | — | **Belum valid** | Hanya mengukur ACK webhook (§9.4); diganti hasil §18 |
 | Laju penerimaan webhook | — | **34,11 request/detik** | Burst 0,6 dtk, bukan verdict selesai |
 
 ### 9.6 File Hasil Benchmark
@@ -443,3 +443,33 @@ Mengukur seluruh rantai pada stack live: `soar-agent` (laptop NixOS) → fleet r
 **Batasan:** hanya EICAR dengan reputasi yang sudah dikenal, satu endpoint, dan satu file pada satu waktu. Hash baru yang belum ada di cache akan lebih lambat.
 
 Data mentah: `docs/evaluasi/bench-mttr-drop-20261225.json`
+
+## 18. False-Negative Rate Stack Rust (2026-12-25)
+
+**Metode** (`scripts/benchmark-soar.py --mode fn-rate --n 30 --samples ...`): 90 alert FIM disuntikkan ke `soar-flow` live, lalu verdict akhir dibaca dari `/api/events`. Yang dikirim hanya hash dan nama file, bukan file malware. Jeda 16 dtk menjaga kuota VirusTotal. Semua 90 alert mendapat verdict.
+
+Sampel malware: 30 hash berlabel vendor (15 Unit 42, 15 Sophos), satu per laporan, dipilih acak dengan seed tetap. Daftar dan aturan pemilihannya ada di `docs/evaluasi/hash-malware-berlabel-20261225.csv`.
+
+| Kelas | N | Karantina otomatis | Review analis | Lolos (INFO) |
+|-------|---|--------------------|---------------|--------------|
+| **Malware berlabel** | 30 | **25** (83,3%; CI 95% 65,28–94,36%) | 2 | **3** |
+| Executable tak dikenal (hash acak) | 30 | 0 | 30 | 0 |
+| Dokumen/arsip tak dikenal (hash acak) | 30 | 0 | 0 | 30 |
+
+**False-negative rate: 10,0% (3/30; CI 95% 2,1–26,5%).** Hanya baris pertama yang menghasilkan FN rate; dua kelas lain memakai hash acak dan menunjukkan perlakuan terhadap file tanpa reputasi.
+
+**Tiga malware yang lolos:**
+
+| Hash | Data VirusTotal saat diuji | Penyebab |
+|------|----------------------------|----------|
+| `d85a5c2c…` | 0 dari 62 engine | Dikenal VT tetapi dianggap bersih, sehingga tidak masuk review file tak dikenal |
+| `8bd400c1…` (`.7z`) | 0 dari 46 engine | Arsip berpassword, isinya tidak terbaca engine |
+| `f591ecec…` | Tidak dikenal | Diuji sebagai `.json`, padahal laporan menyebut payload JavaScript. Ini kesalahan label sampel; dengan `.js`, aturan executable tak dikenal akan mengirimnya ke review. Tetap dihitung lolos supaya angka tidak diubah setelah hasil terlihat |
+
+**Temuan:**
+- Tiga malware tidak dikenal VirusTotal tetapi tetap dikarantina otomatis berkat sumber intel lain (MalwareBazaar/OTX/MISP).
+- **Dokumen dan arsip tak dikenal selalu lolos tanpa review (30/30)**, termasuk `.docm` dan `.xlsm` yang bisa memuat makro. Penyebabnya: ekstensi itu tidak ada di `RISKY_EXT` pada `soar_confidence.rs`.
+
+**Batasan:** sampel berasal dari laporan yang sudah terbit, jadi reputasinya cenderung sudah tersebar di VT dan OTX. Untuk malware yang benar-benar baru, FN bisa lebih tinggi. Label mengikuti keterangan vendor dan tidak diverifikasi ulang per file.
+
+Data mentah: `docs/evaluasi/bench-fn-rate-20261225.json`

@@ -1,0 +1,959 @@
+{
+  "mode": "fn_rate",
+  "method": "fleet_events_polling",
+  "samples_file": "hash-malware-berlabel-20261225.csv",
+  "valid": true,
+  "false_negative_rate_pct": 10.0,
+  "false_negative_ci95_pct": [
+    2.11,
+    26.53
+  ],
+  "classes": {
+    "known-malware": {
+      "n": 30,
+      "threat": 25,
+      "review": 2,
+      "silent": 3,
+      "no_verdict": 0,
+      "silent_rate_pct": 10.0,
+      "silent_rate_ci95_pct": [
+        2.11,
+        26.53
+      ]
+    },
+    "unknown-exec": {
+      "n": 30,
+      "threat": 0,
+      "review": 30,
+      "silent": 0,
+      "no_verdict": 0,
+      "silent_rate_pct": 0.0,
+      "silent_rate_ci95_pct": [
+        0.0,
+        11.57
+      ]
+    },
+    "unknown-doc": {
+      "n": 30,
+      "threat": 0,
+      "review": 0,
+      "silent": 30,
+      "no_verdict": 0,
+      "silent_rate_pct": 100.0,
+      "silent_rate_ci95_pct": [
+        88.43,
+        100.0
+      ]
+    }
+  },
+  "runs": [
+    {
+      "run": 1,
+      "class": "known-malware",
+      "hash": "d85a5c2cf466d01e17110ee39ca456b1be0b6514e669d0095d1f77c84a8d98c1",
+      "ext": "exe",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.08
+    },
+    {
+      "run": 2,
+      "class": "known-malware",
+      "hash": "cf4c6ac09be225112faaef95316a137eff30e91c0f5f8e7aaf0a4bcc6c76f477",
+      "ext": "so",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.12
+    },
+    {
+      "run": 3,
+      "class": "known-malware",
+      "hash": "241803f9a35f79636bc90c652578d39a440a0b82d4d2562717e3ed51c82fdc51",
+      "ext": "zip",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 5.13
+    },
+    {
+      "run": 4,
+      "class": "known-malware",
+      "hash": "4579c1a6d7edca7701bfa562d3b6184d76bf0a3ed1a9e981cd4320f83c24480c",
+      "ext": "vbs",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.1
+    },
+    {
+      "run": 5,
+      "class": "known-malware",
+      "hash": "319b8e424e113a465893d7b05de053fa22fd2219ee53d37364ab7b585ff603b7",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 6.11
+    },
+    {
+      "run": 6,
+      "class": "known-malware",
+      "hash": "503f2291a1200ac7af427f48c43bfc3ad82864c4dfbc85c70daa937ef73bdf87",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 6.17
+    },
+    {
+      "run": 7,
+      "class": "known-malware",
+      "hash": "4cb0f5f5d1187319da491c4f1efb6b835057c2dda416f033d87d233ab3418383",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 12.32
+    },
+    {
+      "run": 8,
+      "class": "known-malware",
+      "hash": "402818dac47dbfd05570b5e741acb76052bb14d61e7e12362560cbcd68cd81fb",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.07
+    },
+    {
+      "run": 9,
+      "class": "known-malware",
+      "hash": "fc2907fa866f86e0821f75060a331ce69ee10ff3aa374587993b17ba5406fa33",
+      "ext": "msi",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 5.11
+    },
+    {
+      "run": 10,
+      "class": "known-malware",
+      "hash": "c3ea345dfacace71148a5c6095ff598adcd2a6da3e430e5d8559f500a46dc6e3",
+      "ext": "dll",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.13
+    },
+    {
+      "run": 11,
+      "class": "known-malware",
+      "hash": "6dde09acb4ba7c4ff84df6912136e6ac7a6f5339dfd5cf8039b8148a2a4a5aec",
+      "ext": "ps1",
+      "observed_severity": "HIGH",
+      "verdict": "threat-high",
+      "outcome": "threat",
+      "elapsed_sec": 5.15
+    },
+    {
+      "run": 12,
+      "class": "known-malware",
+      "hash": "f591ececf07aedf2f60dc9a362033b6f718799d5909ab38b6941a5296555532b",
+      "ext": "json",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.05
+    },
+    {
+      "run": 13,
+      "class": "known-malware",
+      "hash": "8bd400c1394afb6e5719cee39c6077620349bb116ec4a5e47076c71cb77ab208",
+      "ext": "7z",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.1
+    },
+    {
+      "run": 14,
+      "class": "known-malware",
+      "hash": "258d5b33cc106dbb258882674411799803ee723842bb527966fd79fa903392a0",
+      "ext": "exe",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.11
+    },
+    {
+      "run": 15,
+      "class": "known-malware",
+      "hash": "4e32cebb40568d4c1475c9464bbea58ba90fac915f4eb8a4e2e5378d68117860",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.08
+    },
+    {
+      "run": 16,
+      "class": "known-malware",
+      "hash": "60e2d81176b33fc198a495ffd8dc70e2052bd0452cfa2ba31229e905a5774dda",
+      "ext": "exe",
+      "observed_severity": "HIGH",
+      "verdict": "threat-high",
+      "outcome": "threat",
+      "elapsed_sec": 5.1
+    },
+    {
+      "run": 17,
+      "class": "known-malware",
+      "hash": "2411a678e4de91451e69c27369bab4329c3cd969d4ebd851ba91dcfdba7e7db2",
+      "ext": "dll",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.12
+    },
+    {
+      "run": 18,
+      "class": "known-malware",
+      "hash": "f301501b4e2b8db73c73a604a6b67d21e24c05cb558396bc395dcb3f98de7ccf",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.11
+    },
+    {
+      "run": 19,
+      "class": "known-malware",
+      "hash": "601837510987c6ca31d755e12e7acbb80c541c4b1bd3fa01e9f518d0d024d6e0",
+      "ext": "dll",
+      "observed_severity": "HIGH",
+      "verdict": "threat-high",
+      "outcome": "threat",
+      "elapsed_sec": 6.2
+    },
+    {
+      "run": 20,
+      "class": "known-malware",
+      "hash": "1fdbd98e98ef5d6486b48542047d9c7d10421404692eded90ec892d39df35e78",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 11.33
+    },
+    {
+      "run": 21,
+      "class": "known-malware",
+      "hash": "5305d8d3ee9aa4b136662a890c3d9b723d5fd35355badb4a32adb7411425cea1",
+      "ext": "xml",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 5.14
+    },
+    {
+      "run": 22,
+      "class": "known-malware",
+      "hash": "db385ea6858db4b4cb49897df9ec6d5cc4675aaf675e692466b3b50218e0eeca",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 5.12
+    },
+    {
+      "run": 23,
+      "class": "known-malware",
+      "hash": "d0e56a0c3e3dbdae8676dac33925ebd9c3efb67b989912d56125f924fac02f49",
+      "ext": "zip",
+      "observed_severity": "HIGH",
+      "verdict": "threat-high",
+      "outcome": "threat",
+      "elapsed_sec": 4.12
+    },
+    {
+      "run": 24,
+      "class": "known-malware",
+      "hash": "5ace35afbf13d16d5b21ae38befde4a0418c4fffabe3c09f06888eb5aa83c063",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 5.13
+    },
+    {
+      "run": 25,
+      "class": "known-malware",
+      "hash": "2839b91b46b3d68b6a0355b580d282ecd511a5fc9cd3a6f4250ca4b22af8511c",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.09
+    },
+    {
+      "run": 26,
+      "class": "known-malware",
+      "hash": "13f57741618ffea33ddacf0803b532e675be60a259ef0e2de88b56914f2242c6",
+      "ext": "docx",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 6.13
+    },
+    {
+      "run": 27,
+      "class": "known-malware",
+      "hash": "e141c2a0666e1f8471bb3b97d99f96ffcaf1ceab7964700239aacfedb90412e9",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.14
+    },
+    {
+      "run": 28,
+      "class": "known-malware",
+      "hash": "25467df66778077cc387f4004f25aa20b1f9caec2e73b9928ec4fe57b6a2f63c",
+      "ext": "iso",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 5.17
+    },
+    {
+      "run": 29,
+      "class": "known-malware",
+      "hash": "506f3b12853375a1fbbf85c82ddf13341cf941c5acd4a39a51d6addf145a7a51",
+      "ext": "exe",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 6.16
+    },
+    {
+      "run": 30,
+      "class": "known-malware",
+      "hash": "8dd620d9aeb35960bb766458c8890ede987c33d239cf730f93fe49d90ae759dd",
+      "ext": "dll",
+      "observed_severity": "CRITICAL",
+      "verdict": "threat-critical",
+      "outcome": "threat",
+      "elapsed_sec": 4.1
+    },
+    {
+      "run": 31,
+      "class": "unknown-exec",
+      "hash": "a86ffcdf07939045f960af37b2c786a645129792d39d8419711f8ff5525eaff6",
+      "ext": "ps1",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.17
+    },
+    {
+      "run": 32,
+      "class": "unknown-exec",
+      "hash": "23b57642e244d1d357f4f2fdf93773c63a813e354dec71d024ef39d33541d5e8",
+      "ext": "py",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.14
+    },
+    {
+      "run": 33,
+      "class": "unknown-exec",
+      "hash": "b8e70831bbaa20713ef768897181cf3b6228e3a991a0f8dee7ff22b5f4953415",
+      "ext": "bat",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.14
+    },
+    {
+      "run": 34,
+      "class": "unknown-exec",
+      "hash": "1cf56a60e3cfdb4729e0aec2dc1f483a88bb85c72b7305b54e87dd3f2930eb33",
+      "ext": "exe",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 6.12
+    },
+    {
+      "run": 35,
+      "class": "unknown-exec",
+      "hash": "734510c7fcb46e31cefa4410c2f0476970683a32ed0395d3baad4f7c669e6058",
+      "ext": "elf",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.12
+    },
+    {
+      "run": 36,
+      "class": "unknown-exec",
+      "hash": "559c31f3092acbe7c9a69e9f88ad7dd17c98c18c05b1ec1ad13987026905e522",
+      "ext": "elf",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 6.16
+    },
+    {
+      "run": 37,
+      "class": "unknown-exec",
+      "hash": "52bee8843a3750ca2aa323598920f552822931c8caaa3634ca00464af3c0f885",
+      "ext": "ps1",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 7.14
+    },
+    {
+      "run": 38,
+      "class": "unknown-exec",
+      "hash": "2ea6b169e62c87217c3a194c7fb72bef667657bef4790759df5f498a688f4639",
+      "ext": "bat",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.17
+    },
+    {
+      "run": 39,
+      "class": "unknown-exec",
+      "hash": "58656c38a83b660d454aa4d14ee1fa5a08b616317f17add258406b82a117d641",
+      "ext": "bat",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.11
+    },
+    {
+      "run": 40,
+      "class": "unknown-exec",
+      "hash": "4dd78ae7779dea94deb392c06f7b1e550965b37a7559001db4ba449cadeb916e",
+      "ext": "py",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 6.12
+    },
+    {
+      "run": 41,
+      "class": "unknown-exec",
+      "hash": "af0530b0845909a3954c5001a06b848d88652455ff6d00ba0c7da6cc9ddb6dcb",
+      "ext": "py",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.09
+    },
+    {
+      "run": 42,
+      "class": "unknown-exec",
+      "hash": "79f699c6134e5cb0f8642f531d72168f157598fbad22508e4e6b6a584c9afcc6",
+      "ext": "elf",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 9.25
+    },
+    {
+      "run": 43,
+      "class": "unknown-exec",
+      "hash": "cc6e56c5bd1d281a31090bff8f436536294d3edca6fee4972a6b543d29569b1d",
+      "ext": "py",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.09
+    },
+    {
+      "run": 44,
+      "class": "unknown-exec",
+      "hash": "dd089054b1b0931ce33c2fe8b312014a16a5ec09a8a4972ff792f82277723626",
+      "ext": "ps1",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 8.23
+    },
+    {
+      "run": 45,
+      "class": "unknown-exec",
+      "hash": "eb6484bab6310cf85892ec495566fea30fd83fdb26c2bb7d66aff0356c29a13b",
+      "ext": "elf",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.1
+    },
+    {
+      "run": 46,
+      "class": "unknown-exec",
+      "hash": "83c328323efc5870e24503f80ed676a670d6dc879204ffbe0f58bdfe003f80e9",
+      "ext": "bat",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 6.15
+    },
+    {
+      "run": 47,
+      "class": "unknown-exec",
+      "hash": "73341a324821ef60947e648a5e0e9021f806144b1315e45a45db0f3b8f27d114",
+      "ext": "elf",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.1
+    },
+    {
+      "run": 48,
+      "class": "unknown-exec",
+      "hash": "9c10b7bf2440bb552015f1217fc2374ff583ea2b1343b1e11e2cdb0da93c0e25",
+      "ext": "ps1",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.11
+    },
+    {
+      "run": 49,
+      "class": "unknown-exec",
+      "hash": "e7f940690f2f4bc766f6f67ae8d896de7323f3737ccd2e656a76b623cddea574",
+      "ext": "bat",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.16
+    },
+    {
+      "run": 50,
+      "class": "unknown-exec",
+      "hash": "f63ccb967e17fb2e22b9f6ccf4af30c5ba2557ae5b6bf75fdb9c31f68eefa7f0",
+      "ext": "py",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.11
+    },
+    {
+      "run": 51,
+      "class": "unknown-exec",
+      "hash": "50669f68ec0494045dd17b7672dec52e9f0e6ba3b75a4b572a82117e7a209140",
+      "ext": "ps1",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 3.1
+    },
+    {
+      "run": 52,
+      "class": "unknown-exec",
+      "hash": "e55867063ed6ecaeb214f6346f903997e87391c4c20e196e8431f1c95c0820d3",
+      "ext": "ps1",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 7.15
+    },
+    {
+      "run": 53,
+      "class": "unknown-exec",
+      "hash": "c46e19d1b974b50596ae047a66e9bbb01a29f64c49f5643834116b8d624b9885",
+      "ext": "sh",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 6.1
+    },
+    {
+      "run": 54,
+      "class": "unknown-exec",
+      "hash": "9aa2bbad8a5d3594b9768dc373e49a977e176b4747d22722342c5567a01b4658",
+      "ext": "exe",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.11
+    },
+    {
+      "run": 55,
+      "class": "unknown-exec",
+      "hash": "624db4a5b347a7db309e98f7c075ed9d5c207ba94680428cbdd6d418ebba5cad",
+      "ext": "elf",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 5.13
+    },
+    {
+      "run": 56,
+      "class": "unknown-exec",
+      "hash": "bf1bef093ad209b5b2690c5353f6403f7528f57fe4f0950db11d76d9c80142c0",
+      "ext": "py",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.07
+    },
+    {
+      "run": 57,
+      "class": "unknown-exec",
+      "hash": "177d6d1118918dd4b30603b0f7792ccea4b9bfd4db0cb32256d1c89672bbaf86",
+      "ext": "sh",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 8.13
+    },
+    {
+      "run": 58,
+      "class": "unknown-exec",
+      "hash": "ab56543690f8f4e383000633e828d1886494652338a1c3205aca108f8de88b9a",
+      "ext": "sh",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 3.1
+    },
+    {
+      "run": 59,
+      "class": "unknown-exec",
+      "hash": "2da42e9bce5185db017454ce7a0d9e6ac8089aa354778ae2bf199be96b857c66",
+      "ext": "exe",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.07
+    },
+    {
+      "run": 60,
+      "class": "unknown-exec",
+      "hash": "42154605266a87eeaee5dc85763111cf89616b640285df1e7ab8c138b437da3a",
+      "ext": "elf",
+      "observed_severity": "MEDIUM",
+      "verdict": "unknown-executable",
+      "outcome": "review",
+      "elapsed_sec": 4.1
+    },
+    {
+      "run": 61,
+      "class": "unknown-doc",
+      "hash": "cf883d3b788b144dcbec86c04c90e51651a8a792394fbdc87f9ad8ed9d0c53c4",
+      "ext": "docx",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    },
+    {
+      "run": 62,
+      "class": "unknown-doc",
+      "hash": "964bea563950d47b74d11a5585ea88bb21494b2ce0a69e627cd5c71c565972e3",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.07
+    },
+    {
+      "run": 63,
+      "class": "unknown-doc",
+      "hash": "6c4833abd0fbfd2d491d49beff2e5769a056227296adc939502a205663a42b57",
+      "ext": "rar",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 8.2
+    },
+    {
+      "run": 64,
+      "class": "unknown-doc",
+      "hash": "1356d3c24d219bfa54615e8307c71d272d7672aac00805b5b0d8e61851819d66",
+      "ext": "docx",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    },
+    {
+      "run": 65,
+      "class": "unknown-doc",
+      "hash": "dceab10b3a7db4a19c3baf7d6512661297613f6888efe57855b9c1ded1ba994c",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    },
+    {
+      "run": 66,
+      "class": "unknown-doc",
+      "hash": "772dd31cc87fbc010c16ec640410db481b55c63179e584b6f48f237d2f127ab6",
+      "ext": "rar",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 5.11
+    },
+    {
+      "run": 67,
+      "class": "unknown-doc",
+      "hash": "73fe7ef88ac114516f1d4752ef9aab961e391ef0cd138902bd9cc7514e386144",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.07
+    },
+    {
+      "run": 68,
+      "class": "unknown-doc",
+      "hash": "6884e66bf01a5d12946ceffbaf074beade164699c9cd9a6c4768950c6a9679ff",
+      "ext": "docm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 5.13
+    },
+    {
+      "run": 69,
+      "class": "unknown-doc",
+      "hash": "6f5419cdbc330684a6968f5c661d575781b2e48ffb8a3a009cbadc5517da6f64",
+      "ext": "docm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 3.1
+    },
+    {
+      "run": 70,
+      "class": "unknown-doc",
+      "hash": "2f7b3edbd4a23320b480ae617f09d7e544a52a2bb60b932b98b3cc74f525b044",
+      "ext": "xlsm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 5.14
+    },
+    {
+      "run": 71,
+      "class": "unknown-doc",
+      "hash": "2297f12159261927a535c6a990a19cf269605fd5ef20ca80939c7d64b57e1d77",
+      "ext": "docx",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.06
+    },
+    {
+      "run": 72,
+      "class": "unknown-doc",
+      "hash": "4f8851fe8ca52524bfcf2e4e99e844d852d29c440b4b9423b4ac133f9861d71a",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    },
+    {
+      "run": 73,
+      "class": "unknown-doc",
+      "hash": "a3a537304b415da98a5d7c07e71cabbe04cc78b8a8dc44de7744531b909aa537",
+      "ext": "zip",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 3.1
+    },
+    {
+      "run": 74,
+      "class": "unknown-doc",
+      "hash": "77cc770fb475d0ccacfd94e7a6fb85ddb5979075365b4a2f222187689c718046",
+      "ext": "docm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.07
+    },
+    {
+      "run": 75,
+      "class": "unknown-doc",
+      "hash": "312bd0b0b28599b021d96f68956e67306181afa1c7b666b5b7227f471e4284fc",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.08
+    },
+    {
+      "run": 76,
+      "class": "unknown-doc",
+      "hash": "619371b4270250f48feb2b0c4563061514d935bcfe19d6206d5048eb4e801d6d",
+      "ext": "docm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.07
+    },
+    {
+      "run": 77,
+      "class": "unknown-doc",
+      "hash": "e5abe43d400845310776aa8be1d57b9994fdeff1006d1cf87f66cc38d2523d23",
+      "ext": "docx",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.05
+    },
+    {
+      "run": 78,
+      "class": "unknown-doc",
+      "hash": "d9b2de12c46c64aa6967f38c512280bfc4402eff318a27819126aead9d1e7ecb",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    },
+    {
+      "run": 79,
+      "class": "unknown-doc",
+      "hash": "992323ca3afe8073c087b8b8e5916e1072464d2751a54512e99a955a429fb063",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    },
+    {
+      "run": 80,
+      "class": "unknown-doc",
+      "hash": "0fb4fa869c5aca6ce1e24b5456880520256ee5d33708efa45a6b1228d3583767",
+      "ext": "docm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.1
+    },
+    {
+      "run": 81,
+      "class": "unknown-doc",
+      "hash": "6263251a6f911f278f4b62f98909aa7b88544ff3f3f5f06537d2c38ce347a81f",
+      "ext": "xlsm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.12
+    },
+    {
+      "run": 82,
+      "class": "unknown-doc",
+      "hash": "08066ad042e8bf73cdaed995cb7d0b0556d707b9416b38c51dff144094104304",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    },
+    {
+      "run": 83,
+      "class": "unknown-doc",
+      "hash": "fd4146ac30dbdcb2c4eea7635ada8191206a3ea89805b5f8e17421ff5aa5c625",
+      "ext": "rar",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 3.08
+    },
+    {
+      "run": 84,
+      "class": "unknown-doc",
+      "hash": "d1765c7ff816cd55a27d2ea77633e35994d2cdd0f0b936b590375a22d98d1245",
+      "ext": "zip",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.08
+    },
+    {
+      "run": 85,
+      "class": "unknown-doc",
+      "hash": "0a01d75578fe47ff43a8bb125ae2c336f8b6f6eb21c222fe1c81c89a1d7a6edf",
+      "ext": "xlsm",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.1
+    },
+    {
+      "run": 86,
+      "class": "unknown-doc",
+      "hash": "93d8ae532adf8db3b6b9c0dd1cdd3c9aa8c3965a568a62ae26f64aef7d07c971",
+      "ext": "rar",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 3.14
+    },
+    {
+      "run": 87,
+      "class": "unknown-doc",
+      "hash": "942e8d15d4e22f53e4852fe455b2d2b4516ee20d7d7d6372b9ee1c09e54839da",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.06
+    },
+    {
+      "run": 88,
+      "class": "unknown-doc",
+      "hash": "172104b6f9aa805a1e6a283daf092bb2f9a700ab6d2173a6a28394a505f1ec31",
+      "ext": "pdf",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.06
+    },
+    {
+      "run": 89,
+      "class": "unknown-doc",
+      "hash": "6095ec86c5ed93da96e376dac32151c36509d1777609cb7e1f6faf1c3dd2e442",
+      "ext": "zip",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 4.11
+    },
+    {
+      "run": 90,
+      "class": "unknown-doc",
+      "hash": "1aaf5a85d7b7a9ce11f31ec8dc5979d43749b3e80093f8114b6a17a008f48a2a",
+      "ext": "docx",
+      "observed_severity": "INFO",
+      "verdict": "no-indicator",
+      "outcome": "silent",
+      "elapsed_sec": 2.04
+    }
+  ],
+  "metadata": {
+    "timestamp": "2026-12-24T17:27:15.049542+00:00",
+    "mode": "fn-rate",
+    "n": 30,
+    "agent": "bench-workstation",
+    "n8n_webhook_malware": "http://127.0.0.1:7700/webhook/wazuh-alert",
+    "n8n_webhook_phishing": "http://localhost:5678/webhook/wazuh-phishing"
+  }
+}
