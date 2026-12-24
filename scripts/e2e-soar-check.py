@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 WORKFLOW_ID = "1MVcpL7ZKfBhR2tc"
-EICAR = "275a021bbfb6489e5a62c837bd1997d1c35b5bd83db497d624139cf10d4cc1399"
+EICAR = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
 
 FIM_NODES = [
     "Filter Alert Malware",

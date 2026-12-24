@@ -95,11 +95,14 @@ Ketiga angka mendukung klaim keunggulan pada tabel perbandingan (respons berjenj
 Script otomatis untuk menjalankan seluruh pengukuran lanjutan di atas:
 
 ```bash
-# MTTR malware N=30 (VT cache hangat)
-python3 scripts/benchmark-soar.py --mode mttr-malware --n 30 --delay 2
+# MTTR containment: file EICAR muncul -> terkarantina (jalankan di mesin agent)
+python3 scripts/benchmark-soar.py --mode mttr-drop --n 30 --delay 5
 
-# MTTR phishing N=10 (GSB + URLScan)
-python3 scripts/benchmark-soar.py --mode mttr-phishing --n 10 --delay 5
+# MTTR phishing: injeksi -> verdict tercatat di fleet
+python3 scripts/benchmark-soar.py --mode mttr-phishing-e2e --n 10 --delay 5
+
+# Latensi ACK webhook saja (BUKAN MTTR)
+python3 scripts/benchmark-soar.py --mode mttr-malware --n 30 --delay 2
 
 # Load test: 20 alert serentak, 5 thread
 python3 scripts/benchmark-soar.py --mode load --n 20 --concurrency 5
@@ -107,8 +110,8 @@ python3 scripts/benchmark-soar.py --mode load --n 20 --concurrency 5
 # VT cold vs cache
 python3 scripts/benchmark-soar.py --mode vt-cold --n 10
 
-# False-negative rate
-python3 scripts/benchmark-soar.py --mode fn-rate --n 15
+# False-negative rate (hash-malware.csv: satu sha256[,ekstensi] per baris)
+python3 scripts/benchmark-soar.py --mode fn-rate --n 30 --samples hash-malware.csv
 
 # Semua mode sekaligus
 python3 scripts/benchmark-soar.py --mode all --n 30
@@ -180,6 +183,8 @@ Seluruh benchmark dijalankan via `scripts/benchmark-soar.py` terhadap sistem liv
 ### 9.4 False-Negative Rate (N=15, risky extension + unknown hash)
 
 > **Catatan Audit Metodologi:** Pengukuran awal pada 2026-09-02 (`docs/evaluasi/bench-fn-rate.json`) membaca HTTP response langsung dari webhook n8n yang memakai `responseMode: onReceived` (`{"message":"Workflow was started"}`), sehingga 15/15 sampel masuk kategori `threat` tanpa memverifikasi hasil klasifikasi akhir di `fleet-monitor`. Metodologi pada `scripts/benchmark-soar.py` (`bench_fn_rate`) telah diperbaiki agar melakukan polling ke `/api/events` dan membedakan `silent` (INFO/timeout), `review` (MEDIUM HITL), dan `threat` (HIGH/CRITICAL). Angka di bawah dipertahankan sebagai arsip historis dan perlu dijalankan ulang terhadap stack live setelah patch.
+>
+> **Koreksi 2026-12-25:** sampelnya juga keliru. Hash acak bukan malware, jadi hasilnya tidak bisa disebut false negative. `fn-rate` kini memisahkan tiga kelas: `known-malware` (hash berlabel lewat `--samples`, satu-satunya dasar FN rate), `unknown-exec`, dan `unknown-doc` (titik buta deteksi berbasis reputasi). Verdict yang tidak muncul dilaporkan terpisah sebagai `no_verdict`. Ambil sampel dari sumber selain MalwareBazaar, karena pipeline sendiri memakai MalwareBazaar sehingga hasilnya akan bias.
 
 | Metrik | Hasil Arsip (Pra-Koreksi Webhook) |
 |--------|-------|

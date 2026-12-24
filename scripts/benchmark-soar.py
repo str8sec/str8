@@ -17,10 +17,16 @@ Usage:
     python3 benchmark-soar.py --mode mttr-hitl     --n 10 --delay 3
     python3 benchmark-soar.py --mode load          --n 20 --concurrency 5
     python3 benchmark-soar.py --mode vt-cold       --n 6 --delay 16
-    python3 benchmark-soar.py --mode fn-rate       --n 15
+    python3 benchmark-soar.py --mode fn-rate       --n 30 --samples hash-malware.csv
+    python3 benchmark-soar.py --mode mttr-drop     --n 30 --delay 5   (di mesin agent)
     python3 benchmark-soar.py --mode all           --n 30
 
+mttr-malware, mttr-phishing, dan load hanya mengukur ACK webhook (onReceived),
+BUKAN MTTR. Untuk MTTR containment pakai mttr-drop.
+
 Mode baru:
+    mttr-drop : jatuhkan file EICAR di folder yang dipantau agent, ukur sampai
+                file itu hilang dari folder (terkarantina). Tanpa token.
     mttr-hitl : latensi notifikasi HITL + latensi dispatch Active Response
                 (komponen otomatis; waktu berpikir analis di luar otomasi).
     vt-cold   : cold vs cache END-TO-END (injeksi -> fleet-log), hash sama /
@@ -34,6 +40,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
 import random
 import ssl
@@ -43,6 +50,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
@@ -81,6 +89,19 @@ HITL_AGENT_ID = os.getenv("HITL_AGENT_ID", "001")  # agent Wazuh untuk uji AR am
 
 # EICAR test file (dikenal VT → isolasi otomatis)
 EICAR_HASH = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
+
+# Dirangkai saat jalan supaya file skrip ini sendiri tidak ditandai antivirus.
+EICAR_CONTENT = (
+    rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+)
+
+VT_FREE_INTERVAL_SECS = 16  # kuota VirusTotal gratis: 4 lookup/menit
+EVENT_POLL_SECS = 1.0
+DROP_POLL_SECS = 0.05
+
+# Agent fiktif untuk fn-rate: fleet menolak perintah untuk agent tak terdaftar
+# (404), jadi verdict CRITICAL tidak memicu karantina di perangkat sungguhan.
+UNREGISTERED_AGENT_ID = "bench"
 
 # Phishing test URLs (AMTSO + beberapa known-phishing untuk GSB)
 PHISHING_URLS_SAFE = [
@@ -214,6 +235,50 @@ def wazuh_token(timeout=15):
     return (d.get("data") or {}).get("token") if isinstance(d, dict) else None
 
 
+def sha256_hex(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def require_events_api():
+    """Berhenti sebelum injeksi kalau /api/events tak terbaca.
+
+    http_get() menelan error, jadi token salah akan tampak seperti "semua alert
+    timeout" atau "semua malware lolos".
+    """
+    headers = {}
+    if FLEET_COMMAND_TOKEN:
+        headers["Authorization"] = f"Bearer {FLEET_COMMAND_TOKEN}"
+    data, _ = http_json(FLEET_EVENTS_URL, headers=headers, timeout=10)
+    if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+        reason = data.get("error") if isinstance(data, dict) else "format tak dikenal"
+        raise SystemExit(
+            f"Tidak bisa membaca {FLEET_EVENTS_URL}: {reason}. "
+            "Periksa FLEET_COMMAND_TOKEN dan FLEET_EVENTS_URL."
+        )
+
+
+def binomial_ci_pct(successes, total):
+    """CI 95% Clopper-Pearson dalam persen (stdlib, tanpa scipy)."""
+    if total == 0:
+        return None
+
+    def at_most(k, p):
+        return sum(math.comb(total, i) * p**i * (1 - p) ** (total - i) for i in range(k + 1))
+
+    def solve(k):
+        # at_most(k, p) turun monoton terhadap p; cari p dengan peluang ekor pas.
+        tail = 0.975 if k == successes - 1 else 0.025
+        low, high = 0.0, 1.0
+        for _ in range(60):
+            mid = (low + high) / 2
+            low, high = (mid, high) if at_most(k, mid) > tail else (low, mid)
+        return round(low * 100, 2)
+
+    lower = 0.0 if successes == 0 else solve(successes - 1)
+    upper = 100.0 if successes == total else solve(successes)
+    return [lower, upper]
+
+
 def random_hash():
     """Generate random SHA256 (tidak dikenal VT → zero-day path)."""
     return hashlib.sha256(os.urandom(32)).hexdigest()
@@ -223,7 +288,7 @@ def fake_fim_alert(filename, filepath, sha256, rule_level=10, agent_id=AGENT_ID)
     """Bangun payload FIM alert yang meniru Wazuh."""
     return {
         "rule": {
-            "id": "553",
+            "id": "554",
             "level": rule_level,
             "description": "File added to the system.",
         },
@@ -270,6 +335,9 @@ def stats_summary(samples, label=""):
 
 def print_table(stats, unit="ms"):
     """Cetak tabel ringkasan ke stderr."""
+    if not stats.get("n"):
+        print("\n  Tidak ada sampel yang berhasil.\n", file=sys.stderr)
+        return
     print(f"\n{'=' * 60}", file=sys.stderr)
     print(f"  {stats.get('label', 'Results')}  (N={stats['n']})", file=sys.stderr)
     print(f"{'=' * 60}", file=sys.stderr)
@@ -288,9 +356,8 @@ def print_table(stats, unit="ms"):
 
 
 def bench_mttr_malware(n, delay):
-    """Ukur waktu dari alert injection hingga n8n selesai proses.
-    Catatan: MTTR di sini = waktu HTTP response n8n (seluruh pipeline).
-    Untuk isolasi sebenarnya perlu cek / Downloads terkarantina.
+    """Ukur latensi ACK webhook malware. BUKAN MTTR: webhook menjawab sebelum
+    pipeline selesai. Untuk containment pakai bench_mttr_drop.
     """
     print(f"[mttr-malware] N={n}, delay={delay}s antar-run", file=sys.stderr)
     samples_sec = []
@@ -323,7 +390,7 @@ def bench_mttr_malware(n, delay):
         if i < n - 1:
             time.sleep(delay)
 
-    st = stats_summary(samples_sec, "MTTR Malware (VT cache hangat)")
+    st = stats_summary(samples_sec, "ACK webhook malware (bukan MTTR)")
     st["unit"] = "detik"
     print_table(st, "detik")
     return {"mode": "mttr_malware", "stats": st, "runs": results}
@@ -394,7 +461,7 @@ def bench_mttr_fleet(n, delay, timeout=120):
 
 
 def bench_mttr_phishing(n, delay):
-    """Ukur MTTR phishing: URL → n8n selesai proses (GSB + URLScan)."""
+    """Ukur latensi ACK webhook phishing. BUKAN MTTR; pakai mttr-phishing-e2e."""
     print(f"[mttr-phishing] N={n}, delay={delay}s antar-run", file=sys.stderr)
     samples_sec = []
     results = []
@@ -423,7 +490,7 @@ def bench_mttr_phishing(n, delay):
         if i < n - 1:
             time.sleep(delay)
 
-    st = stats_summary(samples_sec, "MTTR Phishing (GSB + URLScan)")
+    st = stats_summary(samples_sec, "ACK webhook phishing (bukan MTTR)")
     st["unit"] = "detik"
     print_table(st, "detik")
     return {"mode": "mttr_phishing", "stats": st, "runs": results}
@@ -729,104 +796,174 @@ def bench_mttr_hitl(n, delay=3):
     }
 
 
-# ─── Mode: False-Negative Rate ────────────────────────────────────────
+# ─── Mode: MTTR Containment (file nyata di mesin agent) ────────────────
 
 
-def bench_fn_rate(n, poll_timeout=60):
-    """Ukur false-negative rate secara jujur: kirim file dengan ekstensi berisiko
-    dan hash acak (unknown/zero-day), lalu POLL /api/events di fleet-monitor
-    untuk membaca hasil klasifikasi AKTUAL (bukan ACK onReceived webhook).
+def bench_mttr_drop(n, delay, folder, timeout=60):
+    """MTTR containment: file EICAR muncul -> hilang dari folder pantauan.
 
-    Klasifikasi hasil:
-      - silent  : event tidak tercatat (timeout) atau severity == INFO (terlewat)
-      - review  : severity == MEDIUM (jalur HITL unknown-executable review)
-      - threat  : severity in (HIGH, CRITICAL)
+    Jalankan di mesin yang memasang soar-agent. Yang terukur adalah seluruh
+    rantai: deteksi FIM, webhook, threat intel, antrean perintah, karantina.
     """
-    print(f"[fn-rate] N={n} risky-extension + unknown hash (verifikasi via fleet-events)", file=sys.stderr)
-    risky_exts = ["sh", "exe", "ps1", "bat", "py", "elf"]
-    tag = "fn" + "".join(random.choices(string.ascii_lowercase + string.digits, k=4))
-    results = []
-    silent_count = 0
-    review_count = 0
-    threat_count = 0
+    target = Path(folder).expanduser()
+    if not target.is_dir():
+        raise SystemExit(f"Folder pantauan tidak ada: {target}")
+    print(f"[mttr-drop] N={n}, folder={target}", file=sys.stderr)
+    tag = "".join(random.choices(string.ascii_lowercase + string.digits, k=6))
+    samples, runs = [], []
 
     for i in range(n):
-        ext = random.choice(risky_exts)
-        h = random_hash()
-        fname = f"bench-{tag}-{i:03d}.{ext}"
-        fpath = f"/home/{AGENT_NAME}/Downloads/{fname}"
-        payload = fake_fim_alert(fname, fpath, h, rule_level=10)
-
+        path = target / f"bench-{tag}-{i:03d}.com"
         t0 = time.monotonic()
-        resp, _ = http_post(N8N_WEBHOOK_MALWARE, payload)
-        observed = None
-        if not (isinstance(resp, dict) and resp.get("error")):
-            deadline = t0 + poll_timeout
-            while time.monotonic() < deadline:
-                time.sleep(1.5)
-                data = http_get(FLEET_EVENTS_URL)
-                evs = data.get("events", data) if isinstance(data, dict) else data
-                if isinstance(evs, list):
-                    for ev in evs:
-                        if isinstance(ev, dict) and (ev.get("path") == fpath or ev.get("hash") == h):
-                            observed = ev
-                            break
-                if observed is not None:
-                    break
-
-        elapsed_ms = (time.monotonic() - t0) * 1000
-        sev = str((observed or {}).get("severity") or "").upper()
-        if not observed or sev in ("", "INFO", "LOW"):
-            status = "silent"
-            silent_count += 1
-        elif sev == "MEDIUM":
-            status = "review"
-            review_count += 1
+        path.write_bytes(EICAR_CONTENT)
+        while path.exists() and time.monotonic() - t0 < timeout:
+            time.sleep(DROP_POLL_SECS)
+        elapsed = time.monotonic() - t0
+        contained = not path.exists()
+        if contained:
+            samples.append(elapsed)
         else:
-            status = "threat"
-            threat_count += 1
-
-        results.append(
+            path.unlink(missing_ok=True)
+        status = "contained" if contained else "timeout"
+        runs.append(
             {
                 "run": i + 1,
-                "hash": h,
-                "filename": fname,
-                "ext": ext,
-                "observed_severity": sev or "NONE",
+                "path": str(path),
+                "elapsed_sec": round(elapsed, 3),
                 "status": status,
-                "elapsed_ms": round(elapsed_ms, 2),
+                "timestamp": ts_now(),
             }
         )
-        print(
-            f"  [{i + 1:3d}/{n}] {status:8s} sev={sev or 'NONE':8s} {fname}  hash={h[:12]}",
-            file=sys.stderr,
+        print(f"  [{i + 1:3d}/{n}] {elapsed:.2f}s  {status}", file=sys.stderr)
+        if i < n - 1:
+            time.sleep(delay)
+
+    st = stats_summary(samples, "MTTR containment (file muncul -> terkarantina)")
+    st = {**st, "n": len(samples), "unit": "detik", "timeouts": n - len(samples)}
+    print_table(st, "detik")
+    return {"mode": "mttr_drop", "stats": st, "runs": runs}
+
+
+# ─── Mode: False-Negative Rate ────────────────────────────────────────
+
+UNKNOWN_EXEC_EXTS = ["sh", "exe", "ps1", "bat", "py", "elf"]
+UNKNOWN_DOC_EXTS = ["docm", "xlsm", "pdf", "docx", "zip", "rar"]
+
+
+def load_known_samples(path):
+    """Baca hash malware berlabel: satu `sha256[,ekstensi]` per baris, # = komentar."""
+    samples = []
+    for number, line in enumerate(Path(path).read_text().splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        sha256, _, ext = (part.strip().lower() for part in line.partition(","))
+        if len(sha256) != 64 or set(sha256) - set(string.hexdigits):
+            raise SystemExit(f"{path} baris {number}: bukan SHA-256")
+        samples.append((sha256, ext.lstrip(".") or "bin"))
+    if not samples:
+        raise SystemExit(f"{path}: tidak ada hash")
+    return samples
+
+
+def wait_for_event(path, timeout):
+    """Tunggu event fleet untuk path ini; None kalau tidak muncul."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(EVENT_POLL_SECS)
+        for event in http_get(FLEET_EVENTS_URL).get("events") or []:
+            if isinstance(event, dict) and event.get("path") == path:
+                return event
+    return None
+
+
+def classify_verdict(event):
+    if event is None:
+        return "no_verdict"
+    severity = str(event.get("severity") or "").upper()
+    if severity in ("HIGH", "CRITICAL"):
+        return "threat"
+    return "review" if severity == "MEDIUM" else "silent"
+
+
+def bench_fn_rate(n, delay, samples_path=None, poll_timeout=90):
+    """Ukur verdict akhir untuk tiga kelas file, dibaca dari /api/events.
+
+    - known-malware : hash malware berlabel (--samples). Hanya kelas ini yang
+      menghasilkan false-negative rate, karena hanya di sini kebenarannya pasti.
+    - unknown-exec  : hash acak + ekstensi eksekutabel. Harapan: review analis.
+    - unknown-doc   : hash acak + dokumen/arsip. Mengukur titik buta reputasi.
+
+    threat = karantina otomatis, review = diserahkan ke analis, silent = hanya
+    dicatat (terlewat), no_verdict = pipeline tidak menghasilkan verdict.
+    """
+    cases = [
+        ("known-malware", sha256, ext)
+        for sha256, ext in (load_known_samples(samples_path)[:n] if samples_path else [])
+    ]
+    cases += [("unknown-exec", random_hash(), random.choice(UNKNOWN_EXEC_EXTS)) for _ in range(n)]
+    cases += [("unknown-doc", random_hash(), random.choice(UNKNOWN_DOC_EXTS)) for _ in range(n)]
+    pause = max(delay, VT_FREE_INTERVAL_SECS)
+    print(f"[fn-rate] {len(cases)} kasus, jeda {pause}s (kuota VT)", file=sys.stderr)
+
+    tag = "fn" + "".join(random.choices(string.ascii_lowercase + string.digits, k=4))
+    runs = []
+    for i, (kind, sha256, ext) in enumerate(cases):
+        path = f"/home/{AGENT_NAME}/Downloads/bench-{tag}-{i:03d}.{ext}"
+        payload = fake_fim_alert(
+            path.rsplit("/", 1)[1], path, sha256, rule_level=5, agent_id=UNREGISTERED_AGENT_ID
         )
-        time.sleep(2)
+        t0 = time.monotonic()
+        response, _ = http_post(N8N_WEBHOOK_MALWARE, payload)
+        if isinstance(response, dict) and response.get("error"):
+            raise SystemExit(f"Webhook menolak alert: {response['error']}")
+        event = wait_for_event(path, poll_timeout)
+        outcome = classify_verdict(event)
+        runs.append(
+            {
+                "run": i + 1,
+                "class": kind,
+                "hash": sha256,
+                "ext": ext,
+                "observed_severity": (event or {}).get("severity"),
+                # "unverified" = VirusTotal tak terjangkau / kuota habis saat itu
+                "verdict": (event or {}).get("verdict"),
+                "outcome": outcome,
+                "elapsed_sec": round(time.monotonic() - t0, 2),
+            }
+        )
+        print(f"  [{i + 1:3d}/{len(cases)}] {kind:13s} .{ext:5s} {outcome}", file=sys.stderr)
+        if i < len(cases) - 1:
+            time.sleep(pause)
 
-    total = len(results)
-    fn_rate = round(silent_count / total * 100, 2) if total > 0 else 0
+    outcomes = ("threat", "review", "silent", "no_verdict")
+    classes = {}
+    for kind in dict.fromkeys(run["class"] for run in runs):
+        found = [run["outcome"] for run in runs if run["class"] == kind]
+        counts = {name: found.count(name) for name in outcomes}
+        judged = len(found) - counts["no_verdict"]
+        classes[kind] = {
+            "n": len(found),
+            **counts,
+            "silent_rate_pct": round(counts["silent"] / judged * 100, 2) if judged else None,
+            "silent_rate_ci95_pct": binomial_ci_pct(counts["silent"], judged),
+        }
+        print(f"  {kind}: {classes[kind]}", file=sys.stderr)
 
-    summary = {
+    known = classes.get("known-malware", {})
+    if not known:
+        print("  FN rate tidak dihitung: butuh --samples hash malware.", file=sys.stderr)
+    return {
         "mode": "fn_rate",
         "method": "fleet_events_polling",
-        "n": total,
-        "silent_count": silent_count,
-        "review_count": review_count,
-        "threat_count": threat_count,
-        "false_negative_rate_pct": fn_rate,
-        "true_positive_rate_pct": round((review_count + threat_count) / total * 100, 2)
-        if total > 0
-        else 0,
-        "runs": results,
+        "samples_file": samples_path,
+        # Verdict yang hilang tidak boleh diam-diam dikeluarkan dari hitungan.
+        "valid": all(c["no_verdict"] == 0 for c in classes.values()),
+        "false_negative_rate_pct": known.get("silent_rate_pct"),
+        "false_negative_ci95_pct": known.get("silent_rate_ci95_pct"),
+        "classes": classes,
+        "runs": runs,
     }
-    print(f"\n  Total: {total}", file=sys.stderr)
-    print(f"  Silent (FN): {silent_count} ({fn_rate}%)", file=sys.stderr)
-    print(f"  Review (HITL): {review_count}", file=sys.stderr)
-    print(f"  Threat (auto): {threat_count}", file=sys.stderr)
-    print(
-        f"  True-positive rate: {summary['true_positive_rate_pct']}%\n", file=sys.stderr
-    )
-    return summary
 
 
 # ─── Mode: Native Rust SOAR Core (H6) ─────────────────────────────────
@@ -976,7 +1113,7 @@ def bench_native_core(n, concurrency=5):
 # ─── Mode: All ─────────────────────────────────────────────────────────
 
 
-def bench_all(n, delay=2, concurrency=5):
+def bench_all(n, delay=2, concurrency=5, samples_path=None):
     """Jalankan semua mode secara berurutan."""
     results = {}
     print("\n" + "=" * 60, file=sys.stderr)
@@ -989,7 +1126,7 @@ def bench_all(n, delay=2, concurrency=5):
     results["load"] = bench_load(n, concurrency)
     results["mttr_hitl"] = bench_mttr_hitl(min(n, 10), delay)
     results["vt_cold_vs_cache"] = bench_vt_cold(min(n, 10), delay)
-    results["fn_rate"] = bench_fn_rate(min(n, 15))
+    results["fn_rate"] = bench_fn_rate(min(n, 15), delay, samples_path)
 
     return results
 
@@ -1010,6 +1147,7 @@ def main():
             "load",
             "vt-cold",
             "fn-rate",
+            "mttr-drop",
             "native-core",
             "all",
         ],
@@ -1024,12 +1162,21 @@ def main():
     parser.add_argument(
         "--output", type=str, default=None, help="Output file JSON (default: stdout)"
     )
+    parser.add_argument(
+        "--samples", help="fn-rate: file hash malware berlabel, satu sha256[,ekstensi] per baris"
+    )
+    parser.add_argument(
+        "--drop-dir", default="~/Downloads", help="mttr-drop: folder yang dipantau agent"
+    )
     args = parser.parse_args()
 
     print(f"Benchmark SOAR — mode={args.mode}, N={args.n}", file=sys.stderr)
     print(f"Webhook malware : {N8N_WEBHOOK_MALWARE}", file=sys.stderr)
     print(f"Webhook phishing: {N8N_WEBHOOK_PHISHING}", file=sys.stderr)
     print(f"Agent           : {AGENT_NAME} (id={AGENT_ID})\n", file=sys.stderr)
+
+    if args.mode in ("mttr-fleet", "mttr-phishing-e2e", "vt-cold", "fn-rate", "all"):
+        require_events_api()
 
     if args.mode == "mttr-malware":
         result = bench_mttr_malware(args.n, args.delay)
@@ -1046,11 +1193,13 @@ def main():
     elif args.mode == "vt-cold":
         result = bench_vt_cold(args.n, args.delay)
     elif args.mode == "fn-rate":
-        result = bench_fn_rate(args.n)
+        result = bench_fn_rate(args.n, args.delay, args.samples)
+    elif args.mode == "mttr-drop":
+        result = bench_mttr_drop(args.n, args.delay, args.drop_dir)
     elif args.mode == "native-core":
         result = bench_native_core(args.n, args.concurrency)
     else:
-        result = bench_all(args.n, args.delay, args.concurrency)
+        result = bench_all(args.n, args.delay, args.concurrency, args.samples)
 
     # Tambah metadata
     result["metadata"] = {
