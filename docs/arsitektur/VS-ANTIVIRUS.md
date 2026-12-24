@@ -34,7 +34,7 @@ Keduanya **komplementer, bukan kompetitor**. Sistem ini mengonsumsi threat intel
 - MTTR malware auto-isolate, stack Rust: **3,00 dtk** (N=30) — `docs/evaluasi/bench-mttr-drop-20261225.json`
 - MTTR malware auto-isolate, stack Wazuh: **1,68 dtk** (N=15, cache hangat) — `docs/evaluasi/EVALUASI-METRIK.md`
 - Laju penerimaan webhook: **34,11 request/detik** (burst N=20, bukan verdict selesai) — `docs/evaluasi/bench-load.json`
-- False-negative rate: **belum terukur valid** (uji lama hanya membaca ACK webhook, lihat `EVALUASI-METRIK.md` §9.4) — `docs/evaluasi/bench-fn-rate.json`
+- False-negative rate: **10,0%** (3/30 malware berlabel, CI 95% 2,1–26,5%); dokumen dan arsip tak dikenal belum masuk review — `EVALUASI-METRIK.md` §18
 - Agen Rust: **5,3 MB binary / 5,2 MB RSS** vs Wazuh agent ~50 MB — `docs/bench-rust-*.json`
 - Reduksi false-positive: **8/8** berkas jinak (CI 95%: 63-100%) — `docs/evaluasi/EVALUASI-METRIK.md`
 
