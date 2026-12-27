@@ -65,11 +65,27 @@ di mesin tanpa toolchain Rust.
 cd soar-tui
 bash fetch-opentui.sh                             # sekali: library native, versi + SHA-256 dipatok
 cargo build --release
+./target/release/soar-tui --url https://soar.contoh.id    # login akun dashboard, lalu langsung terbuka
+./target/release/soar-tui                                 # berikutnya cukup ini, selama sesi berlaku
+./target/release/soar-tui logout
+```
+
+Login memakai akun dashboard, termasuk peran dan MFA. Sesi berlaku 8 jam dan disimpan di
+`~/.config/str8/session.json` (hanya terbaca pemiliknya); password tidak disimpan. `logout`
+menghapus sesi dari komputer itu. Untuk mencabutnya dari server, nonaktifkan akunnya. HTTP
+tanpa enkripsi ditolak kecuali ke mesin sendiri, atau dengan `--allow-http`.
+
+Alamat login harus terdaftar di `DASHBOARD_ALLOWED_ORIGINS`. Dashboard di balik SSO browser
+seperti Cloudflare Access belum bisa dipakai untuk login dari terminal.
+
+Untuk otomasi, pakai API key langsung ke fleet-monitor. Cukup scope `read:fleet` +
+`read:intel`; `FLEET_COMMAND_TOKEN` juga diterima:
+
+```bash
 SOAR_API_KEY=... ./target/release/soar-tui --url http://127.0.0.1:8080
 ```
 
-Cukup API key dengan scope `read:fleet` + `read:intel`; `FLEET_COMMAND_TOKEN` juga
-diterima. Build membutuhkan Linux x86_64/arm64 dengan glibc.
+Build membutuhkan Linux x86_64/arm64 dengan glibc.
 
 ## `hardened/` — deploy produksi (reverse-proxy + TLS + auth + segmentasi)
 
