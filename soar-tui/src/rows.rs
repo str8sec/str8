@@ -269,6 +269,13 @@ fn event(event: &Value) -> Row {
     }
 }
 
+/// CRITICAL atau HIGH yang triase-nya belum selesai.
+pub fn is_open_threat(event: &Row) -> bool {
+    let triage = event.cells.last().map_or("", String::as_str);
+    matches!(event.severity.as_str(), "CRITICAL" | "HIGH")
+        && !matches!(triage, "contained" | "false_positive" | "resolved")
+}
+
 /// Sisa SLA dihitung dari umur versi server, jadi jam laptop yang meleset tidak berpengaruh.
 fn sla(decision: &Value) -> String {
     let deadline = number(decision, "deadline_secs");

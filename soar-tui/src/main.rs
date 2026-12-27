@@ -2,6 +2,7 @@
 //! Telegram atau dashboard web.
 
 mod api;
+mod attention;
 mod data;
 mod paint;
 mod rows;

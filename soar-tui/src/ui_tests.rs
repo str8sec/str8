@@ -267,3 +267,63 @@ fn severity_does_not_apply_to_views_without_it() {
     let screen = app.text();
     assert!(screen.contains("Agent 2/2") && !screen.contains("[severity"));
 }
+
+/// `count` event INFO, didahului dua event berat: satu terbuka, satu sudah ditandai salah alarm.
+fn many_events(count: usize) -> Snapshot {
+    let event = |id: String, severity: &str, triage: &str| {
+        json!({"id": id, "severity": severity, "triage_status": triage, "agent": "pc-budi",
+            "ts": "2026-12-28T00:00:00+08:00", "path": format!("/tmp/{id}.bin")})
+    };
+    let mut events = vec![
+        event("terbuka".to_owned(), "HIGH", "new"),
+        event("selesai".to_owned(), "CRITICAL", "false_positive"),
+    ];
+    events.extend((0..count).map(|n| event(format!("biasa{n:03}"), "INFO", "new")));
+    Snapshot {
+        events: Ok(json!({"events": events})),
+        ..snapshot(queue())
+    }
+}
+
+#[test]
+fn recent_events_fill_the_screen_height() {
+    for (width, height, least) in [(130, 30, 12), (130, 60, 40), (80, 24, 1)] {
+        let (app, _requests) = start(width, height);
+        deliver(&app, many_events(200));
+        let screen = app.text();
+        let visible = screen.matches("biasa").count();
+        assert!(visible >= least, "{width}x{height}: {visible}\n{screen}");
+    }
+}
+
+#[test]
+fn resizing_the_terminal_shows_more_events() {
+    let (app, _requests) = start(130, 30);
+    deliver(&app, many_events(200));
+    let before = app.text().matches("biasa").count();
+    app.resize(130, 60);
+    app.render();
+    assert!(app.text().matches("biasa").count() > before + 20);
+}
+
+#[test]
+fn only_open_severe_events_need_attention() {
+    let (app, _requests) = start(130, 40);
+    deliver(&app, many_events(3));
+    let screen = app.text();
+    // Yang terbuka tampil di dua bagian, yang sudah ditriase hanya di event terbaru.
+    assert_eq!(screen.matches("terbuka.bin").count(), 2, "{screen}");
+    assert_eq!(screen.matches("selesai.bin").count(), 1, "{screen}");
+}
+
+#[test]
+fn overview_columns_line_up() {
+    let (app, _requests) = start(130, 40);
+    deliver(&app, many_events(5));
+    let capture = app.render();
+    let starts: Vec<usize> = (0..40)
+        .map(|y| capture.row(y))
+        .filter_map(|row| row.find("biasa").map(|at| row[..at].chars().count()))
+        .collect();
+    assert!(starts.len() == 5 && starts.iter().all(|x| *x == starts[0]));
+}
