@@ -64,6 +64,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test
 
+  rust-tui-tests:
+    name: Rust soar-tui Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: soar-tui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash fetch-opentui.sh
+      - run: cargo test --locked
+
   shell-and-compose:
     name: Shell Syntax & Docker Compose Validation
     runs-on: ubuntu-latest
@@ -71,7 +83,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Bash syntax check
         run: |
-          for f in scripts/*.sh deploy/*.sh deploy/selfhost/*.sh deploy/nixos/*.sh agent-rs/*.sh scripts/quarantine-file scripts/block-domain; do
+          for f in scripts/*.sh deploy/*.sh deploy/selfhost/*.sh deploy/nixos/*.sh agent-rs/*.sh soar-tui/*.sh scripts/quarantine-file scripts/block-domain; do
             [ -f "$f" ] && bash -n "$f"
           done
       - name: Docker Compose config validation

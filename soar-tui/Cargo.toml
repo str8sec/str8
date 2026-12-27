@@ -1,0 +1,20 @@
+[package]
+name = "soar-tui"
+version = "0.1.0"
+edition = "2021"
+description = "Dashboard terminal str8 SOAR berbasis OpenTUI (read-only, sumber data fleet-monitor)"
+license = "GPL-2.0"
+
+[dependencies]
+# Versi dipatok: harus sama persis dengan arsip native di fetch-opentui.sh
+opentui = "=0.9.19"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive", "env"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,3 @@
+[env]
+OPENTUI_LIB_DIR = { value = "vendor/opentui-native", relative = true }
+OPENTUI_LIB_HINT = "jalankan: bash soar-tui/fetch-opentui.sh"

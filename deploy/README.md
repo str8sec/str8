@@ -56,6 +56,21 @@ TUI (`scripts/fleet-tui.py`, stdlib curses) membaca `/api/fleet` + `/api/events`
 yang sama dengan GUI — 4 view (overview/agents/threat/health), cari agent (`/`),
 saring severity (`e`), simulasi 100 PC (`s`).
 
+**`soar-tui/`** (Rust + OpenTUI) adalah TUI yang lebih lengkap: tambahan antrean
+HITL dengan sisa SLA, karantina, kasus investigasi, dan panel detail. Hanya membaca
+API; keputusan respons tetap lewat Telegram atau GUI. `fleet-tui.py` tetap dipakai
+di mesin tanpa toolchain Rust.
+
+```bash
+cd soar-tui
+bash fetch-opentui.sh                             # sekali: library native, versi + SHA-256 dipatok
+cargo build --release
+SOAR_API_KEY=... ./target/release/soar-tui --url http://127.0.0.1:8080
+```
+
+Cukup API key dengan scope `read:fleet` + `read:intel`; `FLEET_COMMAND_TOKEN` juga
+diterima. Build membutuhkan Linux x86_64/arm64 dengan glibc.
+
 ## `hardened/` — deploy produksi (reverse-proxy + TLS + auth + segmentasi)
 
 Beda dari compose demo di root repo:

@@ -43,6 +43,8 @@ state/
 # Rust build artifacts (agent-rs & soar-indexer-rs)
 agent-rs/target/
 soar-indexer-rs/target/
+soar-tui/target/
+soar-tui/vendor/
 
 # Python cache
 __pycache__/
