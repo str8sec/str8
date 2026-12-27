@@ -1,6 +1,7 @@
 //! Susunan layar dan penanganan tombol. Tidak ada I/O di sini: data datang sebagai [`Snapshot`].
 
 use crate::api::Snapshot;
+use crate::attention::{columns, Attention};
 use crate::data::{Data, View};
 use crate::paint;
 use crate::rows::{self, Row};
@@ -44,7 +45,7 @@ struct Ui {
     problems: Text,
     overview: Panel,
     fleet_text: Text,
-    attention_text: Text,
+    attention: Attention,
     browser: Panel,
     table_panel: Panel,
     table: Table,
@@ -58,7 +59,8 @@ struct Ui {
 pub fn build(app: &App, server: &str, refresh: Sender<()>) {
     let ui = Rc::new(Ui::new(app, server, refresh));
     ui.connect(app);
-    ui.resize(app.size().0);
+    let (width, height) = app.size();
+    ui.resize(width, height);
     ui.show(View::Overview);
 }
 
@@ -88,7 +90,9 @@ impl Ui {
             .focusable(false)
             .height(1);
 
-        let (fleet_text, attention_text) = (text(), text());
+        let fleet_text = text();
+        let attention_panel = panel(app, " Perlu perhatian ").grow(2.0);
+        let attention = Attention::new(app, &attention_panel);
         let overview = Panel::new(app)
             .grow(1.0)
             .child(
@@ -96,11 +100,7 @@ impl Ui {
                     .grow(1.0)
                     .child(&scrolling(app, &fleet_text)),
             )
-            .child(
-                &panel(app, " Perlu perhatian ")
-                    .grow(2.0)
-                    .child(&scrolling(app, &attention_text)),
-            );
+            .child(&attention_panel);
 
         let table = Table::new(app)
             .grow(1.0)
@@ -146,7 +146,7 @@ impl Ui {
             problems,
             overview,
             fleet_text,
-            attention_text,
+            attention,
             browser,
             table_panel,
             table,
@@ -164,7 +164,10 @@ impl Ui {
             }
         });
         let ui = self.clone();
-        app.on_resize(move |_cx, width, _height| ui.resize(width));
+        app.on_resize(move |_cx, width, height| {
+            ui.resize(width, height);
+            ui.refill();
+        });
         let ui = self.clone();
         app.on_key_capture(move |cx, key| {
             if ui.key(cx, key) {
@@ -273,7 +276,8 @@ impl Ui {
         self.refill();
     }
 
-    fn resize(&self, width: u16) {
+    fn resize(&self, width: u16, height: u16) {
+        self.attention.resize(height);
         for body in [&self.overview, &self.browser] {
             if width >= WIDE_COLUMNS {
                 body.row();
@@ -295,14 +299,7 @@ impl Ui {
         self.browser.visible(true);
         self.table.focus();
         self.browser.visible(!is_overview);
-        let columns = view.columns().iter().map(|(title, width)| {
-            let column = Column::new(*title);
-            match width {
-                0 => column,
-                cells => column.width(ColumnWidth::Cells(*cells)),
-            }
-        });
-        self.table.set_columns(columns).select(None);
+        self.table.set_columns(columns(view)).select(None);
         self.state.borrow_mut().shown.clear();
         self.refill();
         self.show_header();
@@ -377,8 +374,7 @@ impl Ui {
             let data = &state.data;
             self.fleet_text
                 .set_text(paint::fleet_summary(data, &self.theme));
-            self.attention_text
-                .set_text(paint::attention(data, &self.theme));
+            self.attention.update(data);
             return;
         }
         let severity = match state.view.has_severity() {

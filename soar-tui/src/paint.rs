@@ -1,6 +1,6 @@
 //! Warna dan teks berwarna: ringkasan, panel detail, dan pewarnaan kolom pertama tabel.
 
-use crate::data::{Data, Source};
+use crate::data::Data;
 use crate::rows::{self, Row};
 use opentui::post::from_fn;
 use opentui::prelude::*;
@@ -12,7 +12,6 @@ const LABEL_WIDTH: usize = 13;
 const INLINE_VALUE: usize = 80;
 /// Kata status terpanjang ("DISCONNECTED") masih muat.
 const STATUS_WIDTH: u32 = 12;
-const OVERVIEW_ROWS: usize = 6;
 
 type Spans = Vec<Span<'static>>;
 
@@ -33,7 +32,7 @@ fn status_color(word: &str, theme: &Theme) -> Option<Color> {
 /// jadi warnanya ditimpa setelah tabel digambar.
 pub fn status_filter(theme: Theme) -> impl Filter {
     from_fn(move |surface, _elapsed| {
-        for y in 1..surface.height() {
+        for y in 0..surface.height() {
             let word: String = (0..STATUS_WIDTH.min(surface.width()))
                 .map_while(|x| surface.char(x, y).filter(char::is_ascii_uppercase))
                 .collect();
@@ -134,55 +133,10 @@ fn bars(names: &[&str], counts: &Value, theme: &Theme) -> Spans {
         .collect()
 }
 
-/// Panel kanan: yang perlu ditangani sekarang, lalu event terbaru.
-pub fn attention(data: &Data, theme: &Theme) -> Spans {
-    let stale = |source: &Source| match (&source.body, &source.error) {
-        (Some(_), Some(_)) => Some("Data lama, gagal disegarkan.\n".fg(theme.error)),
-        _ => None,
-    };
-    let mut spans = vec![heading("Menunggu keputusan (HITL)", theme)];
-    spans.extend(stale(&data.hitl));
-    spans.extend(match data.hitl.body.as_ref() {
-        None => vec![unavailable(data.hitl.error.is_some(), theme)],
-        Some(body) => brief(rows::hitl(body), "Tidak ada antrean.", theme),
-    });
-    spans.push(heading("\nEvent terbaru", theme));
-    spans.extend(stale(&data.events));
-    spans.extend(match data.events.body.as_ref() {
-        None => vec![unavailable(data.events.error.is_some(), theme)],
-        Some(body) => brief(rows::events(body), "Belum ada event.", theme),
-    });
-    spans
-}
-
 fn unavailable(failed: bool, theme: &Theme) -> Span<'static> {
     if failed {
         "Data tidak terbaca.\n".fg(theme.error)
     } else {
         "Memuat...\n".fg(theme.muted)
     }
-}
-
-fn brief(rows: Vec<Row>, empty: &'static str, theme: &Theme) -> Spans {
-    if rows.is_empty() {
-        return vec![format!("{empty}\n").fg(theme.muted)];
-    }
-    let hidden = rows.len().saturating_sub(OVERVIEW_ROWS);
-    let mut spans: Spans = rows
-        .iter()
-        .take(OVERVIEW_ROWS)
-        .flat_map(|row| {
-            let color = status_color(&row.severity, theme).unwrap_or(theme.foreground);
-            let rest = row.cells[1..].iter().filter(|cell| !cell.is_empty());
-            let rest = rest.map(String::as_str).collect::<Vec<_>>().join("  ");
-            [
-                format!("{:<11}", row.severity).fg(color).bold(),
-                format!("{rest}\n").fg(theme.foreground),
-            ]
-        })
-        .collect();
-    if hidden > 0 {
-        spans.push(format!("+{hidden} lagi\n").fg(theme.muted));
-    }
-    spans
 }
