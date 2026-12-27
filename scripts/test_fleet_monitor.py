@@ -351,6 +351,28 @@ class RegistrationDateTests(_ApiTestCase):
         self.assertEqual(entry["first_seen"], first)
         self.assertGreaterEqual(entry["last_seen"], entry["first_seen"])
 
+    def test_heartbeat_records_client_ip_from_trusted_proxy(self):
+        tok = fleet_monitor.FLEET_AGENT_POLL_TOKENS["009"]
+
+        def heartbeat_ip(payload_ip, cf_ip):
+            body = json.dumps({"id": "009", "name": "agent-009", "ip": payload_ip}).encode()
+            headers = {"Authorization": f"Bearer {tok}", "Content-Type": "application/json"}
+            if cf_ip:
+                headers["CF-Connecting-IP"] = cf_ip
+            req = Request(
+                f"{self.base_url}/api/heartbeat", data=body, headers=headers, method="POST"
+            )
+            with urlopen(req, timeout=2) as resp:
+                self.assertEqual(resp.status, 200)
+            return fleet_monitor.HEARTBEATS["009"]["ip"]
+
+        # Lewat tunnel: IP asli dari Cloudflare, bukan IP container dashboard.
+        self.assertEqual(heartbeat_ip("", "203.0.113.10"), "203.0.113.10")
+        self.assertEqual(heartbeat_ip("", None), "127.0.0.1")
+        self.assertEqual(heartbeat_ip("", "bukan-ip"), "127.0.0.1")
+        # IP yang dilaporkan agent sendiri tetap diutamakan.
+        self.assertEqual(heartbeat_ip("192.0.2.7", "203.0.113.10"), "192.0.2.7")
+
     def test_build_fleet_emits_regdate_from_first_seen(self):
         tok = fleet_monitor.FLEET_AGENT_POLL_TOKENS["009"]
         self.request(

@@ -586,7 +586,7 @@ def _post_heartbeat(h, fm):
         _sent_ip = (j.get("ip") or "").strip()
         if _sent_ip in ("", "127.0.0.1", "0.0.0.0", "localhost", "::1"):
             _sent_ip = ""
-        ip = _sent_ip or h.client_address[0]
+        ip = _sent_ip or _fleet_sec.client_ip_from_headers(h.headers, h.client_address[0])
         _now = time.time()
         with _fleet_locks.STATE_LOCK:
             _prev = fm.HEARTBEATS.get(hid) or {}
