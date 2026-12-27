@@ -295,6 +295,7 @@ str8/
 ├── wazuh-docker/single-node/       # Optional legacy Wazuh manager + indexer + dashboard
 ├── agent-rs/                       # soar-agent v0.4.0 (Rust): modular FIM, canary, quarantine, sinkhole, scanner, process_chain.rs
 ├── soar-indexer-rs/                # Native Rust OpenSearch-compatible indexer (Axum + SQLite WAL/FTS5)
+├── soar-tui/                       # Read-only terminal dashboard (Rust + OpenTUI): fleet, events, HITL queue, quarantine, cases
 ├── soar-flow-workflows/            # Declarative playbooks for str8-flow (native Rust orchestrator)
 ├── n8n-workflows/                  # Legacy n8n baseline playbooks
 ├── dashboard/                      # Next.js 16.5 str8 Web UI (OUI primitives, /install, first-run setup, API proxies)
@@ -303,7 +304,7 @@ str8/
 │   ├── fleet-monitor.py            # Control plane API, SQLite store, VT/OSINT cache, RBAC, API keys
 │   ├── fleet/                      # Modular control-plane packages (ai_providers, api_keys, events_store, settings_store, users_cf, enrollment, soc_ops, security, totp, installers, scan_enrichment, indexer, http_routes)
 │   ├── soar_mcp_server.py          # JSON-RPC 2.0 stdio MCP server for external AI agents
-│   ├── fleet-tui.py                # Terminal dashboard (curses)
+│   ├── fleet-tui.py                # Terminal dashboard (curses, stdlib-only fallback)
 │   ├── health-monitor.py           # Pipeline & container health monitor
 │   ├── custom-n8n.py               # Wazuh integratord bridge to n8n webhooks
 │   ├── tg-callback-poller.py       # Telegram HITL callback long-poller to n8n
