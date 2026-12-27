@@ -1,5 +1,6 @@
-//! Klien baca-saja untuk API fleet-monitor. Semua I/O jaringan ada di modul ini.
+//! Klien baca-saja: API fleet-monitor dengan token, atau API dashboard dengan sesi login.
 
+use crate::session::Session;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -7,6 +8,8 @@ use std::time::Duration;
 /// tidak terlihat; UI menandainya dengan `+`.
 pub const HITL_LIMIT: i64 = 500;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
+pub const REDIRECTED: &str = "server mengalihkan ke halaman lain; kemungkinan alamat ini dijaga \
+    SSO seperti Cloudflare Access, yang hanya bisa dilewati browser";
 
 /// Hasil satu sumber data: JSON, atau pesan error siap tampil.
 pub type Fetched = Result<Value, String>;
@@ -21,10 +24,24 @@ pub struct Snapshot {
     pub investigations: Fetched,
 }
 
+/// Agent HTTP bersama. Pengalihan tidak diikuti, supaya token dan cookie tidak terkirim ke host lain.
+pub fn agent(status_is_error: bool) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        // Bawaan ureq memakai HTTP_PROXY bahkan untuk loopback, jadi token bisa bocor ke proxy.
+        .proxy(None)
+        .max_redirects(0)
+        .http_status_as_error(status_is_error)
+        .build()
+        .into()
+}
+
 pub struct Client {
     agent: ureq::Agent,
     base: String,
-    token: String,
+    /// Header autentikasi, kalau ada.
+    credential: Option<(&'static str, String)>,
+    hitl_path: String,
 }
 
 impl Client {
@@ -35,25 +52,41 @@ impl Client {
                 "URL harus diawali http:// atau https:// (dapat: {base:?})"
             ));
         }
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(REQUEST_TIMEOUT))
-            // Bawaan ureq memakai HTTP_PROXY bahkan untuk loopback, jadi token bisa bocor ke proxy.
-            .proxy(None)
-            .build()
-            .into();
+        let token = token.trim();
         Ok(Self {
-            agent,
+            agent: agent(true),
             base: base.to_owned(),
-            token: token.trim().to_owned(),
+            credential: (!token.is_empty()).then(|| ("Authorization", format!("Bearer {token}"))),
+            hitl_path: format!("/api/hitl/decisions?limit={HITL_LIMIT}"),
         })
+    }
+
+    /// Lewat dashboard: endpointnya sama, kecuali antrean HITL.
+    pub fn with_session(session: &Session) -> Self {
+        Self {
+            agent: agent(true),
+            base: session.url.clone(),
+            credential: Some(("Cookie", session.cookie.clone())),
+            hitl_path: format!("/api/hitl?limit={HITL_LIMIT}"),
+        }
     }
 
     fn get(&self, path: &str) -> Fetched {
         let mut request = self.agent.get(format!("{}{path}", self.base));
-        if !self.token.is_empty() {
-            request = request.header("Authorization", format!("Bearer {}", self.token));
+        if let Some((name, value)) = &self.credential {
+            request = request.header(*name, value);
         }
-        let mut response = request.call().map_err(describe)?;
+        let mut response = request
+            .call()
+            .map_err(|error| match (error, &self.credential) {
+                (ureq::Error::StatusCode(401), Some(("Cookie", _))) => {
+                    "sesi berakhir; keluar (q) lalu jalankan lagi untuk login".to_owned()
+                }
+                (error, _) => describe(error),
+            })?;
+        if response.status().is_redirection() {
+            return Err(REDIRECTED.to_owned());
+        }
         response
             .body_mut()
             .read_json::<Value>()
@@ -64,10 +97,9 @@ impl Client {
     pub fn snapshot(&self) -> Snapshot {
         std::thread::scope(|scope| {
             let spawn = |path: &'static str| scope.spawn(move || self.get(path));
-            let hitl_path = format!("/api/hitl/decisions?limit={HITL_LIMIT}");
             let fleet = spawn("/api/fleet");
             let events = spawn("/api/events");
-            let hitl = scope.spawn(move || self.get(&hitl_path));
+            let hitl = scope.spawn(move || self.get(&self.hitl_path));
             let quarantine = spawn("/api/quarantine");
             let investigations = spawn("/api/investigations?limit=100");
             let join = |handle: std::thread::ScopedJoinHandle<'_, Fetched>| {
@@ -124,6 +156,8 @@ mod tests {
             let head = String::from_utf8_lossy(&buffer[..size]).into_owned();
             let (status, body) = if head.starts_with("GET /api/events ") {
                 ("403 Forbidden", "{}")
+            } else if head.contains("cookie: basi") {
+                ("401 Unauthorized", "{}")
             } else if head.starts_with("GET /api/hitl/") {
                 ("200 OK", r#"{"ok":false,"error":"alert-log mati"}"#)
             } else {
@@ -155,6 +189,22 @@ mod tests {
             let head = head.to_lowercase();
             assert!(head.contains("authorization: bearer rahasia\r\n"), "{head}");
         }
+    }
+
+    #[test]
+    fn a_session_uses_the_dashboard_and_reports_expiry() {
+        let (base, server) = serve(5);
+        let snapshot = Client::with_session(&Session {
+            url: base,
+            cookie: "basi".to_owned(),
+            account: String::new(),
+        })
+        .snapshot();
+        assert!(snapshot.fleet.unwrap_err().contains("sesi berakhir"));
+        let heads = server.join().unwrap();
+        assert!(heads
+            .iter()
+            .any(|head| head.starts_with("GET /api/hitl?limit=500 ")));
     }
 
     #[test]
