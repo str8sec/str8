@@ -201,7 +201,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   temperature: 0.3,
   max_tokens: 1500,
   system_instruction:
-    'You are a senior SOC analyst. Respond in formal Bahasa Indonesia. Write 2-3 concise sentences. Focus on containment and severity.',
+    'You are a senior SOC analyst. Respond in clear, formal English. Write 2-3 concise sentences. Focus on containment and severity.',
   api_key: '',
   custom_base_url: '',
   primary_saved_key_id: '',
