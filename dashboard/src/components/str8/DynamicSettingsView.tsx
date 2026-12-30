@@ -148,7 +148,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
 
   // Live AI Test State
   const [testPrompt, setTestPrompt] = useState(
-    'Analisis file mencurigakan ransom_payload.exe yang mendeteksi ekstensi terenkripsi di folder workstation.'
+    'Analyze the suspicious file ransom_payload.exe, found with encrypted file extensions in a workstation folder.'
   );
   const [isTestingAi, setIsTestingAi] = useState(false);
   const [savedKeyTests, setSavedKeyTests] = useState<
@@ -181,17 +181,17 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
         const res = await fetch('/api/settings/threat-intel');
         if (ignore) return;
         if (res.status === 401) {
-          setError('Sesi dashboard belum aktif.');
+          setError('You are not signed in.');
           return;
         }
         if (res.status === 403) {
-          setError('Akses ditolak: Hanya Admin dan Analyst yang dapat melihat konfigurasi sistem.');
+          setError('Access denied: only admins and analysts can view system settings.');
           return;
         }
         const data = await res.json();
         if (ignore) return;
         if (!res.ok) {
-          setError(data.error || 'Gagal memuat konfigurasi.');
+          setError(data.error || 'Could not load the settings.');
         } else {
           if (data.ai_config) setAiConfig({ ...DEFAULT_AI_CONFIG, ...data.ai_config });
           if (data.threat_intel_config) setTiConfig(mergeThreatIntelConfig(data.threat_intel_config));
@@ -199,7 +199,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
         }
       } catch (err) {
         if (!ignore) {
-          setError(`Kesalahan jaringan: ${err instanceof Error ? err.message : String(err)}`);
+          setError(`Network error: ${err instanceof Error ? err.message : String(err)}`);
         }
       } finally {
         if (!ignore) {
@@ -255,14 +255,14 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        return { ok: false, models: [], statusText: data.error || 'Gagal memuat daftar model' };
+        return { ok: false, models: [], statusText: data.error || 'Could not load models' };
       }
       const list: DiscoveredAiModel[] = Array.isArray(data.models) ? data.models : [];
       const freeCount = typeof data.free_count === 'number' ? data.free_count : list.filter((m) => m.free).length;
       const summary =
         freeCount > 0
-          ? `${list.length} model tersedia (${freeCount} free)`
-          : `${list.length} model tersedia`;
+          ? `${list.length} models available (${freeCount} free)`
+          : `${list.length} models available`;
       return { ok: true, models: list, statusText: summary };
     } catch (err) {
       return {
@@ -313,7 +313,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     }
   ): Promise<boolean> => {
     if (readOnly) {
-      const msg = 'Hanya akun dengan peran Admin yang dapat mengubah Saved LLM Profiles.';
+      const msg = 'Only admins can change saved LLM profiles.';
       setSavedKeysFeedback({ tone: 'danger', text: msg });
       setError(msg);
       return false;
@@ -334,7 +334,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        const errText = data.error || `Gagal menyimpan Saved LLM Profiles (HTTP ${res.status}).`;
+        const errText = data.error || `Could not save LLM profiles (HTTP ${res.status}).`;
         setSavedKeysFeedback({ tone: 'danger', text: errText });
         setError(errText);
         return false;
@@ -360,7 +360,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       onSaved?.();
       return true;
     } catch (err) {
-      const errText = `Gagal menyimpan Saved LLM Profiles: ${err instanceof Error ? err.message : String(err)}`;
+      const errText = `Could not save LLM profiles: ${err instanceof Error ? err.message : String(err)}`;
       setSavedKeysFeedback({ tone: 'danger', text: errText });
       setError(errText);
       return false;
@@ -387,7 +387,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       sk.id === saved.id ? { ...sk, models: result.models, models_updated_at: nowIso } : sk
     );
     await persistSavedKeys(nextSavedKeys, {
-      successText: `Berhasil memuat dan menyimpan ${result.statusText} untuk '${saved.name}'.`,
+      successText: `Loaded and saved ${result.statusText} for '${saved.name}'.`,
     });
   };
 
@@ -401,13 +401,13 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           target: 'primary',
           provider: saved.provider,
           model: saved.model,
-          prompt: 'Balas hanya dengan satu kata: OK',
+          prompt: 'Reply with one word only: OK',
           api_key: cleanSecretInput(saved.api_key),
           base_url: saved.base_url || '',
           saved_key_id: saved.id,
           temperature: 0,
           max_tokens: 512,
-          system_instruction: 'Kamu adalah endpoint diagnostik. Balas hanya dengan satu kata: OK',
+          system_instruction: 'You are a diagnostic endpoint. Reply with one word only: OK',
         }),
       });
       const data = (await res.json()) as {
@@ -432,7 +432,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
         [saved.id]: {
           loading: false,
           success: false,
-          error: err instanceof Error ? err.message : 'Gagal menghubungi server',
+          error: err instanceof Error ? err.message : 'Could not reach the server',
         },
       }));
     }
@@ -468,7 +468,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       : { fallback_saved_key_id: id };
     await persistSavedKeys(nextSavedKeys, {
       extraAiFields,
-      successText: `Profil '${entry.name}' berhasil disimpan ke Saved LLM Profiles.`,
+      successText: `Profile '${entry.name}' saved.`,
     });
   };
 
@@ -504,7 +504,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     });
     setShowNewSavedKey(false);
     setNewSavedModelsStatus(
-      sk.models && sk.models.length > 0 ? `${sk.models.length} model tersimpan` : null
+      sk.models && sk.models.length > 0 ? `${sk.models.length} saved models` : null
     );
     setSavedKeysFeedback(null);
     setShowAddSavedKey(true);
@@ -558,14 +558,14 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     if (editingSavedKeyId) {
       const existing = savedKeys.find((item) => item.id === editingSavedKeyId);
       if (!existing) {
-        setSavedKeysFeedback({ tone: 'danger', text: 'Profil API Key yang diedit tidak ditemukan.' });
+        setSavedKeysFeedback({ tone: 'danger', text: 'The API key profile you are editing was not found.' });
         return;
       }
       const { nextEntry, extraAiFields } = buildUpdatedSavedEntry(existing);
       const nextSavedKeys = savedKeys.map((item) => (item.id === editingSavedKeyId ? nextEntry : item));
       const ok = await persistSavedKeys(nextSavedKeys, {
         extraAiFields,
-        successText: `Profil '${nextEntry.name}' berhasil diperbarui.`,
+        successText: `Profile '${nextEntry.name}' updated.`,
       });
       if (!ok) return;
       resetSavedKeyForm();
@@ -574,7 +574,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     }
 
     if (!trimmedKey && newSavedKey.provider !== 'custom') {
-      const msg = 'Masukkan API Key sebelum menyimpan profil baru.';
+      const msg = 'Enter an API key before saving a new profile.';
       setSavedKeysFeedback({ tone: 'danger', text: msg });
       setError(msg);
       return;
@@ -592,7 +592,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       models_updated_at: newSavedKey.models.length > 0 ? new Date().toISOString() : '',
     };
     const ok = await persistSavedKeys([...savedKeys, entry], {
-      successText: `API key '${entry.name}' berhasil disimpan ke server.`,
+      successText: `API key '${entry.name}' saved on the server.`,
     });
     if (!ok) return;
     resetSavedKeyForm();
@@ -608,7 +608,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     };
     await persistSavedKeys(nextSavedKeys, {
       extraAiFields,
-      successText: `Model '${sk.name}' diperbarui ke '${nextModel}'.`,
+      successText: `Model for '${sk.name}' changed to '${nextModel}'.`,
     });
   };
 
@@ -622,7 +622,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     };
     const ok = await persistSavedKeys(nextSavedKeys, {
       extraAiFields,
-      successText: `Profil LLM '${sk.name}' telah dihapus.`,
+      successText: `LLM profile '${sk.name}' deleted.`,
     });
     if (ok) {
       if (editingSavedKeyId === sk.id) {
@@ -650,8 +650,8 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
         ...prev,
         [slot]:
           freeCount > 0
-            ? `${found.models?.length} model tersedia (${freeCount} free)`
-            : `${found.models?.length} model tersedia`,
+            ? `${found.models?.length} models available (${freeCount} free)`
+            : `${found.models?.length} models available`,
       }));
     } else {
       setSlotModels((prev) => ({ ...prev, [slot]: [] }));
@@ -674,7 +674,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           };
     const ok = await persistSavedKeys(savedKeys, {
       extraAiFields,
-      successText: `Profil '${found.name}' aktif sebagai ${slot === 'primary' ? 'Primary' : 'Fallback'}.`,
+      successText: `Profile '${found.name}' is now the ${slot === 'primary' ? 'primary' : 'fallback'}.`,
     });
     if (!ok) {
       setAiConfig(prevAi);
@@ -686,14 +686,14 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) {
-      setError('Hanya akun dengan peran Admin yang dapat mengubah konfigurasi sistem.');
+      setError('Only admins can change system settings.');
       return;
     }
 
     const vtHigh = tiConfig.sources.virustotal.min_engines_high ?? 2;
     const vtCritical = tiConfig.sources.virustotal.min_engines_critical ?? 10;
     if (vtCritical < vtHigh) {
-      setError(`Ambang VirusTotal CRITICAL (${vtCritical}) harus lebih besar atau sama dengan ambang HIGH (${vtHigh}).`);
+      setError(`The VirusTotal CRITICAL threshold (${vtCritical}) must be at least the HIGH threshold (${vtHigh}).`);
       setActiveSubTab('threat-intel');
       return;
     }
@@ -722,11 +722,11 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setError(data.error || 'Gagal menyimpan konfigurasi.');
+        setError(data.error || 'Could not save the settings.');
         setSaving(false);
         return;
       }
-      setSuccessMsg('Konfigurasi dinamis AI Engine, Threat Intel & Telegram berhasil diperbarui.');
+      setSuccessMsg('AI, threat intel and Telegram settings saved.');
       setHasUnsavedChanges(false);
       setTimeout(() => setSuccessMsg(null), 5000);
       if (data.settings?.ai_config) setAiConfig({ ...DEFAULT_AI_CONFIG, ...data.settings.ai_config });
@@ -734,7 +734,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       if (data.settings?.telegram_config) setTgConfig({ ...DEFAULT_TELEGRAM_CONFIG, ...data.settings.telegram_config });
       onSaved?.();
     } catch (err) {
-      setError(`Gagal menyimpan: ${err instanceof Error ? err.message : String(err)}`);
+      setError(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSaving(false);
     }
@@ -773,7 +773,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     } catch (err) {
       setTestResult({
         success: false,
-        error: `Gagal memanggil endpoint test: ${err instanceof Error ? err.message : String(err)}`,
+        error: `Could not call the test endpoint: ${err instanceof Error ? err.message : String(err)}`,
       });
     } finally {
       setIsTestingAi(false);
@@ -785,7 +785,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       <WuiPanel>
         <div className="py-6 flex items-center justify-center gap-2 text-[#535966]">
           <WuiIcon type="refresh" size="m" className="animate-spin text-[#006BB4]" />
-          <span>Memuat konfigurasi dinamis str8...</span>
+          <span>Loading settings...</span>
         </div>
       </WuiPanel>
     );
@@ -795,20 +795,20 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
     <form onSubmit={handleSaveAll} className="space-y-4">
       {readOnly && (
         <WuiCallOut tone="primary" title="Mode Read-Only">
-          Akun dengan peran non-Admin hanya dapat meninjau konfigurasi AI Engine, Threat Intel, dan Telegram HITL serta menjalankan uji inferensi. Hubungi Administrator untuk mengubah pengaturan.
+          You can view the AI, threat intel and Telegram settings and run an AI test. Ask an administrator to change them.
         </WuiCallOut>
       )}
       {error && <WuiCallOut tone="danger">{error}</WuiCallOut>}
       {successMsg && <WuiCallOut tone="success">{successMsg}</WuiCallOut>}
       {hasUnsavedChanges && !readOnly && (
         <WuiCallOut tone="warning">
-          Ada perubahan konfigurasi yang belum disimpan. Klik tombol Simpan Perubahan di kanan atas untuk menerapkan ke server dan pipeline str8-flow / Orchestrator.
+          You have unsaved changes. Click Save changes at the top right to apply them to the server and str8-flow.
         </WuiCallOut>
       )}
 
       <WuiPageHeader
-        title="Konfigurasi Dinamis AI Engine &amp; Threat Intelligence"
-        description="Atur provider LLM utama dan fallback, profil API key, bobot koroborasi multi-intelijen, serta integrasi Telegram HITL secara runtime tanpa restart server."
+        title="AI and threat intelligence settings"
+        description="Set the primary and fallback LLM, API key profiles, threat intel rules and Telegram approvals. No server restart needed."
         actions={
           !readOnly && (
             <button
@@ -817,7 +817,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
               className="h-8 px-3.5 bg-[#006BB4] hover:bg-[#00538C] text-white rounded-[4px] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               {saving ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : <WuiIcon type="save" size="s" />}
-              <span>Simpan Perubahan</span>
+              <span>Save changes</span>
             </button>
           )
         }
@@ -854,7 +854,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
       {activeSubTab === 'llm' && (
       <WuiPanel
         title="AI Reasoning Engine (Large Language Model)"
-        subtitle="Pengayaan narasi insiden, rekomendasi mitigasi, dan analisis triase otomatis."
+        subtitle="Incident summaries, recommended actions and automatic triage."
         right={
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -864,15 +864,15 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
               onChange={(e) => updateAi((prev) => ({ ...prev, enabled: e.target.checked }))}
               className="rounded-[2px] text-[#006BB4] focus:ring-0"
             />
-            <span className="text-[12px] font-semibold text-[#1A1C21]">Enrichment Aktif</span>
+            <span className="text-[12px] font-semibold text-[#1A1C21]">Enrichment on</span>
           </label>
         }
         bodyClassName="p-4 space-y-4"
       >
 
         <ProviderConfigFields
-          title="Engine Penalaran Utama (Primary LLM)"
-          subtitle="Dipanggil pertama kali saat insiden membutuhkan analisis naratif dan rekomendasi mitigasi."
+          title="Primary LLM"
+          subtitle="Called first when an incident needs a written analysis and recommended actions."
           provider={aiConfig.provider}
           model={aiConfig.model}
           apiKey={aiConfig.api_key}
@@ -921,7 +921,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-[12px] font-semibold text-[#1A1C21]">
               <WuiIcon type="bolt" size="s" className="text-[#006BB4]" />
-              <span>Fallback Engine Otomatis (Fail-Safe jika Primary gagal / timeout / rate-limit)</span>
+              <span>Automatic fallback (if the primary fails, times out or is rate-limited)</span>
             </div>
             <label className="flex items-center gap-2 cursor-pointer text-[12px]">
               <input
@@ -931,14 +931,14 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 onChange={(e) => updateAi((prev) => ({ ...prev, fallback_enabled: e.target.checked }))}
                 className="rounded text-[#006BB4] focus:ring-0"
               />
-              <span className="font-medium text-[#1A1C21]">Aktifkan Fallback</span>
+              <span className="font-medium text-[#1A1C21]">Use a fallback</span>
             </label>
           </div>
 
           {aiConfig.fallback_enabled && (
             <ProviderConfigFields
-              title="Engine Cadangan (Fallback LLM)"
-              subtitle="Otomatis mengambil alih inferensi apabila provider utama mengalami gangguan."
+              title="Fallback LLM"
+              subtitle="Takes over automatically when the primary provider has a problem."
               provider={aiConfig.fallback_provider}
               model={aiConfig.fallback_model}
               apiKey={aiConfig.fallback_api_key}
@@ -998,7 +998,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 <span>Saved LLM Profiles ({savedKeys.length})</span>
               </div>
               <div className="text-[11px] text-[#5A626F]">
-                Simpan beberapa profil provider LLM beserta daftar model yang tersedia di masing-masing key untuk switch cepat ke Primary atau Fallback.
+                Save several LLM provider profiles, with the models each key offers, to switch the primary or fallback quickly.
               </div>
             </div>
             {!readOnly && (
@@ -1016,7 +1016,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 className="h-7 px-2.5 bg-white hover:bg-[#F5F7FA] text-[#006BB4] border border-[#D3DAE6] rounded-[4px] text-[11px] font-medium flex items-center gap-1 cursor-pointer"
               >
                 <WuiIcon type={showAddSavedKey ? 'cross' : 'plus'} size="xs" />
-                <span>{showAddSavedKey ? 'Tutup Form' : 'Tambah Profil'}</span>
+                <span>{showAddSavedKey ? 'Close form' : 'Add profile'}</span>
               </button>
             )}
           </div>
@@ -1029,7 +1029,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E9EDF3]">
                   <div className="text-[12px] font-semibold text-[#006BB4] flex items-center gap-1.5">
                     <WuiIcon type="pencil" size="xs" />
-                    <span>Edit Profil LLM: {newSavedKey.name || editingSavedKeyId}</span>
+                    <span>Edit LLM profile: {newSavedKey.name || editingSavedKeyId}</span>
                   </div>
                   <button
                     type="button"
@@ -1039,13 +1039,13 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                     }}
                     className="text-[11px] text-[#535966] hover:text-[#1A1C21] hover:underline cursor-pointer"
                   >
-                    Batal Edit
+                    Cancel edit
                   </button>
                 </div>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-[#1A1C21] font-medium mb-1">Nama Profil</label>
+                  <label className="block text-[#1A1C21] font-medium mb-1">Profile name</label>
                   <input
                     type="text"
                     value={newSavedKey.name}
@@ -1081,7 +1081,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 </div>
                 <div>
                   <label className="block text-[#1A1C21] font-medium mb-1">
-                    {editingSavedKeyId ? 'API Key Baru (Opsional)' : 'API Key'}
+                    {editingSavedKeyId ? 'New API key (optional)' : 'API Key'}
                   </label>
                   <div className="relative">
                     <input
@@ -1090,7 +1090,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                       onChange={(e) => setNewSavedKey({ ...newSavedKey, api_key: e.target.value })}
                       placeholder={
                         editingSavedKeyId
-                          ? 'Kosongkan untuk pakai key tersimpan'
+                          ? 'Leave empty to use the saved key'
                           : getProviderMeta(newSavedKey.provider).keyLabel
                       }
                       className="w-full pl-2.5 pr-8 py-1.5 border border-[#D3DAE6] rounded outline-none focus:border-[#006BB4] font-mono text-[12px]"
@@ -1098,7 +1098,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                     <button
                       type="button"
                       onClick={() => setShowNewSavedKey(!showNewSavedKey)}
-                      aria-label={showNewSavedKey ? 'Sembunyikan API Key profil' : 'Tampilkan API Key profil'}
+                      aria-label={showNewSavedKey ? 'Hide the profile API key' : 'Show the profile API key'}
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8A94A6] hover:text-[#1A1C21] cursor-pointer"
                     >
                       {showNewSavedKey ? <WuiIcon type="eyeClosed" size="s" /> : <WuiIcon type="eye" size="s" />}
@@ -1143,7 +1143,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                       className="text-[11px] text-[#006BB4] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       <WuiIcon type="refresh" size="xs" className={loadingModelsKey === 'new_saved' ? 'animate-spin' : ''} />
-                      <span>Cek Model</span>
+                      <span>Check models</span>
                     </button>
                   </div>
                   <div className="flex gap-1.5">
@@ -1159,11 +1159,11 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                         onChange={(e) => {
                           if (e.target.value) setNewSavedKey({ ...newSavedKey, model: e.target.value });
                         }}
-                        aria-label="Pilih model dari daftar key"
+                        aria-label="Choose a model from this key"
                         className="px-2 py-1.5 border border-[#D3DAE6] rounded text-[11px] bg-white max-w-[140px]"
                       >
                         <option value="" disabled>
-                          Pilih ({newSavedKey.models.length})
+                          Choose ({newSavedKey.models.length})
                         </option>
                         {newSavedKey.models.map((m) => (
                           <option key={m.id} value={m.id} disabled={m.chat_supported === false}>
@@ -1181,7 +1181,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
               {getProviderMeta(newSavedKey.provider).supportsBaseUrl && (
                 <div>
                   <label className="block text-[#1A1C21] font-medium mb-1">
-                    Base API / URL Endpoint ({newSavedKey.provider === 'custom' ? 'Wajib untuk Custom Endpoint' : 'Opsional / Proxy'})
+                    Base API / URL Endpoint ({newSavedKey.provider === 'custom' ? 'Required for a custom endpoint' : 'Optional / proxy'})
                   </label>
                   <input
                     type="text"
@@ -1203,7 +1203,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                     }}
                     className="h-7 px-3 bg-white hover:bg-[#F5F7FA] text-[#535966] border border-[#D3DAE6] rounded-[4px] text-[11px] font-medium cursor-pointer disabled:opacity-50"
                   >
-                    Batal
+                    Cancel
                   </button>
                 )}
                 <button
@@ -1212,7 +1212,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                   onClick={handleSaveSavedKeyForm}
                   className="h-7 px-3 bg-[#006BB4] hover:bg-[#00538C] text-white rounded-[4px] text-[11px] font-medium cursor-pointer disabled:opacity-50"
                 >
-                  {savingSavedKeys ? 'Menyimpan...' : editingSavedKeyId ? 'Simpan Perubahan' : 'Simpan ke Daftar'}
+                  {savingSavedKeys ? 'Saving...' : editingSavedKeyId ? 'Save changes' : 'Save profile'}
                 </button>
               </div>
             </div>
@@ -1220,18 +1220,18 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
 
           {savedKeys.length === 0 ? (
             <div className="text-[12px] text-[#69707D] py-2">
-              Belum ada Saved LLM Profile.{!readOnly ? ' Klik "Tambah Profil" atau "Simpan ke Saved Profiles" pada panel Primary/Fallback di atas.' : ''}
+              No saved LLM profiles yet.{!readOnly ? ' Click "Add profile", or "Save to profiles" in the primary or fallback panel above.' : ''}
             </div>
           ) : (
             <div className="overflow-x-auto border border-[#E1E6EB] rounded-[4px] bg-white">
               <table className="w-full text-left border-collapse text-[12px]">
                 <thead>
                   <tr className="border-b border-[#E1E6EB] bg-[#FAFBFD] text-[#535966] text-[11px]">
-                    <th className="py-2 px-3 font-semibold">Profil</th>
+                    <th className="py-2 px-3 font-semibold">Profile</th>
                     <th className="py-2 px-3 font-semibold">Provider</th>
                     <th className="py-2 px-3 font-semibold">API Key</th>
-                    <th className="py-2 px-3 font-semibold">Model Aktif &amp; Daftar Model Key</th>
-                    <th className="py-2 px-3 font-semibold text-right">{readOnly ? 'Uji' : 'Switch / Aksi'}</th>
+                    <th className="py-2 px-3 font-semibold">Active model and available models</th>
+                    <th className="py-2 px-3 font-semibold text-right">{readOnly ? 'Test' : 'Switch / actions'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1250,7 +1250,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                       <tr
                         key={sk.id}
                         onClick={readOnly ? undefined : () => openEditSavedKey(sk)}
-                        title={readOnly ? undefined : 'Klik baris untuk edit profil atau Base API'}
+                        title={readOnly ? undefined : 'Click the row to edit the profile or base URL'}
                         className={`border-b border-[#F0F2F5] last:border-b-0 transition-colors ${
                           readOnly
                             ? 'hover:bg-[#FAFBFD]'
@@ -1271,10 +1271,10 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                           {(isPrimaryActive || isFallbackActive) && (
                             <div className="text-[10px] font-mono text-[#017D73] mt-0.5">
                               {isPrimaryActive && isFallbackActive
-                                ? 'AKTIF: PRIMARY + FALLBACK'
+                                ? 'ACTIVE: PRIMARY + FALLBACK'
                                 : isPrimaryActive
-                                  ? 'AKTIF: PRIMARY'
-                                  : 'AKTIF: FALLBACK'}
+                                  ? 'ACTIVE: PRIMARY'
+                                  : 'ACTIVE: FALLBACK'}
                             </div>
                           )}
                         </td>
@@ -1285,9 +1285,9 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                               className={`text-[10px] font-mono truncate max-w-[210px] mt-0.5 ${
                                 sk.base_url ? 'text-[#535966]' : 'text-[#B25E09]'
                               }`}
-                              title={sk.base_url || 'Base URL belum diisi'}
+                              title={sk.base_url || 'No base URL set'}
                             >
-                              {sk.base_url || 'Base URL belum diisi'}
+                              {sk.base_url || 'No base URL set'}
                             </div>
                           )}
                         </td>
@@ -1303,7 +1303,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                                 disabled={savingSavedKeys}
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={(e) => handleUpdateSavedKeyModel(sk, e.target.value)}
-                                aria-label={`Pilih model untuk ${sk.name}`}
+                                aria-label={`Choose a model for ${sk.name}`}
                                 className="h-6 px-1.5 border border-[#D3DAE6] rounded-[4px] text-[11px] bg-white font-mono max-w-[230px]"
                               >
                                 {!models.some((m) => m.id === sk.model) && sk.model && (
@@ -1322,7 +1322,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                               ? freeCount > 0
                                 ? `${models.length} model (${freeCount} free)`
                                 : `${models.length} model`
-                              : 'Belum dimuat'}
+                              : 'Not loaded yet'}
                           </div>
                           {testThis && !testThis.loading && (
                             <div
@@ -1331,8 +1331,8 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                               }`}
                             >
                               {testThis.success
-                                ? `Test ${isOkReply ? 'OK' : 'Sukses'}${typeof testThis.latency_ms === 'number' ? ` (${testThis.latency_ms}ms)` : ''}: ${testResp}`
-                                : `Test Gagal: ${testThis.error || 'Unknown error'}`}
+                                ? `Test ${isOkReply ? 'OK' : 'succeeded'}${typeof testThis.latency_ms === 'number' ? ` (${testThis.latency_ms}ms)` : ''}: ${testResp}`
+                                : `Test failed: ${testThis.error || 'Unknown error'}`}
                             </div>
                           )}
                         </td>
@@ -1343,7 +1343,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                                 <button
                                   type="button"
                                   onClick={() => openEditSavedKey(sk)}
-                                  title="Edit profil & Base API"
+                                  title="Edit profile and base URL"
                                   aria-label={`Edit ${sk.name}`}
                                   className={`w-7 h-7 inline-flex items-center justify-center border rounded-[4px] transition-colors cursor-pointer ${
                                     isEditing
@@ -1356,8 +1356,8 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                                 <button
                                   type="button"
                                   onClick={() => handleSwitchToSavedKey('primary', sk.id)}
-                                  title={isPrimaryActive ? 'Aktif sebagai Primary' : 'Pakai sebagai Primary'}
-                                  aria-label={`Pakai ${sk.name} sebagai Primary`}
+                                  title={isPrimaryActive ? 'Active as primary' : 'Use as primary'}
+                                  aria-label={`Use ${sk.name} as primary`}
                                   className={`w-7 h-7 inline-flex items-center justify-center border rounded-[4px] transition-colors cursor-pointer ${
                                     isPrimaryActive
                                       ? 'border-[#006BB4] bg-[#EBF5FB] text-[#006BB4]'
@@ -1369,8 +1369,8 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                                 <button
                                   type="button"
                                   onClick={() => handleSwitchToSavedKey('fallback', sk.id)}
-                                  title={isFallbackActive ? 'Aktif sebagai Fallback' : 'Pakai sebagai Fallback'}
-                                  aria-label={`Pakai ${sk.name} sebagai Fallback`}
+                                  title={isFallbackActive ? 'Active as fallback' : 'Use as fallback'}
+                                  aria-label={`Use ${sk.name} as fallback`}
                                   className={`w-7 h-7 inline-flex items-center justify-center border rounded-[4px] transition-colors cursor-pointer ${
                                     isFallbackActive
                                       ? 'border-[#017D73] bg-[#E6F4F3] text-[#017D73]'
@@ -1385,7 +1385,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                               type="button"
                               disabled={testingThis}
                               onClick={() => handleTestSavedKey(sk)}
-                              title="Test model (cek apakah mengembalikan OK)"
+                              title="Test the model (checks that it replies OK)"
                               aria-label={`Test model ${sk.name}`}
                               className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#F5F7FA] text-[#017D73] transition-colors cursor-pointer disabled:opacity-50"
                             >
@@ -1401,8 +1401,8 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                                   type="button"
                                   disabled={loadingThis}
                                   onClick={() => handleFetchSavedKeyModels(sk)}
-                                  title="Muat daftar model"
-                                  aria-label={`Muat daftar model ${sk.name}`}
+                                  title="Load models"
+                                  aria-label={`Load models for ${sk.name}`}
                                   className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#F5F7FA] text-[#535966] transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   <WuiIcon type="refresh" size="s" className={loadingThis ? 'animate-spin' : ''} />
@@ -1411,8 +1411,8 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                                   type="button"
                                   disabled={savingSavedKeys}
                                   onClick={() => setDeleteTargetSavedKey(sk)}
-                                  title="Hapus Saved LLM Profile"
-                                  aria-label={`Hapus ${sk.name}`}
+                                  title="Delete saved LLM profile"
+                                  aria-label={`Delete ${sk.name}`}
                                   className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#FDECEB] text-[#BD271E] transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   <WuiIcon type="trash" size="s" />
@@ -1434,7 +1434,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-[#1A1C21] font-medium">Temperature: {aiConfig.temperature}</label>
-              <span className="text-[11px] text-[#8A94A6]">Lebih rendah = lebih deterministik &amp; faktual</span>
+              <span className="text-[11px] text-[#8A94A6]">Lower = more consistent and factual</span>
             </div>
             <input
               type="range"
@@ -1491,7 +1491,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
             value={aiConfig.system_instruction}
             onChange={(e) => updateAi((prev) => ({ ...prev, system_instruction: e.target.value }))}
             className="w-full px-3 py-2 border border-[#D3DAE6] rounded outline-none focus:border-[#006BB4] text-[12px] font-sans disabled:bg-[#F5F7FA] disabled:text-[#535966]"
-            placeholder="Petunjuk gaya bahasa analisis AI untuk triage notifikasi..."
+            placeholder="How the AI should write its triage notes..."
           />
         </div>
 
@@ -1500,7 +1500,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12px] font-semibold text-[#1A1C21] flex items-center gap-1.5">
               <WuiIcon type="machineLearningApp" size="s" className="ouiIcon--mono text-[#006BB4]" />
-              <span>Live AI Inference Benchmark (Uji Primary, Fallback &amp; Failover)</span>
+              <span>Live AI test (primary, fallback and failover)</span>
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -1510,7 +1510,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 className="px-2.5 py-1 bg-[#006BB4] hover:bg-[#00538C] text-white rounded-[4px] text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
               >
                 {isTestingAi ? <WuiIcon type="refresh" size="xs" className="animate-spin" /> : <WuiIcon type="play" size="xs" />}
-                <span>Uji Primary</span>
+                <span>Test primary</span>
               </button>
               {aiConfig.fallback_enabled && (
                 <>
@@ -1521,7 +1521,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                     className="px-2.5 py-1 bg-white hover:bg-[#F5F7FA] text-[#1A1C21] border border-[#D3DAE6] rounded-[4px] text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                   >
                     <WuiIcon type="play" size="xs" className="text-[#006BB4]" />
-                    <span>Uji Fallback</span>
+                    <span>Test fallback</span>
                   </button>
                   <button
                     type="button"
@@ -1530,7 +1530,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                     className="px-2.5 py-1 bg-white hover:bg-[#F5F7FA] text-[#1A1C21] border border-[#D3DAE6] rounded-[4px] text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                   >
                     <WuiIcon type="bolt" size="xs" className="text-[#017D73]" />
-                    <span>Uji Auto-Fallback</span>
+                    <span>Test automatic fallback</span>
                   </button>
                 </>
               )}
@@ -1541,7 +1541,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
             value={testPrompt}
             onChange={(e) => setTestPrompt(e.target.value)}
             className="w-full h-8 px-3 bg-white border border-[#D3DAE6] rounded-[4px] text-[12px] outline-none focus:border-[#006BB4]"
-            placeholder="Masukkan prompt uji analisis..."
+            placeholder="Enter a test prompt..."
           />
 
           {testResult && (
@@ -1549,13 +1549,13 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
               tone={testResult.success ? 'success' : 'danger'}
               title={
                 testResult.success
-                  ? `Sukses (${getProviderMeta(testResult.provider).shortLabel}: ${testResult.model || aiConfig.model}${testResult.used_fallback ? ' [via Fallback]' : ''})${testResult.latency_ms !== undefined ? ` - ${testResult.latency_ms} ms` : ''}`
-                  : 'Gagal Inferensi'
+                  ? `Success (${getProviderMeta(testResult.provider).shortLabel}: ${testResult.model || aiConfig.model}${testResult.used_fallback ? ' [via Fallback]' : ''})${testResult.latency_ms !== undefined ? ` - ${testResult.latency_ms} ms` : ''}`
+                  : 'AI request failed'
               }
             >
               {testResult.primary_error && (
                 <div className="text-[11px] text-[#8A5300] mb-1">
-                  Catatan Primary gagal: {testResult.primary_error}
+                  Primary failed: {testResult.primary_error}
                 </div>
               )}
               <p className="whitespace-pre-wrap">{testResult.response || testResult.error}</p>
@@ -1595,7 +1595,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           title={
             <>
               <WuiIcon type="trash" size="m" className="text-[#BD271E]" />
-              <span>Hapus Saved LLM Profile</span>
+              <span>Delete saved LLM profile</span>
             </>
           }
           onClose={() => {
@@ -1609,7 +1609,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 onClick={() => setDeleteTargetSavedKey(null)}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer disabled:opacity-50"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -1618,14 +1618,14 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
                 className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#BD271E] hover:bg-[#9E1F18] transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {savingSavedKeys ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
-                <span>Hapus Profil</span>
+                <span>Delete profile</span>
               </button>
             </>
           }
         >
           <p className="text-[12px] text-[#535966] leading-relaxed">
-            Apakah Anda yakin ingin menghapus profil LLM{' '}
-            <strong className="text-[#1A1C21]">{deleteTargetSavedKey.name}</strong> ({getProviderMeta(deleteTargetSavedKey.provider).shortLabel})? Tindakan ini tidak dapat dibatalkan.
+            Delete the LLM profile{' '}
+            <strong className="text-[#1A1C21]">{deleteTargetSavedKey.name}</strong> ({getProviderMeta(deleteTargetSavedKey.provider).shortLabel})? This cannot be undone.
           </p>
         </WuiModal>
       )}

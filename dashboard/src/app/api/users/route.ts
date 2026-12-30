@@ -20,12 +20,12 @@ function errorResponse(message: string, status: number): Response {
 
 export async function GET(request: Request): Promise<Response> {
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin") {
-    return errorResponse("Akses ditolak: Hanya role 'admin' yang dapat mengelola pengguna", 403);
+    return errorResponse("Access denied: only admins can manage users", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   try {
     const upstream = await fetch(`${fleetBaseUrl()}/api/users`, {
@@ -36,34 +36,34 @@ export async function GET(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend fleet tidak valid", 502);
+      return errorResponse("Invalid response from the fleet backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not reach the fleet backend: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!originAllowed(request)) return errorResponse("Origin tidak diizinkan", 403);
+  if (!originAllowed(request)) return errorResponse("Origin not allowed", 403);
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin") {
-    return errorResponse("Akses ditolak: Hanya role 'admin' yang dapat mengelola pengguna", 403);
+    return errorResponse("Access denied: only admins can manage users", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   if (typeof parsed.data !== "object" || parsed.data === null || Array.isArray(parsed.data)) {
-    return errorResponse("Body harus berupa object JSON", 400);
+    return errorResponse("The body must be a JSON object", 400);
   }
 
   const payloadObj = parsed.data as Record<string, unknown>;
   const action = typeof payloadObj.action === "string" ? payloadObj.action.trim() : "";
   if (!ALLOWED_USER_ACTIONS.has(action)) {
-    return errorResponse("Action pengguna tidak diizinkan", 400);
+    return errorResponse("User action not allowed", 400);
   }
 
   const forwardedBody = {
@@ -86,7 +86,7 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe<Record<string, unknown>>(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend fleet tidak valid", 502);
+      return errorResponse("Invalid response from the fleet backend", 502);
     }
     const resData = parsedUpstream.data;
     if (upstream.ok) {
@@ -113,6 +113,6 @@ export async function POST(request: Request): Promise<Response> {
     }
     return Response.json(resData, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not reach the fleet backend: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }

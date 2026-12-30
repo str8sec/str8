@@ -13,7 +13,7 @@ export async function postCommand(command: DashboardCommand): Promise<Response> 
   if (response.status === 401) {
     return new Response(
       JSON.stringify({
-        error: "Sesi login berakhir atau belum terautentikasi. Silakan login ulang ke dashboard.",
+        error: "Your session has expired or you are not signed in. Sign in again.",
       }),
       {
         status: 401,

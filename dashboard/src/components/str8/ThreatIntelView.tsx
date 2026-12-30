@@ -848,8 +848,8 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                             </span>
                             {analysis.verdict === 'BENIGN' ? (
                               <span
-                                title="Benign / Aman"
-                                aria-label="Benign / Aman"
+                                title="Benign"
+                                aria-label="Benign"
                                 className="inline-flex items-center text-[#017D73]"
                               >
                                 <WuiIcon type="checkInCircleFilled" size="s" />
@@ -994,7 +994,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                                 }
                                 title={
                                   isBusy
-                                    ? 'Memproses...'
+                                    ? 'Working...'
                                     : validAgentId
                                       ? `Quarantine ${event.path} on agent ${validAgentId}`
                                       : 'No agent ID available for direct quarantine'
@@ -1058,7 +1058,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               <div className="text-[26px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
                 {invStats.total}
               </div>
-              <div className="text-[11px] text-[#69707D] mt-0.5">Tersimpan di SQLite</div>
+              <div className="text-[11px] text-[#69707D] mt-0.5">Stored in SQLite</div>
             </div>
             <div className="p-3.5">
               <div className="text-[12px] text-[#535966] font-medium">Malicious</div>
@@ -1079,7 +1079,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               <div className="text-[26px] font-semibold text-[#017D73] font-mono tabular-nums leading-tight mt-1">
                 {invStats.benign}
               </div>
-              <div className="text-[11px] text-[#017D73] mt-0.5">False positive / aman</div>
+              <div className="text-[11px] text-[#017D73] mt-0.5">False positive / benign</div>
             </div>
           </div>
 
@@ -1162,8 +1162,8 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                           </span>
                           {inv.verdict === 'BENIGN' ? (
                             <span
-                              title="Benign / Aman"
-                              aria-label="Benign / Aman"
+                              title="Benign"
+                              aria-label="Benign"
                               className="inline-flex items-center text-[#017D73]"
                             >
                               <WuiIcon type="checkInCircleFilled" size="s" />

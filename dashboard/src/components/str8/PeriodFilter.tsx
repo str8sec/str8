@@ -9,7 +9,7 @@ const PRESETS: Array<{ label: string; value: PeriodPreset }> = [
   { label: 'Last 7 days', value: '7d' },
   { label: 'Last 30 days', value: '30d' },
   { label: 'Last 90 days', value: '90d' },
-  { label: 'Custom rentang', value: 'custom' },
+  { label: 'Custom range', value: 'custom' },
 ];
 
 function sourceOptions(): Array<{ label: string; value: HistorySource }> {

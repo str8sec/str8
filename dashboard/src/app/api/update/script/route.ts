@@ -41,7 +41,7 @@ export async function GET(request: Request): Promise<Response> {
       },
     });
   } catch {
-    return new Response('echo "Gagal mengunduh skrip pembaruan dari server SOAR"; exit 1\n', {
+    return new Response('echo "Could not download the update script from the str8 server"; exit 1\n', {
       status: 502,
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });

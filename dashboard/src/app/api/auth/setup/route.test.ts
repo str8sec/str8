@@ -94,7 +94,7 @@ test("setup POST creates first admin and sets session cookie", async () => {
 test("setup POST surfaces 409 conflict when admin already exists", async () => {
   globalThis.fetch = (async () =>
     Response.json(
-      { error: "Setup awal sudah selesai karena akun admin sudah tersedia" },
+      { error: "Setup is already done: an admin account exists" },
       { status: 409 },
     )) as typeof fetch;
 

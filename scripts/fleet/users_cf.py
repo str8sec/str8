@@ -161,15 +161,15 @@ def user_setup_create_first_admin(
 ):
     """Atomically create the initial admin user when the users table is empty."""
     if not web_first_run_setup_allowed():
-        raise PermissionError("Setup admin melalui web tidak diaktifkan")
+        raise PermissionError("Admin setup from the web is not enabled")
     clean_username = (username or "").strip().lower()
     if not re.fullmatch(r"^[a-zA-Z0-9_.-]{3,32}$", clean_username):
-        raise ValueError("Username harus 3-32 karakter alfanumerik (._- diperbolehkan)")
+        raise ValueError("The username must be 3-32 letters or numbers (._- allowed)")
     if not password or len(password) < 8:
-        raise ValueError("Password minimal 8 karakter")
+        raise ValueError("The password must be at least 8 characters")
     clean_email = (email or "").strip().lower()[:120]
     if clean_email and not re.fullmatch(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
-        raise ValueError("Format email tidak valid")
+        raise ValueError("Invalid email address")
     clean_name = (name or clean_username).strip()[:100]
     now_iso = datetime.now(WITA).isoformat()
     pass_hash = hash_password_fn(password)
@@ -181,7 +181,7 @@ def user_setup_create_first_admin(
             count = int(conn.execute("SELECT count(*) FROM users").fetchone()[0])
             if count > 0:
                 conn.execute("ROLLBACK")
-                raise RuntimeError("Setup awal sudah selesai karena akun admin sudah tersedia")
+                raise RuntimeError("Setup is already done: an admin account exists")
             conn.execute(
                 """INSERT INTO users (id, username, password_hash, role, email, name, created_at, last_login_at, active)
                 VALUES (?, ?, ?, 'admin', ?, ?, ?, ?, 1)""",
@@ -227,11 +227,11 @@ def user_list(db_fn):
 def user_create(db_fn, username, password, role="viewer", email="", name="", hash_password_fn=_fleet_sec.hash_password):
     clean_username = (username or "").strip().lower()
     if not re.fullmatch(r"^[a-zA-Z0-9_.-]{3,32}$", clean_username):
-        raise ValueError("Username harus 3-32 karakter alfanumerik (._- diperbolehkan)")
+        raise ValueError("The username must be 3-32 letters or numbers (._- allowed)")
     if role not in ("admin", "analyst", "viewer"):
         role = "viewer"
     if not password or len(password) < 8:
-        raise ValueError("Password minimal 8 karakter")
+        raise ValueError("The password must be at least 8 characters")
 
     user_id = f"usr_{uuid.uuid4().hex[:12]}"
     created_at = datetime.now(WITA).isoformat()
@@ -242,14 +242,14 @@ def user_create(db_fn, username, password, role="viewer", email="", name="", has
     with closing(db_fn()) as conn, conn:
         existing = conn.execute("SELECT id FROM users WHERE username = ?", (clean_username,)).fetchone()
         if existing:
-            raise ValueError(f"Username '{clean_username}' sudah digunakan")
+            raise ValueError(f"Username '{clean_username}' is already in use")
         if clean_email:
             existing_email = conn.execute(
                 "SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND email != ''",
                 (clean_email,),
             ).fetchone()
             if existing_email:
-                raise ValueError(f"Email '{clean_email}' sudah digunakan")
+                raise ValueError(f"Email '{clean_email}' is already in use")
         conn.execute(
             """INSERT INTO users (id, username, password_hash, role, email, name, created_at, active)
             VALUES (?, ?, ?, ?, ?, ?, ?, 1)""",
@@ -274,12 +274,12 @@ def user_create(db_fn, username, password, role="viewer", email="", name="", has
 def user_update(db_fn, user_id, updates, hash_password_fn=_fleet_sec.hash_password):
     clean_id = str(user_id).strip()
     if not clean_id:
-        raise ValueError("User ID diperlukan")
+        raise ValueError("User ID is required")
 
     with closing(db_fn()) as conn, conn:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (clean_id,)).fetchone()
         if not row:
-            raise ValueError("User tidak ditemukan")
+            raise ValueError("User not found")
 
         new_role = updates.get("role", row["role"])
         new_active = int(updates.get("active", row["active"]))
@@ -289,7 +289,7 @@ def user_update(db_fn, user_id, updates, hash_password_fn=_fleet_sec.hash_passwo
                 (clean_id,),
             ).fetchone()[0]
             if admin_count < 1:
-                raise ValueError("Tidak dapat mengubah role atau menonaktifkan akun Admin aktif terakhir")
+                raise ValueError("You cannot change the role of, or disable, the last active admin")
 
         set_clauses = []
         params = []
@@ -313,7 +313,7 @@ def user_update(db_fn, user_id, updates, hash_password_fn=_fleet_sec.hash_passwo
                     (clean_upd_email, clean_id),
                 ).fetchone()
                 if existing_email:
-                    raise ValueError(f"Email '{clean_upd_email}' sudah digunakan")
+                    raise ValueError(f"Email '{clean_upd_email}' is already in use")
             set_clauses.append("email = ?")
             params.append(clean_upd_email)
         if "name" in updates:
@@ -322,7 +322,7 @@ def user_update(db_fn, user_id, updates, hash_password_fn=_fleet_sec.hash_passwo
         if "password" in updates and updates["password"]:
             pwd = str(updates["password"])
             if len(pwd) < 8:
-                raise ValueError("Password baru minimal 8 karakter")
+                raise ValueError("The new password must be at least 8 characters")
             set_clauses.append("password_hash = ?")
             params.append(hash_password_fn(pwd))
             revoke_sessions = True
@@ -355,7 +355,7 @@ def user_delete(db_fn, user_id):
                 (clean_id,),
             ).fetchone()[0]
             if admin_count < 1:
-                raise ValueError("Tidak dapat menghapus akun Admin aktif terakhir")
+                raise ValueError("You cannot delete the last active admin")
         conn.execute("DELETE FROM users WHERE id = ?", (clean_id,))
         return True
 
@@ -483,7 +483,7 @@ def user_mfa_setup_start(db_fn, username="", email="", issuer=_fleet_totp.DEFAUL
     with closing(db_fn()) as conn, conn:
         row = user_find_by_identity(conn, username=username, email=email)
         if not row:
-            raise ValueError("Akun pengguna tidak ditemukan di database lokal")
+            raise ValueError("Account not found in the local user list")
         secret = _fleet_totp.generate_totp_secret()
         secret_enc = _fleet_sec.encrypt_secret(secret)
         conn.execute(
@@ -505,16 +505,16 @@ def user_mfa_setup_confirm(db_fn, username="", email="", code="", now=None):
         conn.execute("BEGIN IMMEDIATE")
         row = user_find_by_identity(conn, username=username, email=email)
         if not row:
-            raise ValueError("Akun pengguna tidak ditemukan")
+            raise ValueError("Account not found")
         pending_enc = row["totp_pending_secret_enc"] or ""
         if not pending_enc:
-            raise ValueError("Sesi setup Authenticator belum dimulai atau sudah kedaluwarsa")
+            raise ValueError("The authenticator setup was not started or has expired")
         secret = _fleet_sec.decrypt_secret(pending_enc)
         if not secret:
-            raise ValueError("Gagal mendekripsi secret TOTP")
+            raise ValueError("Could not decrypt the TOTP secret")
         ok, matched_step = _fleet_totp.verify_totp_code(secret, code, now=now)
         if not ok or matched_step is None:
-            raise ValueError("Kode 6-digit Authenticator tidak valid")
+            raise ValueError("Invalid 6-digit authenticator code")
 
         recovery_codes = _fleet_totp.generate_recovery_codes()
         recovery_hashes = _fleet_totp.hash_recovery_codes(recovery_codes)
@@ -548,7 +548,7 @@ def user_mfa_setup_confirm(db_fn, username="", email="", code="", now=None):
 def verify_user_mfa_row(conn, row, code, now=None):
     secret = _fleet_sec.decrypt_secret(row["totp_secret_enc"] or "")
     if not secret:
-        return False, None, "Secret TOTP tidak tersedia"
+        return False, None, "The TOTP secret is not available"
 
     clean = re.sub(r"[\s-]+", "", str(code or ""))
     if re.fullmatch(r"\d{6}", clean):
@@ -565,7 +565,7 @@ def verify_user_mfa_row(conn, row, code, now=None):
             )
             hashes = parse_recovery_hashes(row["totp_recovery_hashes"])
             return True, {"method": "totp", "recovery_remaining": len(hashes)}, None
-        return False, None, "Kode Authenticator tidak valid atau sudah dipakai"
+        return False, None, "The authenticator code is invalid or already used"
 
     raw_hashes = row["totp_recovery_hashes"] or ""
     hashes = parse_recovery_hashes(raw_hashes)
@@ -577,9 +577,9 @@ def verify_user_mfa_row(conn, row, code, now=None):
         )
         if cur.rowcount == 1:
             return True, {"method": "recovery", "recovery_remaining": len(remaining)}, None
-        return False, None, "Recovery code sudah dipakai"
+        return False, None, "That recovery code was already used"
 
-    return False, None, "Kode Authenticator atau recovery code tidak valid"
+    return False, None, "Invalid authenticator code or recovery code"
 
 
 def user_mfa_verify(db_fn, username="", email="", code="", complete_login=False, now=None):
@@ -587,9 +587,9 @@ def user_mfa_verify(db_fn, username="", email="", code="", complete_login=False,
         conn.execute("BEGIN IMMEDIATE")
         row = user_find_by_identity(conn, username=username, email=email)
         if not row:
-            return False, None, "Akun pengguna tidak ditemukan"
+            return False, None, "Account not found"
         if not bool(row["totp_enabled"]):
-            return False, None, "MFA Authenticator belum diaktifkan pada akun ini"
+            return False, None, "Authenticator MFA is not on for this account"
         ok, meta, err = verify_user_mfa_row(conn, row, code, now=now)
         if not ok:
             return False, None, err
@@ -614,13 +614,13 @@ def user_mfa_disable(db_fn, username="", email="", user_id="", code="", admin_ov
         conn.execute("BEGIN IMMEDIATE")
         row = user_find_by_identity(conn, username=username, email=email, user_id=user_id)
         if not row:
-            raise ValueError("Akun pengguna tidak ditemukan")
+            raise ValueError("Account not found")
         if not admin_override:
             if not bool(row["totp_enabled"]):
-                raise ValueError("MFA Authenticator belum aktif")
+                raise ValueError("Authenticator MFA is not on")
             ok, _, err = verify_user_mfa_row(conn, row, code, now=now)
             if not ok:
-                raise ValueError(err or "Kode verifikasi tidak valid")
+                raise ValueError(err or "Invalid verification code")
         conn.execute(
             """UPDATE users SET
                 totp_enabled = 0,
@@ -641,9 +641,9 @@ def user_mfa_regenerate_recovery(db_fn, username="", email="", code="", now=None
         conn.execute("BEGIN IMMEDIATE")
         row = user_find_by_identity(conn, username=username, email=email)
         if not row:
-            raise ValueError("Akun pengguna tidak ditemukan")
+            raise ValueError("Account not found")
         if not bool(row["totp_enabled"]):
-            raise ValueError("MFA Authenticator belum aktif")
+            raise ValueError("Authenticator MFA is not on")
         secret = _fleet_sec.decrypt_secret(row["totp_secret_enc"] or "")
         ok, matched_step = _fleet_totp.verify_totp_code(
             secret,
@@ -652,7 +652,7 @@ def user_mfa_regenerate_recovery(db_fn, username="", email="", code="", now=None
             last_step=row["totp_last_step"],
         )
         if not ok or matched_step is None:
-            raise ValueError("Masukkan kode 6-digit Authenticator yang valid untuk membuat ulang recovery code")
+            raise ValueError("Enter a valid 6-digit authenticator code to create new recovery codes")
         recovery_codes = _fleet_totp.generate_recovery_codes()
         recovery_hashes = _fleet_totp.hash_recovery_codes(recovery_codes)
         conn.execute(
@@ -741,7 +741,7 @@ def sync_cloudflare_access_policy_locked(db_fn, cf_api_request_fn=None):
     cfg = cf_access_config()
     emails = cf_active_user_emails(db_fn)
     if not (cfg["token"] and cfg["account_id"] and cfg["policy_id"]):
-        detail = "Belum dikonfigurasi: isi CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, dan CLOUDFLARE_ACCESS_POLICY_ID"
+        detail = "Not configured: set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ACCESS_POLICY_ID"
         CF_SYNC_STATE.update({
             "last_status": "unconfigured",
             "last_detail": detail,
@@ -757,7 +757,7 @@ def sync_cloudflare_access_policy_locked(db_fn, cf_api_request_fn=None):
         }
 
     if not emails:
-        detail = "Sinkronisasi dilewati: tidak ada email user aktif (proteksi anti-lockout)"
+        detail = "Sync skipped: no active user emails (lockout protection)"
         CF_SYNC_STATE.update({
             "last_status": "skipped",
             "last_detail": detail,
@@ -787,7 +787,7 @@ def sync_cloudflare_access_policy_locked(db_fn, cf_api_request_fn=None):
             get_resp = req_fn(target_url, cfg["token"], method="GET")
             if not isinstance(get_resp, dict) or not get_resp.get("success"):
                 errs = get_resp.get("errors", []) if isinstance(get_resp, dict) else []
-                raise RuntimeError(f"Cloudflare GET policy gagal: {errs or get_resp}")
+                raise RuntimeError(f"Cloudflare GET policy failed: {errs or get_resp}")
 
             policy_obj = get_resp.get("result") or {}
             put_body = {
@@ -803,11 +803,11 @@ def sync_cloudflare_access_policy_locked(db_fn, cf_api_request_fn=None):
             put_resp = req_fn(target_url, cfg["token"], method="PUT", payload=put_body)
             if not isinstance(put_resp, dict) or not put_resp.get("success"):
                 errs = put_resp.get("errors", []) if isinstance(put_resp, dict) else []
-                raise RuntimeError(f"Cloudflare PUT policy gagal: {errs or put_resp}")
+                raise RuntimeError(f"Cloudflare PUT policy failed: {errs or put_resp}")
 
             synced_at = datetime.now(WITA).isoformat()
             policy_name = str(put_resp.get("result", {}).get("name") or put_body["name"])
-            detail = f"Tersinkron ke policy '{policy_name}' ({len(emails)} email aktif)"
+            detail = f"Synced to policy '{policy_name}' ({len(emails)} active emails)"
             CF_SYNC_STATE.update({
                 "last_synced_at": synced_at,
                 "last_status": "synced",
@@ -839,7 +839,7 @@ def sync_cloudflare_access_policy_locked(db_fn, cf_api_request_fn=None):
             last_err = str(e)
             break
 
-    detail = f"Gagal sinkron Cloudflare Access: {last_err}"
+    detail = f"Cloudflare Access sync failed: {last_err}"
     print(f"sync_cloudflare_access_policy error: {detail}", flush=True)
     CF_SYNC_STATE.update({
         "last_status": "error",

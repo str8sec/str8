@@ -21,9 +21,9 @@ export async function GET(request: Request): Promise<Response> {
     upstreamAuth = `Bearer ${m2mKey}`;
   } else {
     const user = await resolveAuthorizedSession(request);
-    if (!user) return errorResponse("Login dashboard diperlukan", 401);
+    if (!user) return errorResponse("Sign in to the dashboard first", 401);
     const commandToken = process.env.FLEET_COMMAND_TOKEN;
-    if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+    if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
     upstreamAuth = `Bearer ${commandToken}`;
   }
 
@@ -40,11 +40,11 @@ export async function GET(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend investigasi tidak valid", 502);
+      return errorResponse("Invalid response from the investigation backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal mengambil investigasi AI Agent: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not load AI agent investigations: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }
 
@@ -56,24 +56,24 @@ export async function POST(request: Request): Promise<Response> {
   let commandToken = "";
 
   if (!isM2M) {
-    if (!originAllowed(request)) return errorResponse("Origin tidak diizinkan", 403);
+    if (!originAllowed(request)) return errorResponse("Origin not allowed", 403);
     user = await resolveAuthorizedSession(request);
-    if (!user) return errorResponse("Login dashboard diperlukan", 401);
+    if (!user) return errorResponse("Sign in to the dashboard first", 401);
     commandToken = process.env.FLEET_COMMAND_TOKEN ?? "";
-    if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+    if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
   }
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   if (typeof parsed.data !== "object" || parsed.data === null || Array.isArray(parsed.data)) {
-    return errorResponse("Body harus berupa JSON object", 400);
+    return errorResponse("The body must be a JSON object", 400);
   }
   const body = parsed.data as Record<string, unknown>;
 
   const action = typeof body.action === "string" ? body.action.trim().toLowerCase() : "create";
   if (action === "delete") {
     if (isM2M || !user || user.role !== "admin") {
-      return errorResponse("Hanya Admin yang dapat menghapus laporan investigasi", 403);
+      return errorResponse("Only admins can delete investigation reports", 403);
     }
     try {
       const upstream = await fetch(`${fleetBaseUrl()}/api/investigations/delete`, {
@@ -89,16 +89,16 @@ export async function POST(request: Request): Promise<Response> {
       });
       const parsedUpstream = await readUpstreamJsonSafe(upstream);
       if (!parsedUpstream.ok) {
-        return errorResponse("Respons backend investigasi tidak valid", 502);
+        return errorResponse("Invalid response from the investigation backend", 502);
       }
       return Response.json(parsedUpstream.data, { status: upstream.status });
     } catch (err) {
-      return errorResponse(`Gagal menghapus investigasi: ${err instanceof Error ? err.message : String(err)}`, 502);
+      return errorResponse(`Could not delete the investigation: ${err instanceof Error ? err.message : String(err)}`, 502);
     }
   }
 
   if (!isM2M && (!user || (user.role !== "admin" && user.role !== "analyst"))) {
-    return errorResponse("Akses ditolak: Viewer bersifat read-only", 403);
+    return errorResponse("Access denied: viewers are read-only", 403);
   }
 
   const upstreamAuth = isM2M && m2mKey ? `Bearer ${m2mKey}` : `Bearer ${commandToken}`;
@@ -119,10 +119,10 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend investigasi tidak valid", 502);
+      return errorResponse("Invalid response from the investigation backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal menyimpan investigasi: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not save the investigation: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }

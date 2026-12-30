@@ -47,11 +47,11 @@ function ResourceChart({ agentId }: { agentId: string }) {
         .then(async (r) => {
           if (r.status === 401 || r.status === 403) {
             authBlocked = true;
-            if (alive) setLoadError('Sesi berakhir atau tidak diizinkan memuat metrik.');
+            if (alive) setLoadError('Your session has expired or you are not allowed to load metrics.');
             return null;
           }
           if (!r.ok) {
-            if (alive) setLoadError(`Gagal memuat metrik resource (HTTP ${r.status}).`);
+            if (alive) setLoadError(`Could not load resource metrics (HTTP ${r.status}).`);
             return null;
           }
           return r.json().catch(() => null);
@@ -63,7 +63,7 @@ function ResourceChart({ agentId }: { agentId: string }) {
           }
         })
         .catch(() => {
-          if (alive) setLoadError('Gagal menghubungi endpoint metrik.');
+          if (alive) setLoadError('Could not reach the metrics endpoint.');
         });
     };
     pull();
@@ -79,7 +79,7 @@ function ResourceChart({ agentId }: { agentId: string }) {
       <div className="space-y-2 py-4">
         {loadError && <WuiCallOut tone="warning">{loadError}</WuiCallOut>}
         <div className="text-[12px] text-[#8A94A6] py-4 text-center font-mono">
-          Belum ada data resource · menunggu heartbeat agent (siklus 60 dtk).
+          No resource data yet · waiting for the agent heartbeat (every 60 s).
         </div>
       </div>
     );
@@ -220,22 +220,22 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
   async function executeQuarantine() {
     const target = pick.trim();
     if (!target) {
-      setState('pilih file dulu');
+      setState('choose a file first');
       setConfirmOpen(false);
       return;
     }
     setConfirmOpen(false);
-    setState('mengirim...');
+    setState('sending...');
     try {
       const r = await postCommand({ agent_id: agentId, action: 'quarantine', target });
       const j = await r.json().catch(() => ({}));
       setState(
         r.ok && j.status === 'queued'
-          ? 'diantrekan, menunggu agent poll (<=60 dtk)'
-          : `gagal: ${j.error || r.status}`
+          ? 'queued, waiting for the agent to check in (<=60 s)'
+          : `failed: ${j.error || r.status}`
       );
     } catch {
-      setState('gagal: jaringan');
+      setState('failed: network');
     }
   }
 
@@ -248,7 +248,7 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
             onChange={(e) => setPick(e.target.value)}
             className="px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white max-w-[420px]"
           >
-            <option value="">Pilih file dari event terakhir...</option>
+            <option value="">Choose a file from recent events...</option>
             {recentPaths.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -256,13 +256,13 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
             ))}
           </select>
         ) : (
-          <span className="text-[11px] text-[#8A94A6]">Tidak ada path dari event; ketik manual di bawah.</span>
+          <span className="text-[11px] text-[#8A94A6]">No paths from events; type one below.</span>
         )}
         <button
           type="button"
           onClick={() => {
             if (!pick.trim()) {
-              setState('pilih atau ketik path file dulu');
+              setState('choose or type a file path first');
               return;
             }
             setConfirmOpen(true);
@@ -274,20 +274,20 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
               : 'border-[#D3DAE6] text-[#98A2B3] cursor-not-allowed'
           }`}
         >
-          Karantina...
+          Quarantine...
         </button>
         {state && <span className="text-[11px] text-[#5A626F]">{state}</span>}
       </div>
       <input
         value={pick}
         onChange={(e) => setPick(e.target.value)}
-        placeholder="/path/lengkap/ke/file"
+        placeholder="/full/path/to/file"
         className="w-full px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white font-mono"
       />
 
       {confirmOpen && (
         <WuiModal
-          title="Konfirmasi Karantina File"
+          title="Quarantine this file?"
           onClose={() => setConfirmOpen(false)}
           footer={
             <>
@@ -296,20 +296,20 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
                 onClick={() => setConfirmOpen(false)}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#F5F7FA] cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
                 onClick={() => void executeQuarantine()}
                 className="px-3.5 py-1.5 bg-[#BD271E] hover:bg-[#9E1F18] text-white rounded-[4px] text-[12px] font-medium cursor-pointer"
               >
-                Karantina Sekarang
+                Quarantine now
               </button>
             </>
           }
         >
           <p className="text-[12px] text-[#343741] leading-relaxed">
-            Kirim perintah karantina pada agent <strong className="font-mono">{agentId}</strong> untuk memindahkan berkas berikut ke Quarantine Vault?
+            Tell agent <strong className="font-mono">{agentId}</strong> to move this file to the Quarantine Vault?
           </p>
           <div className="mt-2 p-2 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] break-all text-[#1A1C21]">
             {pick.trim()}
@@ -329,16 +329,16 @@ function formatFileSize(bytes: number): string {
 }
 
 function scanStatusMeta(f: FleetScanFile): { label: string; cls: string } {
-  if (f.quarantined) return { label: 'dikarantina', cls: 'text-[#69707D]' };
+  if (f.quarantined) return { label: 'quarantined', cls: 'text-[#69707D]' };
   if (f.threat_level === 'malicious' || f.malicious) {
-    return { label: 'terdeteksi', cls: 'text-[#BD271E] font-semibold' };
+    return { label: 'detected', cls: 'text-[#BD271E] font-semibold' };
   }
   if (f.double_ext) return { label: 'double-ext', cls: 'text-[#BD271E] font-semibold' };
   if (f.threat_level === 'suspicious' || f.risky_ext) {
-    return { label: 'berisiko', cls: 'text-[#935E00] font-medium' };
+    return { label: 'risky', cls: 'text-[#935E00] font-medium' };
   }
-  if (f.new) return { label: 'baru', cls: 'text-[#006BB4] font-medium' };
-  return { label: 'dikenal', cls: 'text-[#69707D]' };
+  if (f.new) return { label: 'new', cls: 'text-[#006BB4] font-medium' };
+  return { label: 'known', cls: 'text-[#69707D]' };
 }
 
 function scanIntelLabel(f: FleetScanFile): string {
@@ -349,7 +349,7 @@ function scanIntelLabel(f: FleetScanFile): string {
   if (f.misp_hit) parts.push(f.misp_info ? `MISP: ${f.misp_info}` : 'MISP Hit');
   if (f.mb_hit) parts.push(f.mb_signature ? `MB: ${f.mb_signature}` : 'MB Hit');
   if (parts.length > 0) return parts.join(' | ');
-  if (f.vt_status === 'unknown') return 'VT belum dikenal';
+  if (f.vt_status === 'unknown') return 'unknown to VT';
   return '-';
 }
 
@@ -384,7 +384,7 @@ function ScanPanel({
     fetch(`/api/scan-results?agent_id=${encodeURIComponent(agentId)}`, { cache: 'no-store' })
       .then(async (r) => {
         if (!r.ok) {
-          setLoadError(`Gagal memuat hasil scan (HTTP ${r.status}).`);
+          setLoadError(`Could not load scan results (HTTP ${r.status}).`);
           return null;
         }
         return r.json().catch(() => null);
@@ -395,7 +395,7 @@ function ScanPanel({
         setScan(d.scan || null);
       })
       .catch(() => {
-        setLoadError('Gagal menghubungi endpoint hasil scan.');
+        setLoadError('Could not reach the scan results endpoint.');
       });
   }, [agentId]);
 
@@ -404,7 +404,7 @@ function ScanPanel({
     fetch(`/api/scan-results?agent_id=${encodeURIComponent(agentId)}`, { cache: 'no-store' })
       .then(async (r) => {
         if (!r.ok) {
-          if (!cancelled) setLoadError(`Gagal memuat hasil scan (HTTP ${r.status}).`);
+          if (!cancelled) setLoadError(`Could not load scan results (HTTP ${r.status}).`);
           return null;
         }
         return r.json().catch(() => null);
@@ -416,7 +416,7 @@ function ScanPanel({
         }
       })
       .catch(() => {
-        if (!cancelled) setLoadError('Gagal menghubungi endpoint hasil scan.');
+        if (!cancelled) setLoadError('Could not reach the scan results endpoint.');
       });
     return () => {
       cancelled = true;
@@ -439,27 +439,27 @@ function ScanPanel({
 
   async function runScan() {
     if (!pick) {
-      setState('pilih folder dulu');
+      setState('choose a folder first');
       return;
     }
-    setState('mengirim...');
+    setState('sending...');
     try {
       const r = await postCommand({ agent_id: agentId, action: 'scan', target: pick });
       const j = await r.json();
       if (r.ok && j.status === 'queued') {
-        setState('diantrekan, menunggu hasil agent (auto-refresh aktif)');
+        setState('queued, waiting for results (refreshes automatically)');
         setPollingScan(true);
       } else {
-        setState(`gagal: ${j.error || r.status}`);
+        setState(`failed: ${j.error || r.status}`);
       }
     } catch {
-      setState('gagal: jaringan');
+      setState('failed: network');
     }
   }
 
   async function runAnalyzeNow() {
     setAnalyzing(true);
-    setState('menjalankan Threat Intel & AI Reasoning...');
+    setState('running threat intel and AI analysis...');
     try {
       const res = await fetch('/api/scan-results', {
         method: 'POST',
@@ -468,29 +468,29 @@ function ScanPanel({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setState(`analisis gagal: ${data.error || res.status}`);
+        setState(`analysis failed: ${data.error || res.status}`);
         return;
       }
       if (data.scan) setScan(data.scan);
-      setState('analisis AI & Threat Intel selesai');
+      setState('AI and threat intel analysis finished');
     } catch {
-      setState('gagal menghubungi server analisis');
+      setState('could not reach the analysis server');
     } finally {
       setAnalyzing(false);
     }
   }
 
   async function quarantineFile(filePath: string) {
-    setRowCmdState((prev) => ({ ...prev, [filePath]: 'mengirim...' }));
+    setRowCmdState((prev) => ({ ...prev, [filePath]: 'sending...' }));
     try {
       const r = await postCommand({ agent_id: agentId, action: 'quarantine', target: filePath });
       const j = await r.json().catch(() => ({}));
       setRowCmdState((prev) => ({
         ...prev,
-        [filePath]: r.ok && j.status === 'queued' ? 'diantrekan' : `gagal (${j.error || r.status})`,
+        [filePath]: r.ok && j.status === 'queued' ? 'queued' : `failed (${j.error || r.status})`,
       }));
     } catch {
-      setRowCmdState((prev) => ({ ...prev, [filePath]: 'gagal' }));
+      setRowCmdState((prev) => ({ ...prev, [filePath]: 'failed' }));
     }
   }
 
@@ -551,7 +551,7 @@ function ScanPanel({
             onChange={(e) => setPick(e.target.value)}
             className="px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white"
           >
-            <option value="">Pilih folder yang dipantau...</option>
+            <option value="">Choose a watched folder...</option>
             {watchPaths.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -565,10 +565,10 @@ function ScanPanel({
           disabled={scanDisabled}
           title={
             !canScan
-              ? 'Membutuhkan agent Rust (soar-agent) dan role Analyst/Admin'
+              ? 'Needs the Rust agent (soar-agent) and the Analyst or Admin role'
               : !pick.trim()
-                ? 'Pilih atau ketik path folder terlebih dahulu'
-                : 'Antre scan folder on-demand ke agent ini'
+                ? 'Choose or type a folder path first'
+                : 'Queue an on-demand folder scan on this agent'
           }
           className={`px-3 py-1.5 rounded border text-[11px] font-medium transition-colors ${
             !scanDisabled
@@ -592,8 +592,8 @@ function ScanPanel({
             />
             <span>
               {analyzing || scan.analysis_status === 'running'
-                ? 'Menganalisis AI...'
-                : 'Analisis AI & Intel'}
+                ? 'Analyzing...'
+                : 'Analyze with AI & intel'}
             </span>
           </button>
         )}
@@ -601,34 +601,34 @@ function ScanPanel({
           onClick={load}
           className="px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] text-[#5A626F] hover:bg-[#FAFBFD] cursor-pointer"
         >
-          Muat ulang
+          Refresh
         </button>
         {state && <span className="text-[11px] text-[#5A626F]">{state}</span>}
       </div>
       <input
         value={pick}
         onChange={(e) => setPick(e.target.value)}
-        placeholder="/path/lengkap/folder atau C:\Users\...\Downloads"
+        placeholder="/full/path/to/folder or C:\Users\...\Downloads"
         className="w-full px-2.5 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white font-mono"
       />
 
       {!scan ? (
         <div className="text-[12px] text-[#8A94A6] py-4 text-center">
-          Belum ada scan on-demand untuk agent ini. Scan menutup blind spot file
-          yang sudah ada di disk sebelum agent dipasang.
+          No on-demand scans for this agent yet. A scan covers files that were
+          already on disk before the agent was installed.
         </div>
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <ScanStat label="File dipindai" value={String(scan.scanned)} />
+            <ScanStat label="Files scanned" value={String(scan.scanned)} />
             <ScanStat
-              label="Terdeteksi Intel"
+              label="Flagged by intel"
               value={String(scan.malicious_hashes ?? 0)}
               accent={(scan.malicious_hashes ?? 0) > 0}
             />
-            <ScanStat label="Ekstensi Berisiko" value={String(scan.risky_files ?? 0)} />
-            <ScanStat label="Hash baru" value={String(scan.new_hashes)} />
-            <ScanStat label="Total ukuran" value={`${gb(scan.total_bytes)} GB`} />
+            <ScanStat label="Risky extensions" value={String(scan.risky_files ?? 0)} />
+            <ScanStat label="New hashes" value={String(scan.new_hashes)} />
+            <ScanStat label="Total size" value={`${gb(scan.total_bytes)} GB`} />
           </div>
 
           <div className="text-[11px] text-[#5A626F] flex flex-wrap items-center justify-between gap-2">
@@ -636,7 +636,7 @@ function ScanPanel({
               <span className="font-mono text-[#1A1C21]">{scan.path}</span> ·{' '}
               {formatTimestamp(scan.finished)}
               {scan.elapsed_ms ? ` · ${scan.elapsed_ms} ms` : ''}
-              {scan.truncated ? ' · sebagian folder (maks 2000 file per scan)' : ''}
+              {scan.truncated ? ' · part of the folder (max 2000 files per scan)' : ''}
             </div>
             {(scan.misp_hits || scan.mb_hits) ? (
               <div className="font-mono text-[11px] text-[#BD271E]">
@@ -646,15 +646,15 @@ function ScanPanel({
           </div>
 
           {scan.analysis_status === 'running' && (
-            <WuiCallOut tone="primary" title="Analisis Threat Intel & AI Sedang Berjalan">
-              Memeriksa hash ke MISP lokal, VirusTotal/MalwareBazaar untuk file berisiko, dan menyusun ringkasan triase menggunakan AI Reasoning Engine.
+            <WuiCallOut tone="primary" title="Threat intel and AI analysis running">
+              Checking hashes against local MISP, checking risky files on VirusTotal and MalwareBazaar, and writing a triage summary with AI.
             </WuiCallOut>
           )}
 
           {ai && scan.analysis_status !== 'running' && (
             <div className="bg-white border border-[#D3DAE6] rounded-[4px] px-4 py-3 text-[12px]">
               <div className="font-semibold text-[#1A1C21] mb-1">
-                Triase AI Reasoning Engine: {ai.verdict} (Risiko{' '}
+                AI triage: {ai.verdict} (risk{' '}
                 <span className={`font-semibold ${riskHighlightClass}`}>
                   {ai.risk_level}
                 </span>
@@ -672,7 +672,7 @@ function ScanPanel({
                 {ai.recommendations && ai.recommendations.length > 0 && (
                   <div className="pt-1.5 border-t border-[#E9EDF3]">
                     <div className="text-[11px] font-semibold text-[#1A1C21] mb-0.5">
-                      Rekomendasi Mitigasi:
+                      Recommended actions:
                     </div>
                     <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-[#343741]">
                       {ai.recommendations.map((rec, idx) => (
@@ -708,17 +708,17 @@ function ScanPanel({
                     setSearchQuery(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Cari nama file atau SHA256..."
+                  placeholder="Search file name or SHA256..."
                   className="w-full h-7 pl-7 pr-2.5 text-[11px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#006BB4]"
                 />
               </div>
               <div className="inline-flex rounded-[4px] border border-[#D3DAE6] bg-[#F5F7FA] p-0.5 text-[11px]">
                 {(
                   [
-                    { id: 'all', label: 'Semua' },
-                    { id: 'risky', label: 'Berisiko / Hit' },
-                    { id: 'new', label: 'Baru' },
-                    { id: 'known', label: 'Dikenal' },
+                    { id: 'all', label: 'All' },
+                    { id: 'risky', label: 'Risky / hit' },
+                    { id: 'new', label: 'New' },
+                    { id: 'known', label: 'Known' },
                   ] as const
                 ).map((f) => (
                   <button
@@ -741,14 +741,14 @@ function ScanPanel({
             </div>
 
             <div className="flex items-center gap-2 text-[11px] text-[#535966]">
-              <span>Tampilkan:</span>
+              <span>Show:</span>
               <select
                 value={pageSize}
                 onChange={(e) => {
                   setPageSize(Number(e.target.value));
                   setPage(1);
                 }}
-                aria-label="Jumlah file per halaman"
+                aria-label="Files per page"
                 className="h-7 px-2 rounded-[4px] border border-[#D3DAE6] bg-white text-[11px] text-[#1A1C21] cursor-pointer focus:outline-none focus:border-[#006BB4]"
               >
                 <option value={20}>20</option>
@@ -768,14 +768,14 @@ function ScanPanel({
                   <th className="py-2 px-3 whitespace-nowrap">Status</th>
                   <th className="py-2 px-3 whitespace-nowrap">Threat Intel</th>
                   <th className="py-2 px-3 whitespace-nowrap">SHA256 (VT)</th>
-                  {canScan && <th className="py-2 px-3 text-right whitespace-nowrap">Aksi</th>}
+                  {canScan && <th className="py-2 px-3 text-right whitespace-nowrap">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EBEFF5]">
                 {visibleFiles.length === 0 ? (
                   <tr>
                     <td colSpan={canScan ? 6 : 5} className="py-6 text-center text-[#69707D]">
-                      Tidak ada file yang cocok dengan filter saat ini.
+                      No files match the current filter.
                     </td>
                   </tr>
                 ) : (
@@ -817,7 +817,7 @@ function ScanPanel({
                         {canScan && (
                           <td className="py-1.5 px-3 text-right whitespace-nowrap">
                             {f.quarantined ? (
-                              <WuiBadge tone="default">Terkarantina</WuiBadge>
+                              <WuiBadge tone="default">Quarantined</WuiBadge>
                             ) : cmdFeedback ? (
                               <span className="text-[10px] text-[#535966]">{cmdFeedback}</span>
                             ) : (
@@ -826,7 +826,7 @@ function ScanPanel({
                                 onClick={() => setQuarantineTarget(f.path)}
                                 className="px-2 py-0.5 rounded border border-[#F3C5C3] text-[#BD271E] hover:bg-[#FDF3F2] text-[10px] font-medium transition-colors cursor-pointer"
                               >
-                                Karantina
+                                Quarantine
                               </button>
                             )}
                           </td>
@@ -844,7 +844,7 @@ function ScanPanel({
             <span className="tabular-nums">
               {totalFiltered === 0
                 ? '0 file'
-                : `Menampilkan ${startIdx + 1}-${Math.min(startIdx + visibleFiles.length, totalFiltered)} dari ${totalFiltered} file`}
+                : `Showing ${startIdx + 1}-${Math.min(startIdx + visibleFiles.length, totalFiltered)} of ${totalFiltered} files`}
               {scan.files && totalFiltered !== scan.files.length
                 ? ` (total scan: ${scan.files.length})`
                 : ''}
@@ -857,7 +857,7 @@ function ScanPanel({
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   className="px-2.5 py-1 rounded border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] disabled:opacity-40 cursor-pointer"
                 >
-                  Sebelumnya
+                  Previous
                 </button>
                 <span className="px-2 font-mono tabular-nums text-[#1A1C21]">
                   {safePage} / {totalPages}
@@ -868,7 +868,7 @@ function ScanPanel({
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   className="px-2.5 py-1 rounded border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] disabled:opacity-40 cursor-pointer"
                 >
-                  Berikutnya
+                  Next
                 </button>
               </div>
             )}
@@ -878,7 +878,7 @@ function ScanPanel({
 
       {quarantineTarget && (
         <WuiModal
-          title="Konfirmasi Karantina File Hasil Scan"
+          title="Quarantine this scanned file?"
           onClose={() => setQuarantineTarget(null)}
           footer={
             <>
@@ -887,7 +887,7 @@ function ScanPanel({
                 onClick={() => setQuarantineTarget(null)}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#F5F7FA] cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -898,13 +898,13 @@ function ScanPanel({
                 }}
                 className="px-3.5 py-1.5 bg-[#BD271E] hover:bg-[#9E1F18] text-white rounded-[4px] text-[12px] font-medium cursor-pointer"
               >
-                Karantina File
+                Quarantine file
               </button>
             </>
           }
         >
           <p className="text-[12px] text-[#343741] leading-relaxed">
-            Pindahkan berkas hasil scan berikut ke Quarantine Vault pada agent <strong className="font-mono">{agentId}</strong>?
+            Move this scanned file to the Quarantine Vault on agent <strong className="font-mono">{agentId}</strong>?
           </p>
           <div className="mt-2 p-2 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] break-all text-[#1A1C21]">
             {quarantineTarget}
@@ -1031,8 +1031,8 @@ export function AgentDetailView({
 
   if (!agentId) {
     return (
-      <WuiCallOut tone="primary" title="Belum ada agent terpilih">
-        Pilih endpoint dari daftar Agents untuk melihat telemetri detail, scan on-demand, dan riwayat command.
+      <WuiCallOut tone="primary" title="No agent selected">
+        Choose an endpoint from Agents to see its telemetry, on-demand scans and command history.
       </WuiCallOut>
     );
   }
@@ -1053,7 +1053,7 @@ export function AgentDetailView({
                 className="h-7 px-2.5 rounded-[4px] border border-[#D3DAE6] bg-white hover:border-[#006BB4] hover:text-[#006BB4] text-[12px] text-[#343741] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <WuiIcon type="securityAnalyticsApp" size="xs" className="ouiIcon--mono" />
-                <span>Security Events host ini</span>
+                <span>Security events on this host</span>
               </button>
               <button
                 type="button"
@@ -1061,7 +1061,7 @@ export function AgentDetailView({
                 className="h-7 px-2.5 rounded-[4px] border border-[#D3DAE6] bg-white hover:border-[#006BB4] hover:text-[#006BB4] text-[12px] text-[#343741] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <WuiIcon type="sqlApp" size="xs" className="ouiIcon--mono" />
-                <span>File Inventory host ini</span>
+                <span>File inventory on this host</span>
               </button>
               <button
                 type="button"
@@ -1103,7 +1103,7 @@ export function AgentDetailView({
         </div>
 
         <div>
-          <div className="text-[#69707D] text-[11px]">Kerentanan (7h)</div>
+          <div className="text-[#69707D] text-[11px]">Vulnerabilities (7d)</div>
           <div className="mt-0.5">
             <HostRiskBadge risk={agent?.risk} showCount />
           </div>
@@ -1171,7 +1171,7 @@ export function AgentDetailView({
         <ExpandableCard title="Severity">
 
           <div className="text-[12px] font-semibold text-[#5A626F] mb-2">
-            {allAgentEvents.length} event agent ini
+            {allAgentEvents.length} events on this agent
           </div>
           <div className="space-y-2.5 text-[12px]">
             {sevCounts.map((s) => (
@@ -1232,7 +1232,7 @@ export function AgentDetailView({
                 ) : (
                   <tr>
                     <td colSpan={4} className="py-4 text-center text-[#8A94A6]">
-                      belum ada event untuk agent ini
+                      no events for this agent yet
                     </td>
                   </tr>
                 )}
@@ -1285,7 +1285,7 @@ export function AgentDetailView({
       </ExpandableCard>
 
       {/* Karantina manual: pindahkan file mencurigakan ke folder karantina. */}
-      <ExpandableCard title="Karantina file">
+      <ExpandableCard title="Quarantine a file">
         <QuarantinePanel agentId={agentId} canQuarantine={canWrite && agent?.type === 'rust'} events={events} />
       </ExpandableCard>
 

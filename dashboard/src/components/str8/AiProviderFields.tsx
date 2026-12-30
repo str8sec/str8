@@ -78,7 +78,7 @@ export function ProviderConfigFields({
               onChange={(e) => {
                 if (e.target.value) onSelectSavedKey(e.target.value);
               }}
-              aria-label={`Switch Saved LLM Profile untuk ${title}`}
+              aria-label={`Switch the saved LLM profile for ${title}`}
               className="h-7 px-2 border border-[#D3DAE6] rounded-[4px] text-[11px] bg-white text-[#1A1C21] max-w-[240px] disabled:opacity-60"
             >
               <option value="">Switch Saved Profile...</option>
@@ -96,7 +96,7 @@ export function ProviderConfigFields({
               className="h-7 px-2.5 bg-white hover:bg-[#F5F7FA] text-[#006BB4] border border-[#D3DAE6] rounded-[4px] text-[11px] font-medium flex items-center gap-1 cursor-pointer"
             >
               <WuiIcon type="listAdd" size="xs" />
-              <span>Simpan ke Saved Profiles</span>
+              <span>Save to profiles</span>
             </button>
           )}
         </div>
@@ -133,7 +133,7 @@ export function ProviderConfigFields({
                 className="text-[11px] text-[#006BB4] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <WuiIcon type="refresh" size="xs" className={loadingModels ? 'animate-spin' : ''} />
-                <span>{loadingModels ? 'Memuat...' : 'Cek Model'}</span>
+                <span>{loadingModels ? 'Loading...' : 'Check models'}</span>
               </button>
             )}
           </div>
@@ -151,7 +151,7 @@ export function ProviderConfigFields({
                 onChange={(e) => {
                   if (e.target.value) onModelChange(e.target.value);
                 }}
-                aria-label={`Pilih preset model untuk ${title}`}
+                aria-label={`Choose a preset model for ${title}`}
                 className="px-2 py-1.5 border border-[#D3DAE6] rounded text-[11px] bg-white max-w-[165px]"
                 value=""
               >
@@ -159,7 +159,7 @@ export function ProviderConfigFields({
                   {availableModels.length > 0 ? `Model (${availableModels.length})...` : 'Preset...'}
                 </option>
                 {availableModels.length > 0 && (
-                  <optgroup label={`Tersedia di Key (${availableModels.length})`}>
+                  <optgroup label={`Available on this key (${availableModels.length})`}>
                     {availableModels.map((m) => (
                       <option key={`live-${m.id}`} value={m.id} disabled={m.chat_supported === false}>
                         {m.label || m.id}
@@ -167,7 +167,7 @@ export function ProviderConfigFields({
                     ))}
                   </optgroup>
                 )}
-                <optgroup label="Preset Bawaan">
+                <optgroup label="Built-in presets">
                   {meta.presets.map((preset) => (
                     <option key={preset.id} value={preset.id}>
                       {preset.label}
@@ -193,7 +193,7 @@ export function ProviderConfigFields({
                 onClick={onClearApiKey}
                 className="text-[11px] text-[#BD271E] hover:underline cursor-pointer"
               >
-                Hapus Key
+                Delete key
               </button>
             )}
           </div>
@@ -204,14 +204,14 @@ export function ProviderConfigFields({
               disabled={readOnly}
               onChange={(e) => onApiKeyChange(e.target.value)}
               placeholder={
-                hasApiKey ? 'Tersimpan di server (biarkan jika tak diubah)' : `Masukkan ${meta.keyLabel}`
+                hasApiKey ? 'Saved on the server (leave as is to keep it)' : `Enter ${meta.keyLabel}`
               }
               className="w-full pl-3 pr-8 py-1.5 border border-[#D3DAE6] rounded outline-none focus:border-[#006BB4] font-mono text-[12px] bg-white disabled:bg-[#F5F7FA] disabled:text-[#535966]"
             />
             <button
               type="button"
               onClick={onToggleShowKey}
-              aria-label={showKey ? `Sembunyikan API Key ${title}` : `Tampilkan API Key ${title}`}
+              aria-label={showKey ? `Hide the API key for ${title}` : `Show the API key for ${title}`}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A94A6] hover:text-[#1A1C21] cursor-pointer"
             >
               {showKey ? <WuiIcon type="eyeClosed" size="s" /> : <WuiIcon type="eye" size="s" />}
@@ -223,7 +223,7 @@ export function ProviderConfigFields({
       {meta.supportsBaseUrl && (
         <div className="text-[12px]">
           <label className="block text-[#1A1C21] font-medium mb-1">
-            Base URL Endpoint ({provider === 'custom' ? 'Wajib untuk Custom HTTP' : 'Opsional / Proxy'})
+            Base URL Endpoint ({provider === 'custom' ? 'Required for custom HTTP' : 'Optional / proxy'})
           </label>
           <input
             type="text"

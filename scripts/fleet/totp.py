@@ -27,7 +27,7 @@ def normalize_totp_secret(secret: str) -> bytes:
     """Decode secret Base32 (abaikan spasi/tanda hubung dan lengkapi padding)."""
     clean = re.sub(r"[\s-]+", "", str(secret or "")).upper()
     if not clean:
-        raise ValueError("Secret TOTP kosong")
+        raise ValueError("The TOTP secret is empty")
     pad_len = (-len(clean)) % 8
     return base64.b32decode(clean + ("=" * pad_len), casefold=True)
 

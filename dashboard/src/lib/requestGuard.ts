@@ -107,10 +107,10 @@ export async function readBoundedJson(
   if (contentLength) {
     const declared = Number(contentLength);
     if (!Number.isFinite(declared) || declared < 0) {
-      return { ok: false, status: 400, error: "Header Content-Length tidak valid" };
+      return { ok: false, status: 400, error: "Invalid Content-Length header" };
     }
     if (declared > maxBytes) {
-      return { ok: false, status: 413, error: "Payload request terlalu besar" };
+      return { ok: false, status: 413, error: "The request is too large" };
     }
   }
   const reader = request.body?.getReader();
@@ -126,7 +126,7 @@ export async function readBoundedJson(
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel();
-        return { ok: false, status: 413, error: "Payload request terlalu besar" };
+        return { ok: false, status: 413, error: "The request is too large" };
       }
       chunks.push(value);
     }
@@ -136,7 +136,7 @@ export async function readBoundedJson(
   try {
     return { ok: true, data: JSON.parse(raw) };
   } catch {
-    return { ok: false, status: 400, error: "Format JSON tidak valid" };
+    return { ok: false, status: 400, error: "Invalid JSON" };
   }
 }
 
@@ -196,11 +196,11 @@ export async function proxyAuthenticatedFleetGet(
   } else {
     const user = await resolveSession(request);
     if (!user) {
-      return Response.json({ error: "Login dashboard diperlukan" }, { status: 401 });
+      return Response.json({ error: "Sign in to the dashboard first" }, { status: 401 });
     }
     const commandToken = process.env.FLEET_COMMAND_TOKEN;
     if (!commandToken) {
-      return Response.json({ error: "FLEET_COMMAND_TOKEN belum dikonfigurasi" }, { status: 503 });
+      return Response.json({ error: "FLEET_COMMAND_TOKEN is not configured" }, { status: 503 });
     }
     upstreamAuth = `Bearer ${commandToken}`;
   }
@@ -227,7 +227,7 @@ export async function proxyAuthenticatedFleetGet(
     });
   } catch (err) {
     return Response.json(
-      { error: `Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}` },
+      { error: `Could not reach the fleet backend: ${err instanceof Error ? err.message : String(err)}` },
       { status: 502 },
     );
   }

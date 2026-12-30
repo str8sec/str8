@@ -205,14 +205,14 @@ def investigation_row_to_dict(row):
 
 def investigation_create(db_fn, data, created_by=None):
     if not isinstance(data, dict):
-        raise ValueError("Payload investigasi harus berupa JSON object")
+        raise ValueError("The investigation must be a JSON object")
     title = str(data.get("title", "")).strip()[:200]
     summary = str(data.get("summary", "")).strip()[:2000]
     analysis = str(data.get("analysis", "")).strip()[:12000] or summary
     if not title:
-        raise ValueError("title wajib diisi")
+        raise ValueError("title is required")
     if not summary:
-        raise ValueError("summary wajib diisi")
+        raise ValueError("summary is required")
 
     verdict = str(data.get("verdict", "NEEDS_REVIEW")).strip().upper()
     if verdict not in ("MALICIOUS", "SUSPICIOUS", "BENIGN", "NEEDS_REVIEW"):

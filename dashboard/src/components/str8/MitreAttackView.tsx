@@ -707,7 +707,7 @@ export function MitreAttackView({
           <WuiPanel
             title={
               <span className="text-[13px] font-semibold text-[#1A1C21]">
-                Tindakan pertahanan (MITRE D3FEND)
+                Defensive actions (MITRE D3FEND)
               </span>
             }
             bodyClassName="p-3.5"

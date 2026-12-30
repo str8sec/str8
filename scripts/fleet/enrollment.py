@@ -75,7 +75,7 @@ def enroll_request_create(
         )
         if pending_count >= cap:
             raise EnrollmentCapacityError(
-                f"Antrean enrollment penuh ({pending_count}/{cap} pending); tunggu persetujuan admin."
+                f"The enrollment queue is full ({pending_count}/{cap} pending); wait for an admin to approve."
             )
         conn.execute(
             """INSERT INTO agent_enrollment_requests
@@ -134,12 +134,12 @@ def enroll_claim_status(db_fn, hash_api_key_fn, ts_epoch_fn, req_id, claim_secre
     """Ambil status enrollment dengan one-time pickup poll_token (TTL 15 menit)."""
     req = enroll_request_get(db_fn, req_id)
     if not req:
-        return None, 404, "request tidak ditemukan"
+        return None, 404, "request not found"
     expected_hash = (req.get("claim_secret_hash") or "").strip()
     if expected_hash:
         provided = str(claim_secret or "").strip()
         if not provided or not hmac.compare_digest(hash_api_key_fn(provided), expected_hash):
-            return None, 403, "claim_secret tidak valid"
+            return None, 403, "invalid claim_secret"
     poll_token = None
     if req["status"] == "approved" and req.get("poll_token") and not req.get("token_claimed_at"):
         updated_epoch = ts_epoch_fn(req.get("updated_at") or req.get("created_at"))
@@ -250,10 +250,10 @@ def enroll_request_approve(
         ).fetchone()
         if not row:
             conn.execute("ROLLBACK")
-            raise ValueError("Permohonan enrollment tidak ditemukan")
+            raise ValueError("Enrollment request not found")
         if row["status"] != "pending":
             conn.execute("ROLLBACK")
-            raise ValueError(f"Permohonan sudah berstatus '{row['status']}'")
+            raise ValueError(f"The request is already '{row['status']}'")
 
         if custom_agent_id and valid_agent_id_fn(str(custom_agent_id).strip()):
             agent_id = str(custom_agent_id).strip()
@@ -311,9 +311,9 @@ def enroll_request_reject(db_fn, req_id, rejected_by="admin"):
             "SELECT * FROM agent_enrollment_requests WHERE id = ?", (clean_id,)
         ).fetchone()
         if not row:
-            raise ValueError("Permohonan enrollment tidak ditemukan")
+            raise ValueError("Enrollment request not found")
         if row["status"] != "pending":
-            raise ValueError(f"Permohonan sudah berstatus '{row['status']}'")
+            raise ValueError(f"The request is already '{row['status']}'")
 
         now_iso = datetime.now(WITA).isoformat()
         conn.execute(
@@ -340,7 +340,7 @@ def enroll_agent_revoke(
 ):
     aid = str(agent_id or "").strip()
     if not valid_agent_id_fn(aid):
-        raise ValueError("agent_id tidak valid")
+        raise ValueError("invalid agent_id")
     now_iso = datetime.now(WITA).isoformat()
     found = False
     with _fleet_locks.STATE_LOCK:
@@ -390,7 +390,7 @@ def enroll_agent_revoke(
         print(f"enroll_agent_revoke db error: {e}", flush=True)
 
     if not found:
-        raise ValueError(f"Agent '{aid}' tidak ditemukan")
+        raise ValueError(f"Agent '{aid}' not found")
 
     return {
         "agent_id": aid,
@@ -412,7 +412,7 @@ def enroll_agent_rotate_token(
 ):
     aid = str(agent_id or "").strip()
     if not valid_agent_id_fn(aid):
-        raise ValueError("agent_id tidak valid")
+        raise ValueError("invalid agent_id")
     with _fleet_locks.STATE_LOCK:
         hb = dict(heartbeats.get(aid) or {})
         in_tokens = aid in poll_tokens
@@ -427,7 +427,7 @@ def enroll_agent_rotate_token(
         pass
 
     if not (in_tokens or hb or db_row):
-        raise ValueError(f"Agent '{aid}' tidak ditemukan")
+        raise ValueError(f"Agent '{aid}' not found")
 
     new_token = secrets.token_hex(24)
     now_iso = datetime.now(WITA).isoformat()

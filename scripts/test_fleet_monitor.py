@@ -163,7 +163,7 @@ class CommandApiTests(_ApiTestCase):
         )
 
         self.assertEqual(status, 400)
-        self.assertIn("path absolut", body["error"])
+        self.assertIn("absolute path", body["error"])
 
     def test_get_requires_poll_token_and_drains_once(self):
         self.request(
@@ -1091,7 +1091,7 @@ class SecurityHardeningTests(_ApiTestCase):
             self.assertEqual(st1, 201)
             self.assertEqual(st2, 201)
             self.assertEqual(st3, 429)
-            self.assertIn("Terlalu banyak", d3.get("error", ""))
+            self.assertIn("Too many", d3.get("error", ""))
             created_ids.extend([d1["request_id"], d2["request_id"]])
 
             # IP berbeda tetap diizinkan
@@ -1130,7 +1130,7 @@ class SecurityHardeningTests(_ApiTestCase):
                 "POST", "/api/enroll/request", {"hostname": "rl-cap"}, "198.51.100.12"
             )
             self.assertEqual(st_cap, 429)
-            self.assertIn("penuh", d_cap.get("error", ""))
+            self.assertIn("full", d_cap.get("error", ""))
         finally:
             for rid in created_ids:
                 try:
