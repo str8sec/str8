@@ -52,17 +52,17 @@ export async function GET(): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   if (!originAllowed(request)) {
-    return errorResponse("origin tidak diizinkan", 403);
+    return errorResponse("origin not allowed", 403);
   }
 
   const expectedSecret = process.env.DASHBOARD_LOGIN_TOKEN ?? "";
   if (!validLoginToken(expectedSecret)) {
-    return errorResponse("dashboard auth belum dikonfigurasi di server", 503);
+    return errorResponse("dashboard authentication is not configured on the server", 503);
   }
 
   const commandToken = process.env.FLEET_COMMAND_TOKEN ?? "";
   if (!commandToken) {
-    return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+    return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
   }
 
   const clientIp = clientIpFromCf(request);
@@ -70,7 +70,7 @@ export async function POST(request: Request): Promise<Response> {
   const rl = setupLimiter.check(rlKey);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Terlalu banyak percobaan setup awal. Coba lagi nanti." },
+      { error: "Too many setup attempts. Try again later." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSecs) } },
     );
   }
@@ -82,7 +82,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const body = parsed.data;
   if (typeof body !== "object" || body === null) {
-    return errorResponse("Payload setup tidak valid", 400);
+    return errorResponse("Invalid setup request", 400);
   }
 
   const raw = body as Record<string, unknown>;
@@ -92,10 +92,10 @@ export async function POST(request: Request): Promise<Response> {
   const name = typeof raw.name === "string" ? raw.name.trim() : "";
 
   if (!username || !password) {
-    return errorResponse("Username dan password wajib diisi", 400);
+    return errorResponse("Username and password are required", 400);
   }
   if (password.length < 8) {
-    return errorResponse("Password minimal 8 karakter", 400);
+    return errorResponse("The password must be at least 8 characters", 400);
   }
 
   try {
@@ -139,7 +139,7 @@ export async function POST(request: Request): Promise<Response> {
         upstream.status === 429
           ? upstream.status
           : 502;
-      return errorResponse(resData.error || "Gagal membuat akun admin awal", safeStatus);
+      return errorResponse(resData.error || "Could not create the first admin account", safeStatus);
     }
 
     setupLimiter.clear(rlKey);
@@ -163,6 +163,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return errorResponse(`Gagal menghubungi backend fleet untuk setup awal: ${msg}`, 502);
+    return errorResponse(`Could not reach the fleet backend for the first setup: ${msg}`, 502);
   }
 }

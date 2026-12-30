@@ -253,7 +253,7 @@ def test_telegram_connection(db_fn, bot_token="", chat_id="", send_test_message=
     if not tok or "•" in tok:
         tok = runtime_tg["bot_token"]
     if not tok:
-        raise ValueError("Bot Token Telegram belum diisi")
+        raise ValueError("The Telegram bot token is not set")
     target_chat = str(chat_id or "").strip() or runtime_tg["chat_id"]
 
     def _clean(msg):
@@ -264,7 +264,7 @@ def test_telegram_connection(db_fn, bot_token="", chat_id="", send_test_message=
         with urllib.request.urlopen(req, timeout=10) as resp:
             me_data = json.loads(resp.read().decode("utf-8"))
         if not me_data.get("ok"):
-            raise ValueError("Telegram getMe mengembalikan ok=false")
+            raise ValueError("Telegram getMe returned ok=false")
         bot_info = me_data.get("result") or {}
         bot_username = str(bot_info.get("username") or "")
 
@@ -273,7 +273,7 @@ def test_telegram_connection(db_fn, bot_token="", chat_id="", send_test_message=
             body = json.dumps(
                 {
                     "chat_id": target_chat,
-                    "text": "[str8] Koneksi Telegram HITL berhasil diverifikasi dari Web UI.",
+                    "text": "[str8] Telegram connection verified from the dashboard.",
                 }
             ).encode("utf-8")
             send_req = urllib.request.Request(
@@ -285,7 +285,7 @@ def test_telegram_connection(db_fn, bot_token="", chat_id="", send_test_message=
             with urllib.request.urlopen(send_req, timeout=10) as send_resp:
                 send_data = json.loads(send_resp.read().decode("utf-8"))
             if not send_data.get("ok"):
-                raise ValueError("Telegram sendMessage mengembalikan ok=false")
+                raise ValueError("Telegram sendMessage returned ok=false")
             sent_test = True
 
         return {

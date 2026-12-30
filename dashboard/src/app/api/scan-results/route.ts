@@ -16,21 +16,21 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   if (!originAllowed(request)) {
-    return Response.json({ error: "Origin tidak diizinkan" }, { status: 403 });
+    return Response.json({ error: "Origin not allowed" }, { status: 403 });
   }
   const user = await resolveAuthorizedSession(request);
   if (!user) {
-    return Response.json({ error: "Login dashboard diperlukan" }, { status: 401 });
+    return Response.json({ error: "Sign in to the dashboard first" }, { status: 401 });
   }
   if (user.role !== "admin" && user.role !== "analyst") {
     return Response.json(
-      { error: "Akses ditolak: Hanya role 'admin' atau 'analyst' yang dapat memicu analisis AI scan" },
+      { error: "Access denied: only admins and analysts can run an AI scan analysis" },
       { status: 403 },
     );
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
   if (!commandToken) {
-    return Response.json({ error: "FLEET_COMMAND_TOKEN belum dikonfigurasi" }, { status: 503 });
+    return Response.json({ error: "FLEET_COMMAND_TOKEN is not configured" }, { status: 503 });
   }
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
@@ -40,7 +40,7 @@ export async function POST(request: Request): Promise<Response> {
   const body = parsed.data as Record<string, unknown>;
   const agentId = typeof body?.agent_id === "string" ? body.agent_id.trim() : "";
   if (!agentId) {
-    return Response.json({ error: "Parameter 'agent_id' wajib diisi" }, { status: 400 });
+    return Response.json({ error: "Parameter 'agent_id' is required" }, { status: 400 });
   }
 
   try {
@@ -57,12 +57,12 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return Response.json({ error: "Respons backend analisis scan tidak valid" }, { status: 502 });
+      return Response.json({ error: "Invalid response from the scan analysis backend" }, { status: 502 });
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return Response.json(
-      { error: `Gagal menjalankan analisis AI scan: ${err instanceof Error ? err.message : String(err)}` },
+      { error: `Could not run the AI scan analysis: ${err instanceof Error ? err.message : String(err)}` },
       { status: 502 },
     );
   }

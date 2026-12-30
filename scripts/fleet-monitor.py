@@ -333,14 +333,14 @@ def _validate_runtime_secrets():
             ):
                 missing.append(f"token agent {agent_id}")
             if str(token) in seen_tokens:
-                missing.append(f"token agent duplikat {agent_id}")
+                missing.append(f"duplicate agent token {agent_id}")
             seen_tokens.add(str(token))
             if _secret_is_valid(FLEET_COMMAND_TOKEN) and hmac.compare_digest(
                 FLEET_COMMAND_TOKEN, str(token)
             ):
-                missing.append(f"token agent {agent_id} sama dengan command token")
+                missing.append(f"agent token {agent_id} is the same as the command token")
     if missing:
-        raise RuntimeError("runtime secret belum valid: " + ", ".join(missing))
+        raise RuntimeError("invalid runtime secrets: " + ", ".join(missing))
 
 
 def _bearer_matches(headers, expected):
@@ -395,15 +395,15 @@ def _read_command_body(handler):
     try:
         length = int(handler.headers.get("Content-Length", "0"))
     except ValueError as exc:
-        raise ValueError("Content-Length tidak valid") from exc
+        raise ValueError("invalid Content-Length") from exc
     if length < 0:
-        raise ValueError("Content-Length tidak valid")
+        raise ValueError("invalid Content-Length")
     if length > COMMAND_BODY_MAX:
-        raise OverflowError("body command terlalu besar")
+        raise OverflowError("command body too large")
     raw = handler.rfile.read(length) if length else b"{}"
     value = json.loads(raw)
     if not isinstance(value, dict):
-        raise TypeError("body command harus object")
+        raise TypeError("the command body must be an object")
     return value
 
 
@@ -413,21 +413,21 @@ def _validate_command(value):
     target = str(value.get("target", "")).strip()
     actor = str(value.get("by", "dashboard")).strip() or "dashboard"
     if not _valid_agent_id(agent_id):
-        raise ValueError("agent_id tidak valid")
+        raise ValueError("invalid agent_id")
     if action in ("quarantine", "scan", "restore"):
         if not _valid_path_target(target):
-            raise ValueError(f"target {action} harus path absolut tanpa traversal")
+            raise ValueError(f"target {action} must be an absolute path without traversal")
         if action == "quarantine" and _fleet_sec.is_protected_path(target):
-            raise ValueError("target quarantine tidak boleh menyentuh path sistem/agen")
+            raise ValueError("the quarantine target cannot be a system or agent path")
     elif action in ("sinkhole", "unsinkhole"):
         if not _valid_domain_target(target):
-            raise ValueError(f"target {action} harus domain valid")
+            raise ValueError(f"target {action} must be a valid domain")
         if action == "sinkhole" and _fleet_sec.is_protected_domain(target):
-            raise ValueError("target sinkhole tidak boleh memblokir domain kritis/infrastruktur")
+            raise ValueError("the sinkhole target cannot be a critical or infrastructure domain")
     else:
-        raise ValueError("action harus quarantine|sinkhole|unsinkhole|scan|restore")
+        raise ValueError("action must be quarantine|sinkhole|unsinkhole|scan|restore")
     if len(actor) > 64 or any(ord(char) < 32 for char in actor):
-        raise ValueError("by tidak valid")
+        raise ValueError("invalid by")
     return {"agent_id": agent_id, "action": action, "target": target, "by": actor}
 
 
@@ -533,11 +533,11 @@ def _collect_background_tasks(fleet_agents):
             if st == "queued":
                 detail = "Menunggu agent poll..."
             elif st == "delivered":
-                detail = "Sedang dijalankan agent..."
+                detail = "Running on the agent..."
             elif st == "succeeded":
-                detail = str(r["output"] or "Selesai dijalankan")[:100]
+                detail = str(r["output"] or "Finished")[:100]
             else:
-                detail = str(r["output"] or "Gagal dijalankan")[:100]
+                detail = str(r["output"] or "Failed")[:100]
             items.append(
                 {
                     "id": str(r["id"] or ""),
@@ -576,11 +576,11 @@ def _collect_background_tasks(fleet_agents):
             continue
         ai = sc.get("ai_triage") or {}
         if is_running:
-            detail = "Menganalisis Threat Intel & AI Reasoning..."
+            detail = "Analyzing with threat intel and AI..."
         elif st == "done" and isinstance(ai, dict) and ai.get("verdict"):
-            detail = f"{sc.get('scanned', 0)} file dipindai · AI: {ai.get('verdict')}"
+            detail = f"{sc.get('scanned', 0)} files scanned · AI: {ai.get('verdict')}"
         else:
-            detail = f"{sc.get('scanned', 0)} file dipindai"
+            detail = f"{sc.get('scanned', 0)} files scanned"
         items.append(
             {
                 "id": f"ai-scan-{aid}",
@@ -1539,7 +1539,7 @@ def _run_scan_enrichment_and_ai(aid, run_active_intel=True, run_ai=True, expecte
                 ai_triage = {
                     "verdict": "SKIPPED",
                     "risk_level": default_risk,
-                    "summary": "AI Reasoning Engine nonaktif di Settings. Klasifikasi ekstensi dan Threat Intel lokal tetap berjalan.",
+                    "summary": "AI is off in Settings. File type checks and local threat intel still run.",
                     "highlights": [],
                     "recommendations": [],
                     "generated_at": datetime.now(WITA).isoformat(),
@@ -1631,7 +1631,7 @@ def _run_scan_enrichment_and_ai(aid, run_active_intel=True, run_ai=True, expecte
                     ai_triage = {
                         "verdict": default_verdict,
                         "risk_level": default_risk,
-                        "summary": f"Triase AI belum tersedia ({ai_res.get('error', 'error')}). Ringkasan berbasis aturan & Threat Intel tetap diperbarui.",
+                        "summary": f"AI triage is not available ({ai_res.get('error', 'error')}). The rule and threat intel results are still up to date.",
                         "highlights": [],
                         "recommendations": [],
                         "error": str(ai_res.get("error") or ""),
@@ -1642,7 +1642,7 @@ def _run_scan_enrichment_and_ai(aid, run_active_intel=True, run_ai=True, expecte
         ai_triage = {
             "verdict": "THREAT" if malicious_hashes > 0 else ("REVIEW" if risky_files > 0 else "CLEAN"),
             "risk_level": "HIGH" if malicious_hashes > 0 else ("MEDIUM" if risky_files > 0 else "LOW"),
-            "summary": f"Analisis scan gagal diselesaikan ({type(exc).__name__}: {str(exc)[:180]}).",
+            "summary": f"The scan analysis did not finish ({type(exc).__name__}: {str(exc)[:180]}).",
             "highlights": [],
             "recommendations": [],
             "error": str(exc)[:300],
@@ -2443,7 +2443,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             return _fleet_sec.read_bounded_json_body(self, max_bytes=max_bytes, require_dict=require_dict), None
         except OverflowError:
-            self._json(413, {"error": "payload terlalu besar"})
+            self._json(413, {"error": "payload too large"})
             return None, 413
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             self._json(400, {"error": str(exc)})

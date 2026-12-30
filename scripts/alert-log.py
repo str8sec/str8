@@ -228,16 +228,16 @@ def _append_audit_locked(rec):
 def register_pending(payload):
     """Daftarkan deteksi HITL sebagai keputusan tertunda (key = agent_id:hash:filepath)."""
     if not isinstance(payload, dict):
-        return None, "payload harus objek JSON"
+        return None, "the payload must be a JSON object"
     h = _clean_str(payload.get("hash"), MAX_HASH_LEN).lower()
     if not _valid_hash(h):
-        return None, "hash tidak valid"
+        return None, "invalid hash"
     agent_id = _clean_str(payload.get("agent_id"), 64)
     if not agent_id or re.fullmatch(r"[A-Za-z0-9._-]+", agent_id) is None:
-        return None, "agent_id tidak valid"
+        return None, "invalid agent_id"
     filepath = _clean_str(payload.get("filepath"), MAX_STR)
     if not filepath:
-        return None, "filepath wajib (sumber target aksi HITL)"
+        return None, "filepath is required (it is the target of the review action)"
     severity = _clean_str(payload.get("severity"), 32).upper()
     # Event INFO tidak pernah membutuhkan eskalasi atau persetujuan HITL analis.
     hitl = bool(payload.get("hitl")) and severity != "INFO"
@@ -320,7 +320,7 @@ def _lookup_locked(key, agent_id=""):
     if len(exact_hash) > 1:
         return None, "id keputusan ambigu"
     if len(key) < MIN_PREFIX_LEN:
-        return None, "hash tidak terdaftar"
+        return None, "hash not registered"
     matches = [
         r
         for k, r in DECISIONS.items()
@@ -332,19 +332,19 @@ def _lookup_locked(key, agent_id=""):
         return matches[0], None
     if len(matches) > 1:
         return None, "id keputusan ambigu"
-    return None, "hash tidak terdaftar"
+    return None, "hash not registered"
 
 
 def resolve_decision(payload):
     """Catat keputusan analis; kembalikan target aksi dari registry."""
     if not isinstance(payload, dict):
-        return None, "payload harus objek JSON"
+        return None, "the payload must be a JSON object"
     key = _clean_str(payload.get("did") or payload.get("hash"), MAX_HASH_LEN).lower()
     agent_id = _clean_str(payload.get("agent_id"), 64)
     action = _clean_str(payload.get("action"), 32).lower()
     by = _clean_str(payload.get("by"), 128) or "analis"
     if not _valid_hash(key) or action not in DECISION_ACTIONS:
-        return None, "hash/action tidak valid"
+        return None, "invalid hash or action"
     now = time.time()
     with _lock:
         _prune_and_expire_locked(now)
@@ -352,7 +352,7 @@ def resolve_decision(payload):
         if rec is None:
             return None, err
         if rec.get("status") == "expired":
-            return None, "keputusan sudah kedaluwarsa"
+            return None, "the review has expired"
         if rec.get("status") == "resolved":
             return {
                 "ok": True,
@@ -603,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
             })
         if u.path == "/decision/resolve":
             out, err = resolve_decision(body)
-            if err == "hash tidak terdaftar":
+            if err == "hash not registered":
                 return self._json({"ok": False, "found": False, "error": err}, 200)
             if err:
                 return self._json({"ok": False, "error": err}, 400)
@@ -613,7 +613,7 @@ class Handler(BaseHTTPRequestHandler):
             aid = _clean_str(body.get("agent_id"), 64)
             rec = mark_escalated(h, agent_id=aid)
             if rec is None:
-                return self._json({"ok": False, "error": "tidak ada pending"}, 404)
+                return self._json({"ok": False, "error": "nothing pending"}, 404)
             return self._json({
                 "ok": True,
                 "hash": rec.get("hash", h),
@@ -626,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port=PORT, bind=BIND):
     if not LOG_TOKEN and not DEV_INSECURE:
         raise SystemExit(
-            "FATAL: ALERT_LOG_TOKEN wajib diisi (atau set ALERT_LOG_DEV_INSECURE=1 untuk dev lokal)."
+            "FATAL: ALERT_LOG_TOKEN is required (or set ALERT_LOG_DEV_INSECURE=1 for local development)."
         )
     _ensure_dir()
     _ensure_dir(decision_file())

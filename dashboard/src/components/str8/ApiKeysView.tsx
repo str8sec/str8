@@ -46,49 +46,49 @@ function buildAiAgentSetupPrompt(opts?: {
   const scopes = opts?.scopes && opts.scopes.length > 0
     ? opts.scopes
     : ['read:fleet', 'read:intel', 'write:investigations', 'write:actions'];
-  const nameLine = opts?.keyName ? `\nNama Key: ${opts.keyName}` : '';
+  const nameLine = opts?.keyName ? `\nKey name: ${opts.keyName}` : '';
 
   const endpoints: string[] = [];
   if (scopes.includes('read:fleet')) {
     endpoints.push(`   - [read:fleet] GET ${origin}/api/fleet`);
-    endpoints.push('     Cek status armada endpoint, agent_id, OS, IP, dan metrik CPU/RAM.');
+    endpoints.push('     Endpoint fleet status, agent_id, OS, IP and CPU/RAM metrics.');
   }
   if (scopes.includes('read:intel')) {
     endpoints.push(`   - [read:intel] GET ${origin}/api/events/history?limit=20&severity=CRITICAL,HIGH`);
-    endpoints.push('     Ambil riwayat deteksi ancaman, SHA-256 hash, MITRE ATT&CK, dan reasoning AI.');
+    endpoints.push('     Threat detection history, SHA-256 hashes, MITRE ATT&CK and AI reasoning.');
   }
   if (scopes.includes('write:investigations') || scopes.includes('write:actions')) {
     endpoints.push(`   - [investigations] GET/POST ${origin}/api/investigations`);
-    endpoints.push('     Baca/simpan laporan investigasi agar tampil di tab Investigasi AI Agent.');
+    endpoints.push('     Read or save investigation reports, shown in the AI agent investigations tab.');
   }
   if (scopes.includes('write:actions')) {
     endpoints.push(`   - [write:actions] POST ${origin}/api/commands (Content-Type: application/json)`);
-    endpoints.push('     Body: {"agent_id":"<id>","action":"quarantine|sinkhole|unsinkhole|scan|restore","target":"<path_absolut_atau_domain>"}');
+    endpoints.push('     Body: {"agent_id":"<id>","action":"quarantine|sinkhole|unsinkhole|scan|restore","target":"<absolute_path_or_domain>"}');
   }
 
-  return `Tolong hubungkan workspace/lingkungan ini ke str8 Fleet Control Plane menggunakan kredensial API Key berikut (jangan commit kredensial ke Git):${nameLine}
+  return `Connect this workspace to the str8 Fleet Control Plane with the API key below (do not commit it to Git):${nameLine}
 SOAR_API_URL="${origin}"
 SOAR_API_KEY="${token}"
-Scopes aktif: ${scopes.join(', ')}
+Active scopes: ${scopes.join(', ')}
 
-Langkah setup yang harus kamu lakukan:
-1. Simpan SOAR_API_URL dan SOAR_API_KEY di environment variable, shell profile, .env lokal (ter-ignore Git), atau konfigurasi MCP client aktif (Claude Code / Codex / Cursor / OpenCode / Antigravity):
-   - Jika memakai MCP SOAR repo (scripts/soar_mcp_server.py), set env server MCP:
+Setup steps:
+1. Save SOAR_API_URL and SOAR_API_KEY in an environment variable, shell profile, local .env (ignored by Git) or the active MCP client's config (Claude Code / Codex / Cursor / OpenCode / Antigravity):
+   - If you use the MCP server from the str8 repo (scripts/soar_mcp_server.py), set its environment:
      SOAR_API_URL="${origin}"
      SOAR_API_KEY="${token}"
-   - Jika memakai HTTP REST langsung, kirim header di setiap request:
+   - If you call the REST API directly, send this header with every request:
      Authorization: Bearer ${token}
 
-2. Verifikasi koneksi sekarang dengan menjalankan pengecekan read-only:
+2. Check the connection now with a read-only request:
    curl -fsS -H "Authorization: Bearer ${token}" "${origin}/api/${scopes.includes('read:fleet') ? 'fleet' : 'events/history?limit=1'}"
 
-3. Endpoint yang diizinkan untuk key ini:
+3. Endpoints this key may use:
 ${endpoints.join('\n')}
 
-4. Aturan operasional & keamanan:
-   - Selalu verifikasi agent_id, severity, dan target via GET /api/fleet atau GET /api/events/history sebelum aksi mitigasi.
-   - Dilarang mengeksekusi quarantine pada event INFO/Benign atau di luar path watch root.
-   - Minta konfirmasi operator sebelum memanggil POST /api/commands pada target produksi.`;
+4. Safety rules:
+   - Always verify agent_id, severity and target with GET /api/fleet or GET /api/events/history before a response action.
+   - Never quarantine for INFO/Benign events or outside the watched folders.
+   - Ask the operator to confirm before calling POST /api/commands on a production target.`;
 }
 
 export function ApiKeysView() {
@@ -142,7 +142,7 @@ export function ApiKeysView() {
       setKeys(data.keys || []);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(`Gagal memuat API Keys: ${msg}`);
+      setError(`Could not load API keys: ${msg}`);
     } finally {
       setLoading(false);
     }
@@ -197,7 +197,7 @@ export function ApiKeysView() {
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!keyName.trim()) {
-      setModalError('Nama Token / Agent wajib diisi.');
+      setModalError('Enter a token or agent name.');
       return;
     }
 
@@ -221,7 +221,7 @@ export function ApiKeysView() {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setModalError(err.error || `Gagal membuat API Key (HTTP ${res.status})`);
+        setModalError(err.error || `Could not create the API key (HTTP ${res.status})`);
         return;
       }
 
@@ -237,7 +237,7 @@ export function ApiKeysView() {
       loadKeys();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setModalError(`Error membuat API Key: ${msg}`);
+      setModalError(`Error creating the API key: ${msg}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -268,7 +268,7 @@ export function ApiKeysView() {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setModalError(err.error || `Gagal mencabut API Key (HTTP ${res.status})`);
+        setModalError(err.error || `Could not revoke the API key (HTTP ${res.status})`);
         return;
       }
 
@@ -277,7 +277,7 @@ export function ApiKeysView() {
       loadKeys();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setModalError(`Error saat revoke: ${msg}`);
+      setModalError(`Revoke error: ${msg}`);
     } finally {
       setRevokingId(null);
     }
@@ -308,7 +308,7 @@ export function ApiKeysView() {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setModalError(err.error || `Gagal melakukan rotate API Key (HTTP ${res.status})`);
+        setModalError(err.error || `Could not rotate the API key (HTTP ${res.status})`);
         return;
       }
 
@@ -322,7 +322,7 @@ export function ApiKeysView() {
       loadKeys();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setModalError(`Error saat rotate: ${msg}`);
+      setModalError(`Rotate error: ${msg}`);
     } finally {
       setRotatingId(null);
     }
@@ -365,7 +365,7 @@ export function ApiKeysView() {
     <div className="space-y-4">
       <WuiPageHeader
         title="API Keys &amp; Machine Access"
-        description="Kelola kunci akses machine-to-machine untuk AI Agent dan automasi mitigasi str8."
+        description="Manage machine-to-machine keys for AI agents and str8 automation."
         actions={
           <>
             <button
@@ -373,7 +373,7 @@ export function ApiKeysView() {
               onClick={handleRefresh}
               disabled={loading}
               className="h-8 px-3 text-[12px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] rounded-[4px] hover:bg-[#FAFBFD] inline-flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
-              title="Segarkan daftar API Key"
+              title="Refresh API keys"
             >
               <WuiIcon type="refresh" size="s" className={loading ? 'animate-spin' : ''} />
               <span>Refresh</span>
@@ -403,7 +403,7 @@ export function ApiKeysView() {
           <div className="text-[22px] font-semibold text-[#007871] font-mono tabular-nums mt-0.5 leading-tight">
             {activeKeysCount}{' '}
             <span className="text-[12px] font-sans font-normal text-[#535966]">
-              aktif
+              active
             </span>
           </div>
         </div>
@@ -416,7 +416,7 @@ export function ApiKeysView() {
             SHA-256 One-Way Hash
           </div>
           <div className="text-[11px] text-[#69707D] mt-0.5">
-            Token mentah tidak pernah disimpan di database
+            The raw token is never stored in the database
           </div>
         </div>
 
@@ -428,24 +428,24 @@ export function ApiKeysView() {
             Per-Agent Scope &amp; Last Used
           </div>
           <div className="text-[11px] text-[#69707D] mt-0.5">
-            Timestamp last_used otomatis tercatat
+            Last use is recorded automatically
           </div>
         </div>
       </div>
 
       {/* Callout Sesi Berakhir (401) */}
       {isAuthRequired && (
-        <WuiCallOut tone="warning" title="Sesi Autentikasi Berakhir">
+        <WuiCallOut tone="warning" title="Session expired">
           <div className="flex flex-wrap items-center justify-between gap-3 mt-1">
             <span>
-              Sesi login dashboard Anda telah berakhir atau belum terautentikasi. Silakan login ulang untuk mengelola API Keys.
+              Your session has expired or you are not signed in. Sign in again to manage API keys.
             </span>
             <button
               type="button"
               onClick={() => void refreshAuth()}
               className="h-8 px-3 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] transition cursor-pointer shrink-0"
             >
-              Login Ulang
+              Sign in again
             </button>
           </div>
         </WuiCallOut>
@@ -455,18 +455,18 @@ export function ApiKeysView() {
 
       {/* Tabel Daftar Kunci */}
       <WuiPanel
-        title="Daftar API Access Keys"
+        title="API access keys"
         right={<span className="text-[11px] font-mono text-[#535966]">{visibleKeys.length} keys</span>}
         bodyClassName="p-0"
       >
         {loading ? (
-          <div className="p-8 text-center text-[#535966] text-[12px]">Memuat data API Keys...</div>
+          <div className="p-8 text-center text-[#535966] text-[12px]">Loading API keys...</div>
         ) : visibleKeys.length === 0 ? (
           <div className="p-8 text-center">
             <WuiIcon type="lock" size="l" className="text-[#69707D] mx-auto mb-2" />
-            <div className="text-[13px] font-semibold text-[#1A1C21]">Belum ada API Key</div>
+            <div className="text-[13px] font-semibold text-[#1A1C21]">No API keys yet</div>
             <p className="text-[12px] text-[#535966] mt-1 max-w-sm mx-auto">
-              Klik tombol &quot;Generate New Key&quot; untuk membuat kunci akses machine-to-machine pertama.
+              Click &quot;Generate New Key&quot; to create your first machine-to-machine key.
             </p>
           </div>
         ) : (
@@ -474,11 +474,11 @@ export function ApiKeysView() {
             <table className="w-full text-[12px]">
               <thead>
                 <tr className="text-left text-[12px] text-[#535966] border-b border-[#D3DAE6]">
-                  <th className="px-4 py-2.5 font-semibold">Nama Token / Agent</th>
+                  <th className="px-4 py-2.5 font-semibold">Token / agent name</th>
                   <th className="px-4 py-2.5 font-semibold">Prefix</th>
                   <th className="px-4 py-2.5 font-semibold">Scopes</th>
-                  <th className="px-4 py-2.5 font-semibold">Dibuat Pada</th>
-                  <th className="px-4 py-2.5 font-semibold">Terakhir Digunakan</th>
+                  <th className="px-4 py-2.5 font-semibold">Created</th>
+                  <th className="px-4 py-2.5 font-semibold">Last used</th>
                   <th className="px-4 py-2.5 font-semibold">Status</th>
                   <th className="px-4 py-2.5 font-semibold text-right">Actions</th>
                 </tr>
@@ -512,7 +512,7 @@ export function ApiKeysView() {
                       {formatTimestamp(k.created_at)}
                     </td>
                     <td className="px-4 py-2.5 font-mono tabular-nums text-[11px] text-[#535966]">
-                      {k.last_used_at ? formatTimestamp(k.last_used_at) : '(Belum pernah)'}
+                      {k.last_used_at ? formatTimestamp(k.last_used_at) : '(Never)'}
                     </td>
                     <td className="px-4 py-2.5">
                       <WuiHealth tone="success">Active</WuiHealth>
@@ -524,7 +524,7 @@ export function ApiKeysView() {
                           onClick={() => handleRotateKey(k.id, k.name)}
                           disabled={rotatingId === k.id || revokingId === k.id}
                           className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#006BB4] hover:bg-[#EBF5FB] rounded-[4px] transition disabled:opacity-50 cursor-pointer"
-                          title="Putar (rotate) token ini dengan token baru"
+                          title="Replace (rotate) this token with a new one"
                         >
                           <WuiIcon type="refresh" size="s" className={rotatingId === k.id ? 'animate-spin' : ''} />
                           <span>{rotatingId === k.id ? 'Rotating...' : 'Rotate'}</span>
@@ -534,10 +534,10 @@ export function ApiKeysView() {
                           onClick={() => handleRevokeKey(k.id, k.name)}
                           disabled={revokingId === k.id || rotatingId === k.id}
                           className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#BD271E] hover:bg-[#FBECEB] rounded-[4px] transition disabled:opacity-50 cursor-pointer"
-                          title="Cabut dan hapus akses token ini"
+                          title="Revoke this token"
                         >
                           <WuiIcon type="trash" size="s" />
-                          <span>{revokingId === k.id ? 'Memproses...' : 'Revoke'}</span>
+                          <span>{revokingId === k.id ? 'Working...' : 'Revoke'}</span>
                         </button>
                       </div>
                     </td>
@@ -559,14 +559,14 @@ export function ApiKeysView() {
           <div className="flex items-center gap-2">
             <WuiIcon type="appCode" size="m" className="ouiIcon--mono text-[#006BB4]" />
             <span className="text-[13px] font-semibold text-[#1A1C21]">
-              Panduan Integrasi AI Agent, Prompt Setup &amp; Cuplikan Kode
+              AI agent integration guide, setup prompt and code examples
             </span>
             <span className="text-[11px] text-[#535966] hidden sm:inline">
-              (Format Bearer Token, cuplikan cURL, dan template prompt untuk agent otonom)
+              (Bearer token format, cURL examples and a prompt template for AI agents)
             </span>
           </div>
           <div className="flex items-center gap-1 text-[12px] text-[#006BB4] font-medium">
-            <span>{isGuideOpen ? 'Sembunyikan' : 'Lihat Panduan'}</span>
+            <span>{isGuideOpen ? 'Hide' : 'View guide'}</span>
             <WuiIcon type={isGuideOpen ? 'arrowUp' : 'arrowDown'} size="m" />
           </div>
         </button>
@@ -574,32 +574,32 @@ export function ApiKeysView() {
         {isGuideOpen && (
           <div className="p-4 space-y-4 border-t border-[#E9EDF3] bg-white">
             <p className="text-[12px] text-[#535966]">
-              Salin cuplikan atau prompt di bawah ini untuk menghubungkan skrip automasi maupun AI Agent Anda ke str8 Control Plane:
+              Copy an example or the prompt below to connect your scripts or AI agent to str8:
             </p>
 
             <WuiCodeBlock
-              label="1. Format Header HTTP Autentikasi (Bearer Token):"
+              label="1. HTTP authentication header (bearer token):"
               code="Authorization: Bearer soar_live_xxxxxxxxxxxxxxxxxxxxxxxx"
-              helperText="Gunakan header ini di setiap panggilan API untuk mengidentifikasi agen."
+              helperText="Send this header with every API call to identify the agent."
             />
 
             <WuiCodeBlock
-              label="2. Cuplikan cURL Baca Riwayat Ancaman & IoC (Scope: read:intel):"
+              label="2. cURL example: read threat history and IoCs (scope: read:intel):"
               code={`curl -s -H "Authorization: Bearer <API_KEY>" "${liveOrigin}/api/events/history?limit=10"`}
-              helperText="Mengembalikan ringkasan deteksi FIM, reputasi multi-sumber, dan analisis reasoning."
+              helperText="Returns FIM detections, reputation from several sources and the AI analysis."
             />
 
             <WuiCodeBlock
-              label="3. Cuplikan cURL Eksekusi Karantina File (Scope: write:actions):"
+              label="3. cURL example: quarantine a file (scope: write:actions):"
               code={`curl -s -X POST -H "Authorization: Bearer <API_KEY>" -H "Content-Type: application/json" -d '{"agent_id":"003","action":"quarantine","target":"/tmp/malware.exe"}' "${liveOrigin}/api/commands"`}
-              helperText="Mengirimkan instruksi isolasi file langsung ke agen endpoint via Active Response."
+              helperText="Sends a quarantine command to the endpoint agent through Active Response."
             />
 
             <WuiCodeBlock
-              label="4. Panduan Prompt Setup AI Agent (System / Setup Prompt):"
+              label="4. AI agent setup prompt (system / setup prompt):"
               code={guideSetupPrompt}
               multiline
-              helperText="Tempelkan prompt ini ke instruksi sistem AI Agent (MCP, str8-flow AI Agent, Claude, atau bot otonom) lalu ganti <SOAR_API_KEY> dengan token yang baru dibuat."
+              helperText="Paste this prompt into your AI agent's system instructions (MCP, str8-flow AI Agent, Claude or another bot), then replace <SOAR_API_KEY> with your new token."
             />
           </div>
         )}
@@ -628,7 +628,7 @@ export function ApiKeysView() {
                 }}
                 className="px-3 py-1.5 text-[12px] font-medium text-[#535966] border border-[#D3DAE6] bg-white hover:bg-[#FAFBFD] rounded-[4px] transition cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="submit"
@@ -636,7 +636,7 @@ export function ApiKeysView() {
                 disabled={isSubmitting || selectedScopes.length === 0}
                 className="px-3.5 py-1.5 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] transition disabled:opacity-50 cursor-pointer"
               >
-                {isSubmitting ? 'Membuat...' : 'Buat API Key'}
+                {isSubmitting ? 'Creating...' : 'Create API key'}
               </button>
             </>
           }
@@ -645,7 +645,7 @@ export function ApiKeysView() {
             {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <div>
               <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">
-                Nama Token / Agent
+                Token / agent name
               </label>
               <input
                 type="text"
@@ -659,7 +659,7 @@ export function ApiKeysView() {
 
             <div>
               <label className="block text-[12px] font-medium text-[#1A1C21] mb-2">
-                Cakupan Izin (Scopes)
+                Permissions (scopes)
               </label>
               <div className="space-y-2 text-[12px]">
                 <label className="flex items-start gap-2 p-2 border border-[#E9EDF3] rounded-[4px] hover:bg-[#FAFBFD] cursor-pointer">
@@ -672,7 +672,7 @@ export function ApiKeysView() {
                   <div>
                     <div className="font-semibold text-[#1A1C21] font-mono text-[11.5px]">read:fleet</div>
                     <div className="text-[11px] text-[#535966]">
-                      Membaca status roster agen endpoint, metrik CPU/RAM, dan telemetri kesehatan.
+                      Read endpoint agent status, CPU/RAM metrics and health telemetry.
                     </div>
                   </div>
                 </label>
@@ -687,7 +687,7 @@ export function ApiKeysView() {
                   <div>
                     <div className="font-semibold text-[#1A1C21] font-mono text-[11.5px]">read:intel</div>
                     <div className="text-[11px] text-[#535966]">
-                      Membaca riwayat deteksi ancaman, analisis reasoning AI, dan korelasi hash IoC.
+                      Read threat detection history, AI analysis and IoC hash matches.
                     </div>
                   </div>
                 </label>
@@ -702,7 +702,7 @@ export function ApiKeysView() {
                   <div>
                     <div className="font-semibold text-[#006BB4] font-mono text-[11.5px]">write:investigations</div>
                     <div className="text-[11px] text-[#535966]">
-                      Membaca dan menulis laporan investigasi AI Agent (POST /api/investigations) tanpa izin eksekusi Active Response.
+                      Read and write AI agent investigation reports (POST /api/investigations), without permission to run Active Response.
                     </div>
                   </div>
                 </label>
@@ -717,7 +717,7 @@ export function ApiKeysView() {
                   <div>
                     <div className="font-semibold text-[#BD271E] font-mono text-[11.5px]">write:actions</div>
                     <div className="text-[11px] text-[#535966]">
-                      Mengeksekusi tindakan mitigasi aktif (Karantina file, isolasi sinkhole, scan).
+                      Run response actions (file quarantine, domain sinkhole, scan).
                     </div>
                   </div>
                 </label>
@@ -740,7 +740,7 @@ export function ApiKeysView() {
           title={
             <>
               <WuiIcon type="checkInCircleFilled" size="m" className="text-[#017D73]" />
-              <span>{revealedKey.rotated_from ? 'API Key Berhasil Dirotate' : 'API Key Berhasil Dibuat'}</span>
+              <span>{revealedKey.rotated_from ? 'API key rotated' : 'API key created'}</span>
             </>
           }
           maxWidth="max-w-xl"
@@ -751,18 +751,18 @@ export function ApiKeysView() {
               onClick={closeRevealModal}
               className="px-4 py-1.5 text-[12px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] transition cursor-pointer"
             >
-              Selesai &amp; Tutup
+              Done
             </button>
           }
         >
           <div className="space-y-4">
             <WuiCallOut tone="warning">
-              <strong>Penting:</strong> Salin API Key atau AI Setup Prompt di bawah ini sekarang. Demi keamanan, token rahasia ini tidak akan ditampilkan lagi setelah dialog ditutup.
+              <strong>Important:</strong> copy the API key or the AI setup prompt now. For security, the token is not shown again after you close this dialog.
             </WuiCallOut>
 
             <div className="space-y-1.5">
               <div className="text-[12px] font-medium text-[#1A1C21]">
-                Token Akses untuk <strong>{revealedKey.name}</strong>:
+                Access token for <strong>{revealedKey.name}</strong>:
               </div>
               <div className="bg-[#F5F7FA] border border-[#D3DAE6] rounded-[4px] px-3.5 py-2.5 flex items-center justify-between gap-3">
                 <code className="font-mono text-[12.5px] text-[#1A1C21] select-all break-all leading-relaxed">
@@ -772,7 +772,7 @@ export function ApiKeysView() {
                   type="button"
                   onClick={() => handleCopyModalToken(revealedKey.token)}
                   className="p-1.5 rounded-[4px] bg-white border border-[#D3DAE6] text-[#535966] hover:text-[#006BB4] hover:border-[#006BB4] transition shrink-0 cursor-pointer"
-                  title="Salin API Key ke clipboard"
+                  title="Copy the API key"
                 >
                   {copiedToken ? (
                     <WuiIcon type="check" size="m" className="text-[#017D73]" />
@@ -841,23 +841,23 @@ export function ApiKeysView() {
                       ? 'bg-[#017D73] text-white'
                       : 'bg-[#006BB4] hover:bg-[#00538C] text-white'
                   }`}
-                  title="Salin prompt setup berisi API Key dan URL live untuk langsung ditempel ke AI Agent"
+                  title="Copy a setup prompt with the API key and URL, ready to paste into your AI agent"
                 >
                   <WuiIcon type={copiedPrompt ? 'check' : 'copy'} size="s" />
-                  <span>{copiedPrompt ? 'Tersalin!' : 'Copy Setup Prompt'}</span>
+                  <span>{copiedPrompt ? 'Copied!' : 'Copy Setup Prompt'}</span>
                 </button>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#535966] px-1">
                 <span>
-                  Sudah otomatis berisi token baru dan endpoint <code className="font-mono text-[#1A1C21]">{liveOrigin}</code> (siap tempel tanpa edit manual).
+                  Already contains the new token and the endpoint <code className="font-mono text-[#1A1C21]">{liveOrigin}</code>, ready to paste.
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowPromptPreview((prev) => !prev)}
                   className="text-[#006BB4] hover:underline font-medium shrink-0 cursor-pointer"
                 >
-                  {showPromptPreview ? 'Sembunyikan prompt' : 'Lihat isi prompt'}
+                  {showPromptPreview ? 'Hide prompt' : 'Show prompt'}
                 </button>
               </div>
 
@@ -895,7 +895,7 @@ export function ApiKeysView() {
                 }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -904,7 +904,7 @@ export function ApiKeysView() {
                 className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#006BB4] hover:bg-[#00538C] transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {rotatingId === rotateTarget.id ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
-                <span>Rotate Kunci</span>
+                <span>Rotate key</span>
               </button>
             </>
           }
@@ -912,8 +912,8 @@ export function ApiKeysView() {
           <div className="space-y-3">
             {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <p className="text-[12px] text-[#535966] leading-relaxed">
-              Apakah Anda yakin ingin memutar (rotate) API Key{' '}
-              <strong className="text-[#1A1C21] font-mono">{rotateTarget.name}</strong>? Token lama akan langsung dicabut dan digantikan token baru dengan nama serta scope yang sama.
+              Rotate the API key{' '}
+              <strong className="text-[#1A1C21] font-mono">{rotateTarget.name}</strong>? The old token stops working immediately and is replaced by a new one with the same name and scopes.
             </p>
           </div>
         </WuiModal>
@@ -925,7 +925,7 @@ export function ApiKeysView() {
           title={
             <>
               <WuiIcon type="alert" size="m" className="text-[#BD271E]" />
-              <span>Cabut API Key</span>
+              <span>Revoke API key</span>
             </>
           }
           onClose={() => {
@@ -942,7 +942,7 @@ export function ApiKeysView() {
                 }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -951,7 +951,7 @@ export function ApiKeysView() {
                 className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#BD271E] hover:bg-[#9E1F18] transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {revokingId === revokeTarget.id ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
-                <span>Cabut Kunci</span>
+                <span>Revoke key</span>
               </button>
             </>
           }
@@ -959,8 +959,8 @@ export function ApiKeysView() {
           <div className="space-y-3">
             {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <p className="text-[12px] text-[#535966] leading-relaxed">
-              Apakah Anda yakin ingin mencabut (revoke) API Key{' '}
-              <strong className="text-[#1A1C21] font-mono">{revokeTarget.name}</strong>? Akses mesin atau agen yang menggunakan token ini akan langsung terputus dan key dihapus dari daftar aktif. Tindakan ini tidak dapat dibatalkan.
+              Revoke the API key{' '}
+              <strong className="text-[#1A1C21] font-mono">{revokeTarget.name}</strong>? Any machine or agent using this token loses access immediately, and the key is removed from the active list. This cannot be undone.
             </p>
           </div>
         </WuiModal>

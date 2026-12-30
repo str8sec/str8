@@ -144,7 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         const errMsg =
           (data && typeof data.error === 'string' && data.error) ||
-          `Sesi server gagal ditutup (HTTP ${res.status}). Silakan coba keluar lagi.`;
+          `Could not close the server session (HTTP ${res.status}). Try signing out again.`;
         setLogoutError(errMsg);
         setLoading(false);
         return;
@@ -161,8 +161,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       const errMsg =
         err instanceof Error && err.message
-          ? `Gagal menutup sesi di server: ${err.message}`
-          : 'Gagal menghubungi server untuk menutup sesi. Sesi lokal masih aktif.';
+          ? `Could not close the server session: ${err.message}`
+          : 'Could not reach the server to close the session. You are still signed in here.';
       setLogoutError(errMsg);
       setLoading(false);
     }
@@ -220,13 +220,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     >
       {logoutError && (
         <div className="fixed top-3 right-4 z-[60] max-w-md shadow-[0_6px_20px_rgba(0,0,0,0.14)]">
-          <WuiCallOut tone="danger" title="Gagal Keluar dari Sesi">
+          <WuiCallOut tone="danger" title="Could not sign out">
             <div className="flex items-start justify-between gap-3">
               <span>{logoutError}</span>
               <button
                 type="button"
                 onClick={() => setLogoutError(null)}
-                aria-label="Tutup peringatan logout"
+                aria-label="Close sign-out warning"
                 className="text-[#535966] hover:text-[#1A1C21] shrink-0 cursor-pointer"
               >
                 <WuiIcon type="cross" size="s" />
@@ -306,12 +306,12 @@ function MfaVerifyForm({
         error?: string;
       };
       if (!res.ok || !data.success) {
-        setError(data.error || `Verifikasi gagal (HTTP ${res.status})`);
+        setError(data.error || `Verification failed (HTTP ${res.status})`);
         return;
       }
       await onSuccess(data.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghubungi server');
+      setError(err instanceof Error ? err.message : 'Could not reach the server');
     } finally {
       setSubmitting(false);
     }
@@ -323,7 +323,7 @@ function MfaVerifyForm({
 
       <div>
         <label className="block text-[12px] font-medium text-[#1A1C21] mb-1.5">
-          {useRecovery ? 'Recovery code' : 'Kode autentikator (6 digit)'}
+          {useRecovery ? 'Recovery code' : 'Authenticator code (6 digits)'}
         </label>
         <div className="flex items-center h-10 bg-white border border-[#D3DAE6] rounded-[4px] focus-within:border-[#3595F9] transition-colors">
           <span className="pl-3 pr-2 text-[#69707D] flex items-center">
@@ -352,7 +352,7 @@ function MfaVerifyForm({
         disabled={submitting || (useRecovery ? code.trim().length < 8 : code.trim().length !== 6)}
         className="w-full h-9 px-4 text-[13px] font-medium text-white bg-[#3595F9] hover:bg-[#2282EA] disabled:bg-[#82B9FA] disabled:cursor-not-allowed rounded-[4px] transition-colors cursor-pointer"
       >
-        {submitting ? 'Memverifikasi...' : 'Verifikasi'}
+        {submitting ? 'Verifying...' : 'Verify'}
       </button>
 
       <div className="flex items-center justify-between text-[12px]">
@@ -365,7 +365,7 @@ function MfaVerifyForm({
           }}
           className="text-[#2580E8] hover:underline cursor-pointer"
         >
-          {useRecovery ? 'Pakai kode autentikator' : 'Pakai recovery code'}
+          {useRecovery ? 'Use an authenticator code' : 'Use a recovery code'}
         </button>
         <button
           type="button"
@@ -385,16 +385,16 @@ export function MfaChallengeGate() {
 
   return (
     <AuthGateShell
-      title="Verifikasi dua langkah"
+      title="Two-step verification"
       description={
         <>
-          Masukkan kode 6-digit dari aplikasi Authenticator untuk{' '}
+          Enter the 6-digit code from your authenticator app for{' '}
           <span className="font-medium text-[#1A1C21]">{identityLabel}</span>.
         </>
       }
     >
       <MfaVerifyForm
-        secondaryActionLabel="Keluar"
+        secondaryActionLabel="Sign out"
         onSecondaryAction={logout}
         onSuccess={async (verifiedUser) => {
           if (verifiedUser) setAuthenticatedUser(verifiedUser);
@@ -432,12 +432,12 @@ export function LoginGate() {
         error?: string;
       };
       if (!res.ok || !data.success || !data.user) {
-        setError(data.error || `Login gagal (HTTP ${res.status})`);
+        setError(data.error || `Sign-in failed (HTTP ${res.status})`);
         return;
       }
       if (data.mfa_required) {
         if (!data.mfa_token) {
-          setError('Tantangan verifikasi dua langkah tidak lengkap (mfa_token tidak tersedia). Silakan coba login ulang.');
+          setError('The two-step verification challenge is incomplete (no mfa_token). Sign in again.');
           return;
         }
         setMfaChallenge({ token: data.mfa_token, user: data.user });
@@ -446,7 +446,7 @@ export function LoginGate() {
       setAuthenticatedUser(data.user);
       await refreshAuth();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghubungi server autentikasi');
+      setError(err instanceof Error ? err.message : 'Could not reach the authentication server');
     } finally {
       setSubmitting(false);
     }
@@ -454,11 +454,11 @@ export function LoginGate() {
 
   return (
     <AuthGateShell
-      title={mfaChallenge ? 'Verifikasi dua langkah' : undefined}
+      title={mfaChallenge ? 'Two-step verification' : undefined}
       description={
         mfaChallenge ? (
           <>
-            Masukkan kode 6-digit dari aplikasi Authenticator untuk{' '}
+            Enter the 6-digit code from your authenticator app for{' '}
             <span className="font-medium text-[#1A1C21]">
               {mfaChallenge.user.email || mfaChallenge.user.username}
             </span>
@@ -470,7 +470,7 @@ export function LoginGate() {
       {mfaChallenge ? (
         <MfaVerifyForm
           mfaToken={mfaChallenge.token}
-          secondaryActionLabel="Kembali"
+          secondaryActionLabel="Back"
           onSecondaryAction={() => {
             setMfaChallenge(null);
             setPassword('');
@@ -516,7 +516,7 @@ export function LoginGate() {
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
               className="h-full px-3 bg-[#F3F6FA] hover:bg-[#E7ECF4] border-l border-[#D3DAE6] text-[#2580E8] flex items-center justify-center transition-colors cursor-pointer"
             >
               <WuiIcon type={showPassword ? 'eyeClosed' : 'eye'} size="s" />
@@ -527,7 +527,7 @@ export function LoginGate() {
             disabled={submitting}
             className="w-full h-9 px-4 text-[13px] font-medium text-white bg-[#3595F9] hover:bg-[#2282EA] disabled:bg-[#82B9FA] disabled:cursor-not-allowed rounded-[4px] transition-colors cursor-pointer"
           >
-            {submitting ? 'Memverifikasi...' : 'Log in'}
+            {submitting ? 'Signing in...' : 'Log in'}
           </button>
         </form>
       )}
@@ -551,15 +551,15 @@ export function FirstRunSetupGate() {
     setError(null);
     const trimmedUsername = username.trim();
     if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(trimmedUsername)) {
-      setError('Username harus 3 sampai 32 karakter (huruf, angka, titik, garis bawah, atau tanda hubung)');
+      setError('The username must be 3 to 32 characters (letters, numbers, dots, underscores or hyphens)');
       return;
     }
     if (password.trim().length < 8) {
-      setError('Password minimal 8 karakter (tidak boleh hanya spasi)');
+      setError('The password must be at least 8 characters and cannot be only spaces');
       return;
     }
     if (password !== confirmPassword) {
-      setError('Konfirmasi password tidak cocok');
+      setError('The passwords do not match');
       return;
     }
     setSubmitting(true);
@@ -580,13 +580,13 @@ export function FirstRunSetupGate() {
         error?: string;
       };
       if (!res.ok || !data.success || !data.user) {
-        setError(data.error || `Gagal membuat akun admin awal (HTTP ${res.status})`);
+        setError(data.error || `Could not create the first admin account (HTTP ${res.status})`);
         return;
       }
       setAuthenticatedUser(data.user);
       await refreshAuth();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghubungi server autentikasi');
+      setError(err instanceof Error ? err.message : 'Could not reach the authentication server');
     } finally {
       setSubmitting(false);
     }
@@ -594,13 +594,13 @@ export function FirstRunSetupGate() {
 
   return (
     <AuthGateShell
-      title="Buat Akun Admin Pertama"
-      description="Belum ada akun terdaftar. Buat akun Administrator untuk mulai mengelola str8 Control Plane."
+      title="Create the first admin account"
+      description="No accounts yet. Create an administrator account to start using str8."
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
         {error && <WuiCallOut tone="danger">{error}</WuiCallOut>}
         <div>
-          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Nama Lengkap</label>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Full name</label>
           <input
             type="text"
             placeholder="str8 Administrator"
@@ -610,7 +610,7 @@ export function FirstRunSetupGate() {
           />
         </div>
         <div>
-          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Username Admin</label>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Admin username</label>
           <input
             type="text"
             required
@@ -625,7 +625,7 @@ export function FirstRunSetupGate() {
           />
         </div>
         <div>
-          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Email (opsional)</label>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Email (optional)</label>
           <input
             type="email"
             autoComplete="email"
@@ -636,14 +636,14 @@ export function FirstRunSetupGate() {
           />
         </div>
         <div>
-          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Password (min. 8 karakter)</label>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Password (at least 8 characters)</label>
           <div className="flex items-center h-9 bg-white border border-[#D3DAE6] rounded-[4px] focus-within:border-[#3595F9] overflow-hidden">
             <input
               type={showPassword ? 'text' : 'password'}
               required
               minLength={8}
               autoComplete="new-password"
-              placeholder="Minimal 8 karakter"
+              placeholder="At least 8 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full h-full px-3 text-[13px] bg-transparent focus:outline-none"
@@ -651,7 +651,7 @@ export function FirstRunSetupGate() {
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
               className="h-full px-3 bg-[#F3F6FA] hover:bg-[#E7ECF4] border-l border-[#D3DAE6] text-[#2580E8] flex items-center justify-center cursor-pointer"
             >
               <WuiIcon type={showPassword ? 'eyeClosed' : 'eye'} size="s" />
@@ -659,13 +659,13 @@ export function FirstRunSetupGate() {
           </div>
         </div>
         <div>
-          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Konfirmasi Password</label>
+          <label className="block text-[12px] font-medium text-[#1A1C21] mb-1">Confirm password</label>
           <input
             type={showPassword ? 'text' : 'password'}
             required
             minLength={8}
             autoComplete="new-password"
-            placeholder="Ulangi password"
+            placeholder="Repeat the password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             className="w-full h-9 px-3 text-[13px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#3595F9]"
@@ -676,7 +676,7 @@ export function FirstRunSetupGate() {
           disabled={submitting}
           className="w-full h-9 px-4 text-[13px] font-medium text-white bg-[#3595F9] hover:bg-[#2282EA] disabled:bg-[#82B9FA] disabled:cursor-not-allowed rounded-[4px] transition-colors cursor-pointer"
         >
-          {submitting ? 'Menyimpan...' : 'Buat Akun Admin & Masuk'}
+          {submitting ? 'Saving...' : 'Create admin account and sign in'}
         </button>
       </form>
     </AuthGateShell>

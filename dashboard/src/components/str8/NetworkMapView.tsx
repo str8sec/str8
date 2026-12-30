@@ -139,7 +139,7 @@ export function NetworkMapView({
       out.push({ id: 'active', title: 'Active endpoints (connected)', tone: 'success', items: activeItems });
     }
     if (offlineItems.length > 0) {
-      out.push({ id: 'disconnected', title: 'Disconnected Endpoints (Butuh Atensi)', tone: 'danger', items: offlineItems });
+      out.push({ id: 'disconnected', title: 'Disconnected endpoints (need attention)', tone: 'danger', items: offlineItems });
     }
     return out;
   }, [filtered, groupMode]);
@@ -370,7 +370,7 @@ export function NetworkMapView({
           <select
             value={groupMode}
             onChange={(e) => setGroupMode(e.target.value as GroupMode)}
-            aria-label="Pengelompokan node endpoint"
+            aria-label="Group endpoints by"
             className="h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] text-[#1A1C21] outline-none focus:border-[#006BB4]"
           >
             <option value="status">Group by: connection status</option>

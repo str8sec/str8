@@ -481,7 +481,7 @@ export function AgentDeploymentView({
                 <span className="font-semibold text-[#1A1C21]">{selectedReq.hostname}</span>
               </div>
               <div>
-                <span className="text-[#69707D]">Sistem Operasi: </span>
+                <span className="text-[#69707D]">Operating system: </span>
                 <span className="font-semibold text-[#1A1C21]">
                   {selectedReq.os} ({selectedReq.arch})
                 </span>

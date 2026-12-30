@@ -23,15 +23,15 @@ export async function POST(request: Request): Promise<Response> {
     upstreamAuth = `Bearer ${m2mKey}`;
   } else {
     if (!originAllowed(request)) {
-      return errorResponse("Origin tidak diizinkan", 403);
+      return errorResponse("Origin not allowed", 403);
     }
     const user = await resolveAuthorizedSession(request);
     if (!user) {
-      return errorResponse("Login dashboard diperlukan", 401);
+      return errorResponse("Sign in to the dashboard first", 401);
     }
     const commandToken = process.env.FLEET_COMMAND_TOKEN;
     if (!commandToken) {
-      return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+      return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
     }
     upstreamAuth = `Bearer ${commandToken}`;
   }
@@ -39,7 +39,7 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   if (typeof parsed.data !== "object" || parsed.data === null || Array.isArray(parsed.data)) {
-    return errorResponse("Body harus berupa JSON object", 400);
+    return errorResponse("The body must be a JSON object", 400);
   }
 
   try {
@@ -56,12 +56,12 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend vt-cache tidak valid", 502);
+      return errorResponse("Invalid response from the vt-cache backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return errorResponse(
-      `Gagal menghubungi backend vt-cache: ${err instanceof Error ? err.message : String(err)}`,
+      `Could not reach the vt-cache backend: ${err instanceof Error ? err.message : String(err)}`,
       502,
     );
   }

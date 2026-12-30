@@ -156,7 +156,7 @@ export function SettingsView({
       ? {
           name: 'str8 Native Indexer (soar-indexer-rs)',
           category: 'storage',
-          role: 'Penyimpanan event SQLite/FTS5 terpusat, pencarian DSL OpenSearch & analitik MITRE ATT&CK',
+          role: 'Central SQLite/FTS5 event storage, OpenSearch DSL search and MITRE ATT&CK analytics',
           ...resolveMem(['soar-indexer', 'soar-indexer-rs']),
           status: indexerOk ? 'Online' : 'Offline',
           isOk: indexerOk,
@@ -165,7 +165,7 @@ export function SettingsView({
       : {
           name: 'Legacy OpenSearch Indexer',
           category: 'storage',
-          role: 'Penyimpanan event terpusat, pengindeksan telemetri FIM & audit log riwayat',
+          role: 'Central event storage, FIM telemetry index and audit log history',
           ...resolveMem(['single-node-wazuh.indexer-1', 'wazuh.indexer']),
           status: health?.wazuh_api ? 'Online' : 'Offline',
           isOk: !!health?.wazuh_api,
@@ -175,7 +175,7 @@ export function SettingsView({
       ? {
           name: 'str8 Health Monitor & Callback Daemon',
           category: 'core',
-          role: 'Pemantau kesehatan layanan 30s, collector telemetry host, dan poller aksi Telegram HITL',
+          role: '30 s service health checks, host telemetry collector and Telegram approval poller',
           ...resolveMem(['health-monitor', 'tg-callback-poller']),
           status: online ? 'Online' : 'Offline',
           isOk: online,
@@ -184,16 +184,16 @@ export function SettingsView({
       : {
           name: 'Legacy Analysisd Core',
           category: 'core',
-          role: 'Mesin korelasi aturan Sysmon, decoder rantai proses, dan trigger Active Response',
+          role: 'Sysmon rule correlation, process chain decoding and Active Response triggers',
           ...resolveMem(['single-node-wazuh.manager-1', 'wazuh.manager']),
           status: health?.wazuh_api ? 'Online' : 'Offline',
           isOk: !!health?.wazuh_api,
           port: ':1514, :55000',
         },
     {
-      name: isSoarFlow ? 'soar-flow Orchestrator (Rust)' : 'n8n Orchestrator (Otak SOAR)',
+      name: isSoarFlow ? 'soar-flow Orchestrator (Rust)' : 'n8n Orchestrator',
       category: 'orchestration',
-      role: 'Eksekusi playbook insiden, evaluasi matriks otonomi, koroborasi VT/MB, dan callback Telegram',
+      role: 'Runs incident playbooks, autonomy rules, VT/MB lookups and Telegram callbacks',
       ...resolveMem(isSoarFlow ? ['soar-flow'] : ['n8n']),
       status: health?.n8n ? 'Online' : 'Offline',
       isOk: !!health?.n8n,
@@ -202,7 +202,7 @@ export function SettingsView({
     {
       name: 'Fleet Web Dashboard (Next.js Standalone)',
       category: 'core',
-      role: 'Antarmuka komando pusat armada, session security gate 2FA, dan integrasi MCP',
+      role: 'Fleet web console, 2FA session security and MCP integration',
       ...resolveMem(['fleet-dashboard']),
       status: online ? 'Online' : 'Offline',
       isOk: online,
@@ -211,7 +211,7 @@ export function SettingsView({
     {
       name: 'Fleet Monitor & M2M API Engine',
       category: 'microservice',
-      role: 'Control plane API, sinkronisasi cache VT/MB server-side, dan SQLite API Key auth',
+      role: 'Control plane API, server-side VT/MB cache and SQLite API key auth',
       ...resolveMem(['fleet-monitor']),
       status: online ? 'Online' : 'Offline',
       isOk: online,
@@ -220,7 +220,7 @@ export function SettingsView({
     {
       name: 'MISP Threat Intel Cache & OSINT Sync',
       category: 'microservice',
-      role: 'Penyedia indeks indikator kompromi lokal dari feed CIRCL OSINT tanpa kuota',
+      role: 'Local indicator index from the CIRCL OSINT feed, with no quota',
       ...resolveMem(['misp-index']),
       status: health?.misp ? 'Online' : 'Offline',
       isOk: !!health?.misp,
@@ -229,7 +229,7 @@ export function SettingsView({
     {
       name: 'Telegram Decision & Health Loggers',
       category: 'microservice',
-      role: 'Registry keputusan HITL, audit trail analis ber-SLA 15m, dan self-aware health checker',
+      role: 'Approval records, analyst audit trail with a 15 min SLA and self health checks',
       ...resolveMem(['alert-log']),
       status: health?.alert_log ? 'Online' : 'Offline',
       isOk: !!health?.alert_log,
@@ -243,10 +243,10 @@ export function SettingsView({
       category: 'ai',
       role:
         userRole === 'viewer'
-          ? 'Triage kontekstual dinamis (konfigurasi dikelola oleh Administrator)'
+          ? 'AI triage (settings are managed by an administrator)'
           : activeAi.fallback_enabled
-            ? `Triage kontekstual dinamis (Fallback: ${activeAi.fallback_model})`
-            : 'Triage kontekstual dinamis (Fallback nonaktif)',
+            ? `AI triage (fallback: ${activeAi.fallback_model})`
+            : 'AI triage (fallback off)',
       memory: 'Offloaded API',
       memPercent: '-',
       hasLiveMem: false,
@@ -338,7 +338,7 @@ export function SettingsView({
           }`}
         >
           <WuiIcon type="securityApp" size="s" className="ouiIcon--mono" />
-          <span>Keamanan Akun &amp; MFA</span>
+          <span>Account security and MFA</span>
         </button>
       </div>
 
@@ -393,16 +393,16 @@ export function SettingsView({
               <div className="text-[14px] font-semibold text-[#1A1C21] mt-1.5">
                 Hash-Only JSON (&lt;2 KB)
               </div>
-              <div className="text-[11px] text-[#69707D] mt-0.5">Tanpa kirim berkas utuh</div>
+              <div className="text-[11px] text-[#69707D] mt-0.5">Whole files are never sent</div>
             </div>
           </div>
 
           {/* Rincian Komponen Arsitektur Utama */}
           <WuiPanel
-            title="Rincian Komponen Arsitektur Utama (Status &amp; Konsumsi Memori)"
+            title="Main components (status and memory use)"
             right={
               <span className="text-[11px] font-mono text-[#535966]">
-                {components.length} layanan
+                {components.length} services
               </span>
             }
             bodyClassName="p-0"
@@ -411,11 +411,11 @@ export function SettingsView({
               <table className="w-full text-left text-[12px]">
                 <thead>
                   <tr className="text-[#535966] text-[12px] font-semibold border-b border-[#D3DAE6]">
-                    <th className="py-2.5 px-4">Komponen &amp; Peran</th>
-                    <th className="py-2.5 px-3">Port / Jalur</th>
-                    <th className="py-2.5 px-3">Beban Memori</th>
-                    <th className="py-2.5 px-3">Rasio Limit</th>
-                    <th className="py-2.5 px-4 w-px whitespace-nowrap text-left">Status Operasional</th>
+                    <th className="py-2.5 px-4">Component and role</th>
+                    <th className="py-2.5 px-3">Port / path</th>
+                    <th className="py-2.5 px-3">Memory use</th>
+                    <th className="py-2.5 px-3">Share of limit</th>
+                    <th className="py-2.5 px-4 w-px whitespace-nowrap text-left">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E9EDF3]">
@@ -467,7 +467,7 @@ export function SettingsView({
                 <div>
                   <div className="text-[13px] font-medium text-[#1A1C21]">Refresh interval</div>
                   <div className="text-[12px] text-[#535966]">
-                    Seberapa sering dashboard menarik data fleet
+                    How often the dashboard refreshes fleet data
                   </div>
                 </div>
                 <select
@@ -475,9 +475,9 @@ export function SettingsView({
                   onChange={(e) => onRefreshMsChange(Number(e.target.value))}
                   className="h-8 px-2.5 rounded-[4px] border border-[#D3DAE6] text-[12px] bg-white cursor-pointer focus:outline-none focus:border-[#006BB4]"
                 >
-                  <option value={5000}>5 detik</option>
-                  <option value={10000}>10 detik</option>
-                  <option value={30000}>30 detik</option>
+                  <option value={5000}>5 seconds</option>
+                  <option value={10000}>10 seconds</option>
+                  <option value={30000}>30 seconds</option>
                 </select>
               </div>
             </WuiPanel>
@@ -501,7 +501,7 @@ export function SettingsView({
                     <span className="font-medium text-[#1A1C21]">Backend fleet</span>
                   </div>
                   <span className="text-[#535966] font-mono text-[11.5px]">
-                    {online ? 'Terjangkau (:8080)' : 'Tidak terjangkau'}
+                    {online ? 'Reachable (:8080)' : 'Not reachable'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
@@ -511,7 +511,7 @@ export function SettingsView({
                     ) : (
                       <WuiIcon type="alert" size="m" className="text-[#935E00]" />
                     )}
-                    <span className="font-medium text-[#1A1C21]">Agent aktif</span>
+                    <span className="font-medium text-[#1A1C21]">Active agents</span>
                   </div>
                   <span className="text-[#535966] font-mono tabular-nums text-[11.5px]">
                     {stats.active}/{stats.total} endpoint ({stats.rust} Rust)
@@ -524,7 +524,7 @@ export function SettingsView({
                     ) : (
                       <WuiIcon type="crossInCircleFilled" size="m" className="text-[#BD271E]" />
                     )}
-                    <span className="font-medium text-[#1A1C21]">Event tercatat (24h)</span>
+                    <span className="font-medium text-[#1A1C21]">Events recorded (24h)</span>
                   </div>
                   <span className="text-[#535966] font-mono tabular-nums text-[11.5px]">
                     {stats.events_total?.toLocaleString('en-US') || 0} (24h) /{' '}
@@ -532,7 +532,7 @@ export function SettingsView({
                   </span>
                 </div>
                 <div className="pt-2 text-[11.5px] text-[#535966]">
-                  Update terakhir: <span className="font-mono">{generatedAt ? formatTimestamp(generatedAt) : '-'}</span>
+                  Last update: <span className="font-mono">{generatedAt ? formatTimestamp(generatedAt) : '-'}</span>
                 </div>
               </div>
             </WuiPanel>

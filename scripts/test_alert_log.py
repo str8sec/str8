@@ -232,7 +232,7 @@ class TestAlertLog(unittest.TestCase):
             self.auth,
         )
         self.assertEqual(code, 400)
-        self.assertIn("kedaluwarsa", body.get("error", ""))
+        self.assertIn("expired", body.get("error", ""))
 
     def test_info_and_non_hitl_never_enter_pending_or_sla(self):
         # 1) Event INFO (bahkan bila dikirim hitl=True) dipaksa non-HITL / observed

@@ -26,7 +26,7 @@ interface AgentsManagementProps {
   onTabChange?: (tab: AgentsTabId, viewMode: AgentsViewMode) => void;
   /** Buka view Settings (opsional; tombol gear disembunyikan bila tak ada). */
   onOpenSettings?: () => void;
-  /** Muat ulang snapshot fleet (poll /api/fleet + /api/events). */
+  /** Refresh snapshot fleet (poll /api/fleet + /api/events). */
   onRefresh?: () => void;
   /** Buka portal pemasangan & persetujuan agent (opsional, default pindah ke tab Deploy). */
   onOpenDeployment?: () => void;

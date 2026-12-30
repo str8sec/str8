@@ -15,12 +15,12 @@ function errorResponse(message: string, status: number): Response {
 
 export async function GET(request: Request): Promise<Response> {
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin" && user.role !== "analyst") {
-    return errorResponse("Akses ditolak: Hanya Admin dan Analyst yang dapat melihat antrean instalasi", 403);
+    return errorResponse("Access denied: only admins and analysts can view the install queue", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   const url = new URL(request.url);
   const statusFilter = url.searchParams.get("status") || "";
@@ -35,34 +35,34 @@ export async function GET(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend enrollment tidak valid", 502);
+      return errorResponse("Invalid response from the enrollment backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not reach the fleet backend: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!originAllowed(request)) return errorResponse("Origin tidak diizinkan", 403);
+  if (!originAllowed(request)) return errorResponse("Origin not allowed", 403);
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin") {
-    return errorResponse("Akses ditolak: Hanya role 'admin' yang dapat menyetujui/menolak pendaftaran agent", 403);
+    return errorResponse("Access denied: only admins can approve or reject agent enrollment", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   if (typeof parsed.data !== "object" || parsed.data === null || Array.isArray(parsed.data)) {
-    return errorResponse("Body harus berupa object JSON", 400);
+    return errorResponse("The body must be a JSON object", 400);
   }
 
   const payload = parsed.data as Record<string, unknown>;
   const action = payload.action;
   if (action !== "approve" && action !== "reject" && action !== "revoke" && action !== "rotate") {
-    return errorResponse("Action harus bernilai 'approve', 'reject', 'revoke', atau 'rotate'", 400);
+    return errorResponse("Action must be 'approve', 'reject', 'revoke' or 'rotate'", 400);
   }
 
   const upstreamPathMap: Record<string, string> = {
@@ -94,10 +94,10 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend enrollment tidak valid", 502);
+      return errorResponse("Invalid response from the enrollment backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal memproses permohonan ke backend: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not process the request: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }
