@@ -6,14 +6,14 @@ export const runtime = "nodejs";
 export async function GET(request: Request): Promise<Response> {
   const user = await resolveAuthorizedSession(request);
   if (!user) {
-    return Response.json({ error: "Login dashboard diperlukan" }, { status: 401 });
+    return Response.json({ error: "Sign in to the dashboard first" }, { status: 401 });
   }
   if (user.role !== "admin" && user.role !== "analyst") {
-    return Response.json({ error: "Akses ditolak: Hanya Admin dan Analyst yang dapat melihat Audit Trail" }, { status: 403 });
+    return Response.json({ error: "Access denied: only admins and analysts can view the audit trail" }, { status: 403 });
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
   if (!commandToken) {
-    return Response.json({ error: "FLEET_COMMAND_TOKEN belum dikonfigurasi" }, { status: 503 });
+    return Response.json({ error: "FLEET_COMMAND_TOKEN is not configured" }, { status: 503 });
   }
   const url = new URL(request.url);
   const qs = url.searchParams.toString();
@@ -29,12 +29,12 @@ export async function GET(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return Response.json({ error: "Respons backend audit tidak valid" }, { status: 502 });
+      return Response.json({ error: "Invalid response from the audit backend" }, { status: 502 });
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return Response.json(
-      { error: `Gagal memuat audit log: ${err instanceof Error ? err.message : String(err)}` },
+      { error: `Could not load the audit log: ${err instanceof Error ? err.message : String(err)}` },
       { status: 502 },
     );
   }

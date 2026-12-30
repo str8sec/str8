@@ -26,12 +26,12 @@ function errorResponse(message: string, status: number): Response {
 
 export async function POST(request: Request): Promise<Response> {
   if (!originAllowed(request)) {
-    return errorResponse("origin tidak diizinkan", 403);
+    return errorResponse("origin not allowed", 403);
   }
 
   const expectedSecret = process.env.DASHBOARD_LOGIN_TOKEN ?? "";
   if (!validLoginToken(expectedSecret)) {
-    return errorResponse("dashboard auth belum dikonfigurasi di server", 503);
+    return errorResponse("dashboard authentication is not configured on the server", 503);
   }
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
@@ -48,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
     typeof (body as { username?: unknown }).username !== "string" ||
     typeof (body as { password?: unknown }).password !== "string"
   ) {
-    return errorResponse("Username dan password wajib diisi", 400);
+    return errorResponse("Username and password are required", 400);
   }
 
   const username = (body as { username: string }).username.trim();
@@ -58,14 +58,14 @@ export async function POST(request: Request): Promise<Response> {
   const rl = loginLimiter.check(rlKey);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Terlalu banyak percobaan login gagal. Coba lagi nanti." },
+      { error: "Too many failed sign-ins. Try again later." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSecs) } },
     );
   }
 
   const commandToken = process.env.FLEET_COMMAND_TOKEN ?? "";
   if (!commandToken) {
-    return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+    return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
   }
 
   const upstreamUrl = `${fleetBaseUrl()}/api/auth/login`;
@@ -96,12 +96,12 @@ export async function POST(request: Request): Promise<Response> {
       };
     }>(upstream);
     if (!parsedRes.ok) {
-      return errorResponse("Respons backend login tidak valid", 502);
+      return errorResponse("Invalid response from the sign-in backend", 502);
     }
     const resData = parsedRes.data;
     if (!upstream.ok || !resData.success || !resData.user) {
       loginLimiter.recordFailure(rlKey);
-      return errorResponse(resData.error || "Username atau password salah", upstream.status === 429 ? 429 : 401);
+      return errorResponse(resData.error || "Wrong username or password", upstream.status === 429 ? 429 : 401);
     }
 
     loginLimiter.clear(rlKey);
@@ -144,6 +144,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return errorResponse(`Gagal memverifikasi kredensial ke backend fleet: ${msg}`, 502);
+    return errorResponse(`Could not verify the credentials with the fleet backend: ${msg}`, 502);
   }
 }

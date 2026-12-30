@@ -115,15 +115,15 @@ export function CommandQueueHistoryPanel({
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
               (r.status === 401
-                ? 'Sesi berakhir. Silakan muat ulang atau login kembali untuk melihat riwayat command.'
-                : 'Akses ditolak untuk melihat riwayat command queue.')
+                ? 'Your session has expired. Refresh or sign in again to see the command history.'
+                : 'You do not have access to the command history.')
           );
           return;
         }
         if (!r.ok || !d) {
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
-              `Gagal memuat riwayat command queue (HTTP ${r.status}).`
+              `Could not load the command history (HTTP ${r.status}).`
           );
           return;
         }
@@ -136,8 +136,8 @@ export function CommandQueueHistoryPanel({
         if (controller.signal.aborted) return;
         setLoadError(
           err instanceof Error && err.message
-            ? `Gagal memuat riwayat command: ${err.message}`
-            : 'Tidak dapat menghubungi endpoint command queue.'
+            ? `Could not load the command history: ${err.message}`
+            : 'Could not reach the command queue endpoint.'
         );
       })
       .finally(() => {
@@ -190,10 +190,10 @@ export function CommandQueueHistoryPanel({
           <select
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            aria-label="Filter aksi command"
+            aria-label="Filter by command action"
             className="h-7 px-2 rounded-[4px] border border-[#D3DAE6] bg-white text-[11px] text-[#343741] focus:outline-none focus:border-[#006BB4] cursor-pointer"
           >
-            <option value="all">Semua Aksi</option>
+            <option value="all">All actions</option>
             <option value="quarantine">Quarantine</option>
             <option value="restore">Restore</option>
             <option value="sinkhole">Sinkhole</option>
@@ -205,7 +205,7 @@ export function CommandQueueHistoryPanel({
             onClick={() => load(true)}
             className="px-2.5 py-1 rounded-[4px] border border-[#D3DAE6] text-[11px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
           >
-            Muat ulang
+            Refresh
           </button>
         </div>
       </div>
@@ -216,27 +216,27 @@ export function CommandQueueHistoryPanel({
         <table className="w-full text-left text-[11.5px]">
           <thead>
             <tr className="border-b border-[#D3DAE6] bg-[#FAFBFD] text-[#535966] font-semibold">
-              <th className="py-2 px-3">Waktu</th>
+              <th className="py-2 px-3">Time</th>
               <th className="py-2 px-3">Command ID</th>
               {!agentIdFilter && <th className="py-2 px-3">Agent</th>}
-              <th className="py-2 px-3">Aksi</th>
+              <th className="py-2 px-3">Action</th>
               <th className="py-2 px-3">Target</th>
               <th className="py-2 px-3">Status ACK</th>
-              <th className="py-2 px-3">Oleh</th>
-              <th className="py-2 px-3">Output / Detail Eksekusi</th>
+              <th className="py-2 px-3">By</th>
+              <th className="py-2 px-3">Output / details</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EBEFF5]">
             {loading && commands.length === 0 ? (
               <tr>
                 <td colSpan={tableColSpan} className="py-6 text-center text-[#8A94A6]">
-                  Memuat riwayat command queue...
+                  Loading command history...
                 </td>
               </tr>
             ) : commands.length === 0 ? (
               <tr>
                 <td colSpan={tableColSpan} className="py-6 text-center text-[#8A94A6]">
-                  Belum ada riwayat perintah Active Response untuk filter ini.
+                  No Active Response commands match this filter.
                 </td>
               </tr>
             ) : (
@@ -266,7 +266,7 @@ export function CommandQueueHistoryPanel({
                   </td>
                   <td className="py-2 px-3 text-[#5A626F]">{c.requested_by || '-'}</td>
                   <td className="py-2 px-3 font-mono text-[11px] text-[#535966] max-w-[280px] truncate" title={c.output || ''}>
-                    {c.output || (c.status === 'queued' ? 'Menunggu agent poll' : c.status === 'delivered' ? 'Sedang dieksekusi agent' : '-')}
+                    {c.output || (c.status === 'queued' ? 'Waiting for the agent to check in' : c.status === 'delivered' ? 'The agent is running it' : '-')}
                   </td>
                 </tr>
               ))
@@ -315,15 +315,15 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
               (r.status === 401
-                ? 'Sesi berakhir. Silakan login ulang untuk melihat Quarantine Vault.'
-                : 'Akses ditolak untuk melihat Quarantine Vault.')
+                ? 'Your session has expired. Sign in again to see the Quarantine Vault.'
+                : 'You do not have access to the Quarantine Vault.')
           );
           return;
         }
         if (!r.ok || !d) {
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
-              `Gagal memuat Quarantine Vault (HTTP ${r.status}).`
+              `Could not load the Quarantine Vault (HTTP ${r.status}).`
           );
           return;
         }
@@ -336,8 +336,8 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
         if (controller.signal.aborted) return;
         setLoadError(
           err instanceof Error && err.message
-            ? `Gagal memuat Quarantine Vault: ${err.message}`
-            : 'Tidak dapat menghubungi endpoint Quarantine Vault.'
+            ? `Could not load the Quarantine Vault: ${err.message}`
+            : 'Could not reach the Quarantine Vault endpoint.'
         );
       })
       .finally(() => {
@@ -380,7 +380,7 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
       setFeedback({
         key: rowKey,
         ok: true,
-        text: `Perintah pulihkan dikirim ke agent ${rec.agent_id} (${cmdStatus}).`,
+        text: `Restore command sent to agent ${rec.agent_id} (${cmdStatus}).`,
       });
       setTimeout(() => load(true), 2500);
     } catch (err) {
@@ -388,7 +388,7 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
       setFeedback({
         key: rowKey,
         ok: false,
-        text: err instanceof Error ? err.message : 'Gagal mengirim perintah restore.',
+        text: err instanceof Error ? err.message : 'Could not send the restore command.',
       });
     } finally {
       setRestoringKey(null);
@@ -413,11 +413,11 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari path berkas, agent ID, atau nama host..."
+            placeholder="Search file path, agent ID or host name..."
             className="w-full max-w-sm h-7 px-2.5 rounded-[4px] border border-[#D3DAE6] bg-white text-[11.5px] focus:outline-none focus:border-[#006BB4]"
           />
           <span className="text-[11px] text-[#535966] font-mono">
-            {visibleFiles.length} / {total} berkas aktif
+            {visibleFiles.length} / {total} active files
           </span>
         </div>
         <button
@@ -425,7 +425,7 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
           onClick={() => load(true)}
           className="px-2.5 py-1 rounded-[4px] border border-[#D3DAE6] text-[11px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
         >
-          Muat ulang
+          Refresh
         </button>
       </div>
 
@@ -447,25 +447,25 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
         <table className="w-full text-left text-[11.5px]">
           <thead>
             <tr className="border-b border-[#D3DAE6] bg-[#FAFBFD] text-[#535966] font-semibold">
-              <th className="py-2 px-3">Waktu Karantina</th>
+              <th className="py-2 px-3">Quarantined at</th>
               <th className="py-2 px-3">Agent</th>
-              <th className="py-2 px-3">Path Berkas</th>
+              <th className="py-2 px-3">File path</th>
               <th className="py-2 px-3">Command ID</th>
-              <th className="py-2 px-3">Output Eksekusi</th>
-              <th className="py-2 px-3 text-right">Aksi</th>
+              <th className="py-2 px-3">Output</th>
+              <th className="py-2 px-3 text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EBEFF5]">
             {loading && files.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-6 text-center text-[#8A94A6]">
-                  Memuat daftar berkas terkarantina...
+                  Loading quarantined files...
                 </td>
               </tr>
             ) : visibleFiles.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-6 text-center text-[#8A94A6]">
-                  Tidak ada berkas aktif dalam status terkarantina.
+                  No files are in quarantine.
                 </td>
               </tr>
             ) : (
@@ -497,7 +497,7 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
                           onClick={() => setRestoreTarget(f)}
                           className="text-[11px] font-medium text-[#006BB4] border border-[#B8D5E5] bg-[#F0F7FC] hover:bg-[#E1EFF8] px-2 py-0.5 rounded-[4px] disabled:opacity-50 cursor-pointer"
                         >
-                          {restoringKey === rowKey ? 'Mengirim...' : 'Pulihkan'}
+                          {restoringKey === rowKey ? 'Sending...' : 'Restore'}
                         </button>
                       ) : (
                         <span className="text-[#8A94A6]">-</span>
@@ -516,7 +516,7 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
           title={
             <>
               <WuiIcon type="alert" size="m" className="text-[#B25E09]" />
-              <span>Konfirmasi Pemulihan Berkas Karantina</span>
+              <span>Restore this quarantined file?</span>
             </>
           }
           onClose={() => {
@@ -530,7 +530,7 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
                 onClick={() => setRestoreTarget(null)}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer disabled:opacity-50"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -539,14 +539,14 @@ export function QuarantineVaultPanel({ canWrite = false }: { canWrite?: boolean 
                 className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#B25E09] hover:bg-[#914C07] transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {restoringKey ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
-                <span>Ya, Pulihkan Berkas</span>
+                <span>Restore file</span>
               </button>
             </>
           }
         >
           <div className="space-y-3 text-[12px] text-[#535966]">
             <WuiCallOut tone="warning">
-              Memulihkan berkas dari Quarantine Vault akan mengembalikan berkas tersebut ke lokasi aslinya di endpoint dan dapat kembali dieksekusi jika benar-benar berbahaya. Pastikan berkas ini telah terverifikasi sebagai false positive.
+              Restoring puts the file back in its original place on the endpoint. If it is malicious, it can run again. Make sure you have confirmed it is a false positive.
             </WuiCallOut>
             <div className="p-2.5 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] space-y-1 text-[#1A1C21]">
               <div>
@@ -613,8 +613,8 @@ export function AuditTrailPanel() {
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
               (r.status === 401
-                ? 'Sesi berakhir. Silakan login ulang untuk memverifikasi audit trail.'
-                : 'Akses ditolak untuk melihat audit trail.')
+                ? 'Your session has expired. Sign in again to verify the audit trail.'
+                : 'You do not have access to the audit trail.')
           );
           return;
         }
@@ -622,7 +622,7 @@ export function AuditTrailPanel() {
           setChainValid(null);
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
-              `Gagal memverifikasi audit trail (HTTP ${r.status}).`
+              `Could not verify the audit trail (HTTP ${r.status}).`
           );
           return;
         }
@@ -639,8 +639,8 @@ export function AuditTrailPanel() {
         setChainValid(null);
         setLoadError(
           err instanceof Error && err.message
-            ? `Gagal memuat audit trail: ${err.message}`
-            : 'Tidak dapat menghubungi server untuk verifikasi audit trail.'
+            ? `Could not load the audit trail: ${err.message}`
+            : 'Could not reach the server to verify the audit trail.'
         );
       })
       .finally(() => {
@@ -666,7 +666,7 @@ export function AuditTrailPanel() {
   return (
     <div className="space-y-4">
       {bannerState === 'error' ? (
-        <WuiCallOut tone="danger" title="Verifikasi Integritas Audit Trail Gagal">
+        <WuiCallOut tone="danger" title="Audit trail integrity check failed">
           {loadError}
         </WuiCallOut>
       ) : (
@@ -690,15 +690,15 @@ export function AuditTrailPanel() {
             <div>
               <div className="text-[13px] font-semibold text-[#1A1C21]">
                 {bannerState === 'loading'
-                  ? 'Memverifikasi Integritas Audit Trail (SHA-256 Hash Chain)...'
+                  ? 'Verifying audit trail integrity (SHA-256 hash chain)...'
                   : bannerState === 'valid'
-                    ? 'Integritas Audit Trail Terverifikasi (SHA-256 Hash Chain OK)'
-                    : `Peringatan Integritas: Rantai Hash Rusak pada Entri #${brokenAtId ?? '?'}`}
+                    ? 'Audit trail integrity verified (SHA-256 hash chain OK)'
+                    : `Integrity warning: hash chain broken at entry #${brokenAtId ?? '?'}`}
               </div>
               <div className="text-[11.5px] text-[#535966]">
                 {bannerState === 'loading'
-                  ? 'Menunggu hasil verifikasi rantai hash dari server.'
-                  : `${verifiedCount} entri berantai diverifikasi dari anchor GENESIS. Setiap perubahan database tanpa otorisasi memutus rantai hash.`}
+                  ? 'Waiting for the server to verify the hash chain.'
+                  : `${verifiedCount} chained entries verified from the GENESIS anchor. Any unauthorized database change breaks the chain.`}
               </div>
             </div>
           </div>
@@ -712,7 +712,7 @@ export function AuditTrailPanel() {
             }
           >
             {bannerState === 'loading'
-              ? 'Memverifikasi...'
+              ? 'Verifying...'
               : bannerState === 'valid'
                 ? `Verified (${verifiedCount} blocks)`
                 : 'Tamper Detected'}
@@ -729,7 +729,7 @@ export function AuditTrailPanel() {
               onChange={(e) => setActionFilter(e.target.value)}
               className="h-7 px-2 rounded border border-[#D3DAE6] text-[11.5px] bg-white"
             >
-              <option value="all">Semua Aksi</option>
+              <option value="all">All actions</option>
               {actionsList.map((a) => (
                 <option key={a.action} value={a.action}>
                   {a.action} ({a.count})
@@ -739,7 +739,7 @@ export function AuditTrailPanel() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari actor, target, IP..."
+              placeholder="Search actor, target, IP..."
               className="h-7 px-2.5 rounded border border-[#D3DAE6] text-[11.5px] bg-white w-48"
             />
             <button
@@ -752,7 +752,7 @@ export function AuditTrailPanel() {
               }}
               className="h-7 px-2.5 rounded border border-[#D3DAE6] text-[11.5px] text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
             >
-              Verifikasi Ulang
+              Verify again
             </button>
           </div>
         }
@@ -763,9 +763,9 @@ export function AuditTrailPanel() {
             <thead>
               <tr className="border-b border-[#D3DAE6] bg-[#FAFBFD] text-[#535966] font-semibold">
                 <th className="py-2 px-3">#</th>
-                <th className="py-2 px-3">Waktu</th>
+                <th className="py-2 px-3">Time</th>
                 <th className="py-2 px-3">Actor</th>
-                <th className="py-2 px-3">Aksi</th>
+                <th className="py-2 px-3">Action</th>
                 <th className="py-2 px-3">Target</th>
                 <th className="py-2 px-3">Status</th>
                 <th className="py-2 px-3">Detail</th>
@@ -776,13 +776,13 @@ export function AuditTrailPanel() {
               {loading && logs.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-6 text-center text-[#8A94A6]">
-                    Memuat audit trail...
+                    Loading the audit trail...
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-6 text-center text-[#8A94A6]">
-                    Belum ada entri audit log yang cocok.
+                    No audit log entries match.
                   </td>
                 </tr>
               ) : (
@@ -837,18 +837,18 @@ function buildTokenUpdateCommand(token: string, agentOs?: string): { label: stri
   const osLower = String(agentOs || '').toLowerCase();
   if (osLower.includes('win')) {
     return {
-      label: 'Perbarui di endpoint Windows (PowerShell Admin):',
+      label: 'Update on a Windows endpoint (PowerShell as admin):',
       command: `Set-Content -Path 'C:\\ProgramData\\soar-agent\\fleet.token' -Value '${token}' -NoNewline; Stop-ScheduledTask -TaskName 'SOAR Agent' -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName 'SOAR Agent'`,
     };
   }
   if (osLower.includes('mac') || osLower.includes('darwin')) {
     return {
-      label: 'Perbarui di endpoint macOS (Terminal sudo):',
+      label: 'Update on a macOS endpoint (Terminal with sudo):',
       command: `printf '%s\\n' '${token}' | sudo tee /etc/soar-agent/fleet.token >/dev/null && sudo launchctl kickstart -k system/io.soar.agent`,
     };
   }
   return {
-    label: 'Perbarui di endpoint Linux (systemd):',
+    label: 'Update on a Linux endpoint (systemd):',
     command: `printf '%s\\n' '${token}' | sudo tee /etc/soar-agent/fleet.token >/dev/null && sudo systemctl restart soar-agent`,
   };
 }
@@ -894,13 +894,13 @@ export function AgentCredentialLifecyclePanel({
         setRotateModalOpen(false);
         setStatusMsg({
           ok: true,
-          text: 'Token berhasil dirotasi. Simpan token di bawah ini ke endpoint.',
+          text: 'Token rotated. Save the token below on the endpoint.',
         });
       } else {
-        setModalError(`Gagal rotasi: ${data.error || `HTTP ${res.status}`}`);
+        setModalError(`Rotation failed: ${data.error || `HTTP ${res.status}`}`);
       }
     } catch {
-      setModalError('Gagal menghubungi server.');
+      setModalError('Could not reach the server.');
     } finally {
       setBusy(false);
     }
@@ -927,14 +927,14 @@ export function AgentCredentialLifecyclePanel({
         setRevokeModalOpen(false);
         setStatusMsg({
           ok: true,
-          text: `Akses agent ${agentId} telah dicabut (revoked) dan antrean command dibatalkan.`,
+          text: `Access for agent ${agentId} was revoked and its queued commands were cancelled.`,
         });
         onRevoked?.();
       } else {
-        setModalError(`Gagal mencabut token: ${data.error || `HTTP ${res.status}`}`);
+        setModalError(`Could not revoke the token: ${data.error || `HTTP ${res.status}`}`);
       }
     } catch {
-      setModalError('Gagal menghubungi server.');
+      setModalError('Could not reach the server.');
     } finally {
       setBusy(false);
     }
@@ -946,7 +946,7 @@ export function AgentCredentialLifecyclePanel({
     <div className="space-y-3 text-[12px]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-[#535966]">
-          Kelola kredensial autentikasi <span className="font-mono">poll_token</span> untuk agent Rust{' '}
+          Manage the <span className="font-mono">poll_token</span> credential for the Rust agent{' '}
           <strong className="text-[#1A1C21]">{agentName} ({agentId})</strong>.
         </div>
         <div className="flex items-center gap-2">
@@ -986,7 +986,7 @@ export function AgentCredentialLifecyclePanel({
         <div className="p-3 rounded-[4px] bg-[#FEF6E8] border border-[#F5D9A8] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11.5px] font-semibold text-[#935E00]">
-              Token Baru (Hanya Ditampilkan Sekali):
+              New token (shown only once):
             </span>
             <button
               type="button"
@@ -997,12 +997,12 @@ export function AgentCredentialLifecyclePanel({
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
                 } else {
-                  setCopyError('Clipboard tidak tersedia. Salin token secara manual dari kotak di bawah.');
+                  setCopyError('The clipboard is not available. Copy the token from the box below.');
                 }
               }}
               className="px-2 py-0.5 rounded bg-white border border-[#D3DAE6] text-[11px] font-medium text-[#1A1C21] cursor-pointer"
             >
-              {copied ? 'Tersalin' : 'Salin Token'}
+              {copied ? 'Copied' : 'Copy token'}
             </button>
           </div>
           {copyError && (
@@ -1025,7 +1025,7 @@ export function AgentCredentialLifecyclePanel({
           title={
             <>
               <WuiIcon type="refresh" size="m" className="text-[#006BB4]" />
-              <span>Konfirmasi Rotasi Poll Token</span>
+              <span>Rotate this poll token?</span>
             </>
           }
           onClose={() => {
@@ -1039,7 +1039,7 @@ export function AgentCredentialLifecyclePanel({
                 onClick={() => setRotateModalOpen(false)}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] cursor-pointer disabled:opacity-50"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -1048,7 +1048,7 @@ export function AgentCredentialLifecyclePanel({
                 className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#006BB4] hover:bg-[#00538C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {busy ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
-                <span>Rotasi Token</span>
+                <span>Rotate token</span>
               </button>
             </>
           }
@@ -1056,8 +1056,8 @@ export function AgentCredentialLifecyclePanel({
           <div className="space-y-3 text-[12px] text-[#535966]">
             {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <p className="leading-relaxed">
-              Rotasi <code className="font-mono text-[#1A1C21]">poll_token</code> untuk agent{' '}
-              <strong className="text-[#1A1C21]">{agentName} ({agentId})</strong>? Token lama akan langsung tidak berlaku dan Anda perlu memperbarui berkas token di endpoint.
+              Rotate the <code className="font-mono text-[#1A1C21]">poll_token</code> for agent{' '}
+              <strong className="text-[#1A1C21]">{agentName} ({agentId})</strong>? The old token stops working immediately, and you need to update the token file on the endpoint.
             </p>
           </div>
         </WuiModal>
@@ -1068,7 +1068,7 @@ export function AgentCredentialLifecyclePanel({
           title={
             <>
               <WuiIcon type="alert" size="m" className="text-[#BD271E]" />
-              <span>Cabut Akses Agent (Revoke)</span>
+              <span>Revoke agent access</span>
             </>
           }
           onClose={() => {
@@ -1082,7 +1082,7 @@ export function AgentCredentialLifecyclePanel({
                 onClick={() => setRevokeModalOpen(false)}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] cursor-pointer disabled:opacity-50"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="submit"
@@ -1091,7 +1091,7 @@ export function AgentCredentialLifecyclePanel({
                 className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#BD271E] hover:bg-[#9E1F18] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {busy ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
-                <span>Cabut Akses</span>
+                <span>Revoke access</span>
               </button>
             </>
           }
@@ -1099,11 +1099,11 @@ export function AgentCredentialLifecyclePanel({
           <form id={`revoke-agent-form-${agentId}`} onSubmit={executeRevoke} className="space-y-3 text-[12px]">
             {modalError && <WuiCallOut tone="danger">{modalError}</WuiCallOut>}
             <p className="text-[#535966] leading-relaxed">
-              Cabut akses <code className="font-mono text-[#1A1C21]">poll_token</code> untuk agent{' '}
-              <strong className="text-[#1A1C21]">{agentName} ({agentId})</strong>? Agent tidak akan bisa melapor atau menerima command lagi hingga didaftarkan ulang.
+              Revoke the <code className="font-mono text-[#1A1C21]">poll_token</code> for agent{' '}
+              <strong className="text-[#1A1C21]">{agentName} ({agentId})</strong>? The agent cannot report or receive commands until it is enrolled again.
             </p>
             <div>
-              <label className="block text-[#1A1C21] font-medium mb-1">Alasan Pencabutan</label>
+              <label className="block text-[#1A1C21] font-medium mb-1">Reason</label>
               <input
                 type="text"
                 required
@@ -1315,7 +1315,7 @@ export function HitlPendingQueuePanel({
               <th className="py-2 px-3">Agent</th>
               <th className="py-2 px-3">File path / Target</th>
               <th className="py-2 px-3">Severity</th>
-              <th className="py-2 px-3">Status SLA</th>
+              <th className="py-2 px-3">SLA status</th>
               <th className="py-2 px-3 text-right">Analyst decision</th>
             </tr>
           </thead>

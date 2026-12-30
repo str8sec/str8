@@ -171,32 +171,32 @@ def validate_outbound_url(url, resolve_dns=True):
     """Validasi URL keluar untuk mencegah SSRF ke loopback/private/metadata."""
     raw = str(url or "").strip()
     if not raw:
-        raise ValueError("URL tidak boleh kosong")
+        raise ValueError("The URL cannot be empty")
     parsed = urlparse(raw)
     if parsed.scheme not in ("https", "http"):
-        raise ValueError("Scheme URL harus https")
+        raise ValueError("The URL must use https")
     host = (parsed.hostname or "").strip().lower()
     if not host:
-        raise ValueError("Hostname URL tidak valid")
+        raise ValueError("Invalid URL host name")
 
     allowed_local = _allowed_local_hosts()
     if parsed.scheme != "https" and host not in allowed_local:
-        raise ValueError("Endpoint AI/outbound wajib menggunakan HTTPS")
+        raise ValueError("AI and outbound endpoints must use HTTPS")
 
     if host in allowed_local:
         return raw
 
     if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
-        raise ValueError(f"Host internal tidak diizinkan: {host}")
+        raise ValueError(f"Internal host not allowed: {host}")
 
     try:
         ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None  # nama host, bukan IP: lanjut ke pemeriksaan DNS
+    if ip_obj is not None:
         if _is_forbidden_ip(ip_obj):
-            raise ValueError(f"Alamat IP privat/loopback tidak diizinkan: {host}")
+            raise ValueError(f"Private or loopback IP address not allowed: {host}")
         return raw
-    except ValueError as ve:
-        if "tidak diizinkan" in str(ve):
-            raise
 
     if resolve_dns:
         try:
@@ -205,7 +205,7 @@ def validate_outbound_url(url, resolve_dns=True):
                 addr = info[4][0]
                 ip_obj = ipaddress.ip_address(addr)
                 if _is_forbidden_ip(ip_obj):
-                    raise ValueError(f"DNS {host} mengarah ke IP privat/loopback ({addr})")
+                    raise ValueError(f"{host} resolves to a private or loopback IP ({addr})")
         except socket.gaierror:
             # Jangan blokir test offline yang me-mock urlopen untuk hostname publik standar
             pass
@@ -251,15 +251,15 @@ def read_bounded_json_body(handler, max_bytes=MAX_DEFAULT_BODY_BYTES, require_di
     try:
         length = int(raw_len)
     except (TypeError, ValueError) as exc:
-        raise ValueError("Content-Length tidak valid") from exc
+        raise ValueError("invalid Content-Length") from exc
     if length < 0:
-        raise ValueError("Content-Length tidak valid")
+        raise ValueError("invalid Content-Length")
     if length > max_bytes:
-        raise OverflowError("Payload terlalu besar")
+        raise OverflowError("The payload is too large")
     raw = handler.rfile.read(length) if length else b"{}"
     value = json.loads(raw.decode("utf-8"))
     if require_dict and not isinstance(value, dict):
-        raise TypeError("Payload harus berupa JSON object")
+        raise TypeError("The payload must be a JSON object")
     return value
 
 

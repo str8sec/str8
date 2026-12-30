@@ -97,7 +97,7 @@ export function proxy(request: NextRequest) {
       return NextResponse.next();
     }
     return NextResponse.json(
-      { error: 'Endpoint tidak tersedia pada host installer' },
+      { error: 'This endpoint is not available on the installer host' },
       { status: 404 }
     );
   }

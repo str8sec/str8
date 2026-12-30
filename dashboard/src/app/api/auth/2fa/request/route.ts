@@ -13,16 +13,16 @@ export const runtime = "nodejs";
 
 export async function POST(request: Request): Promise<Response> {
   if (!originAllowed(request)) {
-    return Response.json({ error: "Origin tidak diizinkan" }, { status: 403 });
+    return Response.json({ error: "Origin not allowed" }, { status: 403 });
   }
 
   // Step-up 2FA: wajib sudah terautentikasi sebagai Admin terlebih dahulu (faktor pertama)
   const session = await resolveAuthorizedSession(request);
   if (!session) {
-    return Response.json({ error: "Silakan login terlebih dahulu sebelum meminta OTP 2FA." }, { status: 401 });
+    return Response.json({ error: "Sign in before requesting a 2FA code." }, { status: 401 });
   }
   if (session.role !== "admin") {
-    return Response.json({ error: "Akses ditolak: 2FA administratif hanya untuk role Admin." }, { status: 403 });
+    return Response.json({ error: "Access denied: administrative 2FA is only for admins." }, { status: 403 });
   }
 
   const clientIp = clientIpFromCf(request);
@@ -31,7 +31,7 @@ export async function POST(request: Request): Promise<Response> {
   if (cooldown > 0) {
     return Response.json(
       {
-        error: `Silakan tunggu ${cooldown} detik sebelum meminta kode verifikasi baru.`,
+        error: `Wait ${cooldown} seconds before requesting a new code.`,
         cooldown,
       },
       { status: 429 },
@@ -80,7 +80,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!atLeastOneSent) {
     return Response.json(
       {
-        error: "Gagal mengirim kode verifikasi ke email maupun Telegram.",
+        error: "Could not send the verification code by email or Telegram.",
         details: {
           email_error: resendResult.message,
           telegram_error: tgResult.message,
@@ -90,11 +90,11 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  let channelMsg = `Kode verifikasi telah dikirim ke ${maskEmail(adminEmail)}`;
+  let channelMsg = `Verification code sent to ${maskEmail(adminEmail)}`;
   if (resendResult.success && tgResult.success) {
-    channelMsg = `Kode verifikasi telah dikirim ke ${maskEmail(adminEmail)} dan Telegram Bot.`;
+    channelMsg = `Verification code sent to ${maskEmail(adminEmail)} and the Telegram bot.`;
   } else if (!resendResult.success && tgResult.success) {
-    channelMsg = "Kode verifikasi telah dikirim ke Telegram Bot admin.";
+    channelMsg = "Verification code sent to the admin Telegram bot.";
   }
 
   return Response.json({

@@ -220,7 +220,7 @@ test("MFA setup rate limits repeated failed disable attempts", async () => {
       return Response.json({ success: true });
     }
     if (url.endsWith("/api/auth/mfa/setup")) {
-      return Response.json({ error: "Kode verifikasi tidak valid" }, { status: 400 });
+      return Response.json({ error: "Invalid verification code" }, { status: 400 });
     }
     throw new Error(`Unexpected fetch URL: ${url}`);
   }) as typeof fetch;

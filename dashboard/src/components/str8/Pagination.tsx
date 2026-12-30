@@ -56,13 +56,13 @@ export const Pagination = React.memo(function Pagination({
         >
           {rowsOptions.map((n) => (
             <option key={n} value={n}>
-              {n <= 0 ? (maxAllCap ? `All (maks ${maxAllCap})` : 'All') : n}
+              {n <= 0 ? (maxAllCap ? `All (max ${maxAllCap})` : 'All') : n}
             </option>
           ))}
         </select>
         <span>
           {from.toLocaleString('en-US')}-{to.toLocaleString('en-US')} of {total.toLocaleString('en-US')}
-          {isCapped ? ` (maks ${maxAllCap ?? allShown} ditampilkan)` : ''}
+          {isCapped ? ` (max ${maxAllCap ?? allShown} shown)` : ''}
         </span>
       </div>
 

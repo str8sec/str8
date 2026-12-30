@@ -15,12 +15,12 @@ function errorResponse(message: string, status: number): Response {
 
 export async function GET(request: Request): Promise<Response> {
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin" && user.role !== "analyst") {
-    return errorResponse("Akses ditolak: Konfigurasi AI & Threat Intel hanya untuk Admin dan Analyst", 403);
+    return errorResponse("Access denied: AI and threat intel settings are only for admins and analysts", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   try {
     const upstream = await fetch(`${fleetBaseUrl()}/api/settings/threat-intel`, {
@@ -31,28 +31,28 @@ export async function GET(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend konfigurasi tidak valid", 502);
+      return errorResponse("Invalid response from the settings backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal menghubungi backend fleet: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not reach the fleet backend: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!originAllowed(request)) return errorResponse("Origin tidak diizinkan", 403);
+  if (!originAllowed(request)) return errorResponse("Origin not allowed", 403);
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin") {
-    return errorResponse("Akses ditolak: Hanya role 'admin' yang dapat mengubah konfigurasi sistem", 403);
+    return errorResponse("Access denied: only admins can change system settings", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   if (typeof parsed.data !== "object" || parsed.data === null || Array.isArray(parsed.data)) {
-    return errorResponse("Body harus berupa object JSON", 400);
+    return errorResponse("The body must be a JSON object", 400);
   }
 
   try {
@@ -72,10 +72,10 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend konfigurasi tidak valid", 502);
+      return errorResponse("Invalid response from the settings backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal memperbarui konfigurasi ke backend: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not update the settings: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }

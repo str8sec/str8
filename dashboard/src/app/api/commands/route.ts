@@ -44,14 +44,14 @@ async function readJsonBody(request: Request): Promise<unknown> {
   if (declaredLength !== null) {
     const length = Number(declaredLength);
     if (!Number.isSafeInteger(length) || length < 0) {
-      throw new SyntaxError("Content-Length tidak valid");
+      throw new SyntaxError("invalid Content-Length");
     }
     if (length > MAX_BODY_BYTES) {
-      throw new RangeError("body command terlalu besar");
+      throw new RangeError("command body too large");
     }
   }
   if (!request.body) {
-    throw new SyntaxError("body command tidak valid");
+    throw new SyntaxError("invalid command body");
   }
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -62,7 +62,7 @@ async function readJsonBody(request: Request): Promise<unknown> {
     size += result.value.byteLength;
     if (size > MAX_BODY_BYTES) {
       await reader.cancel();
-      throw new RangeError("body command terlalu besar");
+      throw new RangeError("command body too large");
     }
     chunks.push(result.value);
   }
@@ -83,11 +83,11 @@ export async function GET(request: Request): Promise<Response> {
   const reqUrl = new URL(request.url);
   const agentId = (reqUrl.searchParams.get("agent_id") ?? "").trim();
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(agentId)) {
-    return errorResponse("agent_id tidak valid", 400);
+    return errorResponse("invalid agent_id", 400);
   }
   const commandUrl = fleetCommandUrl(process.env.FLEET_API_URL || fleetBaseUrl());
   if (!commandUrl) {
-    return errorResponse("command service belum dikonfigurasi", 503);
+    return errorResponse("command service is not configured", 503);
   }
   commandUrl.searchParams.set("agent_id", agentId);
   try {
@@ -110,7 +110,7 @@ export async function GET(request: Request): Promise<Response> {
       },
     });
   } catch {
-    return errorResponse("fleet monitor tidak dapat dihubungi", 502);
+    return errorResponse("could not reach the fleet monitor", 502);
   }
 }
 
@@ -126,28 +126,28 @@ export async function POST(request: Request): Promise<Response> {
 
   if (isM2M && m2mKey) {
     if (!commandUrl) {
-      return errorResponse("command service belum dikonfigurasi", 503);
+      return errorResponse("command service is not configured", 503);
     }
     upstreamAuth = `Bearer ${m2mKey}`;
     actor = "m2m";
   } else {
     const sessionUser = await resolveAuthorizedSession(request);
     if (!sessionUser) {
-      return errorResponse("login dashboard diperlukan", 401);
+      return errorResponse("sign in to the dashboard first", 401);
     }
     if (sessionUser.role === "viewer") {
       return errorResponse(
-        "Akses ditolak: Role 'viewer' tidak memiliki izin untuk mengeksekusi aksi mitigasi",
+        "Access denied: the 'viewer' role cannot run response actions",
         403,
       );
     }
     if (!originAllowed(request)) {
-      return errorResponse("origin tidak diizinkan", 403);
+      return errorResponse("origin not allowed", 403);
     }
 
     const commandToken = process.env.FLEET_COMMAND_TOKEN;
     if (!commandToken || !commandUrl) {
-      return errorResponse("command service belum dikonfigurasi", 503);
+      return errorResponse("command service is not configured", 503);
     }
     upstreamAuth = `Bearer ${commandToken}`;
     actor = sessionUser.email || sessionUser.username;
@@ -155,7 +155,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
-    return errorResponse("Content-Type harus application/json", 415);
+    return errorResponse("Content-Type must be application/json", 415);
   }
 
   let body: unknown;
@@ -165,10 +165,10 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof RangeError) {
       return errorResponse(error.message, 413);
     }
-    return errorResponse("body command tidak valid", 400);
+    return errorResponse("invalid command body", 400);
   }
   if (!isRecord(body)) {
-    return errorResponse("body command harus object", 400);
+    return errorResponse("the command body must be an object", 400);
   }
 
   const { agent_id, action, target } = body;
@@ -177,7 +177,7 @@ export async function POST(request: Request): Promise<Response> {
     typeof action !== "string" ||
     typeof target !== "string"
   ) {
-    return errorResponse("command tidak valid", 400);
+    return errorResponse("invalid command", 400);
   }
   const normalizedAgentId = agent_id.trim();
   const normalizedAction = action.trim();
@@ -190,7 +190,7 @@ export async function POST(request: Request): Promise<Response> {
     normalizedTarget.length > MAX_TARGET_LENGTH ||
     [...normalizedTarget].some((char) => char.charCodeAt(0) < 32)
   ) {
-    return errorResponse("command tidak valid", 400);
+    return errorResponse("invalid command", 400);
   }
 
   const command: CommandPayload = {
@@ -215,7 +215,7 @@ export async function POST(request: Request): Promise<Response> {
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
-    return errorResponse("fleet monitor tidak dapat dihubungi", 502);
+    return errorResponse("could not reach the fleet monitor", 502);
   }
 
   const parsedUpstream = await readUpstreamJsonSafe<Record<string, unknown>>(upstream);
@@ -223,7 +223,7 @@ export async function POST(request: Request): Promise<Response> {
     if (isM2M && (upstream.status === 401 || upstream.status === 403)) {
       return errorResponse("unauthorized", upstream.status);
     }
-    return errorResponse("respons fleet monitor tidak valid", 502);
+    return errorResponse("invalid response from the fleet monitor", 502);
   }
 
   if (!upstream.ok) {
@@ -235,9 +235,9 @@ export async function POST(request: Request): Promise<Response> {
       upstream.status === 429 ||
       (isM2M && (upstream.status === 401 || upstream.status === 403))
     ) {
-      return errorResponse(upstreamErr || "fleet monitor menolak command", upstream.status);
+      return errorResponse(upstreamErr || "the fleet monitor rejected the command", upstream.status);
     }
-    return errorResponse("fleet monitor menolak command", 502);
+    return errorResponse("the fleet monitor rejected the command", 502);
   }
 
   return Response.json(parsedUpstream.data, { status: 200 });

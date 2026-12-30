@@ -79,7 +79,7 @@ export const Str8Sidebar = React.memo(function Str8Sidebar({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigasi utama">
+    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Main navigation">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/40 transition-opacity"
@@ -97,7 +97,7 @@ export const Str8Sidebar = React.memo(function Str8Sidebar({
             type="button"
             onClick={onClose}
             className="p-1 rounded-[4px] hover:bg-[#F5F7FA] text-[#535966] transition-colors cursor-pointer"
-            aria-label="Tutup menu"
+            aria-label="Close menu"
           >
             <WuiIcon type="cross" size="m" />
           </button>

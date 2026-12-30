@@ -171,7 +171,7 @@ export function Str8FilterBar({
   const applyDraftKeyword = () => {
     const t = draftKeyword.trim();
     if (!t) {
-      setFeedback('Masukkan kata kunci filter terlebih dahulu.');
+      setFeedback('Enter a filter keyword first.');
       return;
     }
     const exists = filtersRef.current.some(
@@ -310,7 +310,7 @@ export function Str8FilterBar({
             <div className="absolute left-0 top-full mt-1.5 z-40 w-[340px] max-w-[90vw] bg-white border border-[#D3DAE6] rounded-[4px] shadow-[0_6px_20px_rgba(0,0,0,0.12)] p-3.5 space-y-3">
               <div className="flex items-center justify-between border-b border-[#E9EDF3] pb-2">
                 <span className="text-[12px] font-semibold text-[#1A1C21]">
-                  Tambah Filter Pencarian
+                  Add a search filter
                 </span>
                 <button
                   type="button"
@@ -328,7 +328,7 @@ export function Str8FilterBar({
               {/* Input kata kunci bebas */}
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-medium text-[#535966]">
-                  Tambah filter kata kunci
+                  Add keyword filter
                 </label>
                 <div className="flex items-center gap-1.5">
                   <input
@@ -345,7 +345,7 @@ export function Str8FilterBar({
                         applyDraftKeyword();
                       }
                     }}
-                    placeholder="Contoh: T1486, eicar, powershell..."
+                    placeholder="Example: T1486, eicar, powershell..."
                     className="flex-1 h-8 px-2.5 text-[12px] bg-white border border-[#D3DAE6] rounded-[4px] text-[#1A1C21] outline-none focus:border-[#006BB4]"
                   />
                   <button
@@ -353,7 +353,7 @@ export function Str8FilterBar({
                     onClick={applyDraftKeyword}
                     className="h-8 px-3 rounded-[4px] bg-[#006BB4] hover:bg-[#005593] text-white text-[12px] font-medium transition-colors cursor-pointer shrink-0"
                   >
-                    Terapkan
+                    Apply
                   </button>
                 </div>
                 {feedback && (
@@ -389,7 +389,7 @@ export function Str8FilterBar({
               {/* Saran kata kunci cepat */}
               <div className="space-y-1.5 pt-1 border-t border-[#E9EDF3]">
                 <div className="text-[11px] font-semibold text-[#535966]">
-                  Kata kunci cepat
+                  Quick keywords
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {SUGGESTED_KEYWORDS.map((kw) => {

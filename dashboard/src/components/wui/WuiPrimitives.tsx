@@ -264,7 +264,7 @@ export function WuiCodeBlock({
           {copied ? (
             <>
               <WuiIcon type="check" size="s" className="text-[#017D73]" />
-              <span className="text-[#017D73]">Tersalin</span>
+              <span className="text-[#017D73]">Copied</span>
             </>
           ) : (
             <>

@@ -122,28 +122,28 @@ export const ModulesHub = React.memo(function ModulesHub({
     {
       id: 'events',
       label: 'Security Events & FIM',
-      desc: 'Filter alert, triase insiden, File Inventory, dan Quarantine Vault',
+      desc: 'Alert filters, incident triage, File Inventory and Quarantine Vault',
       icon: 'securityAnalyticsApp',
       action: () => onNavigate('security-events', { tab: 'events' }),
     },
     {
       id: 'intel',
-      label: 'Threat Intel & Investigasi AI',
-      desc: 'Reputasi hash unik OSINT dan laporan investigasi MCP / AI Agent',
+      label: 'Threat Intel & AI investigation',
+      desc: 'OSINT reputation per hash and MCP / AI agent investigation reports',
       icon: 'indexRollupApp',
       action: () => onNavigate('threat-intel'),
     },
     {
       id: 'mitre',
       label: 'MITRE ATT&CK & Playbooks',
-      desc: 'Peta cakupan teknik serangan 30 hari dan pipeline respons otomatis',
+      desc: '30-day attack technique coverage and automated response pipeline',
       icon: 'grokApp',
       action: () => onNavigate('mitre', { mitreTab: 'playbooks' }),
     },
     {
       id: 'deploy',
       label: 'Deploy & Approvals Agent',
-      desc: 'Instalasi satu baris soar-agent (Linux/Windows/macOS) dan antrean approval',
+      desc: 'One-line soar-agent install (Linux/Windows/macOS) and approval queue',
       icon: 'indexPatternApp',
       action: () => onNavigate('agents', { agentsTab: 'deploy' }),
     },
@@ -152,7 +152,7 @@ export const ModulesHub = React.memo(function ModulesHub({
           {
             id: 'audit',
             label: 'Audit Trail & Command Queue',
-            desc: 'Verifikasi rantai SHA-256 audit log dan status ACK perintah endpoint',
+            desc: 'SHA-256 audit log chain check and endpoint command ACK status',
             icon: 'sqlApp' as WuiIconType,
             action: () => onNavigate('settings', { stab: 'audit' }),
           },
@@ -163,7 +163,7 @@ export const ModulesHub = React.memo(function ModulesHub({
           {
             id: 'keys',
             label: 'Users & API Keys',
-            desc: 'Kelola personel RBAC dan token M2M untuk integrasi eksternal',
+            desc: 'Manage user roles and M2M tokens for external integrations',
             icon: 'usersRolesApp' as WuiIconType,
             action: () => onNavigate('settings', { stab: 'keys' }),
           },
@@ -212,7 +212,7 @@ export const ModulesHub = React.memo(function ModulesHub({
           <div className="text-[11px] text-[#69707D] font-mono tabular-nums mt-0.5">
             {stats.disconnected > 0 && stats.total > 0
               ? `${Math.round((stats.disconnected / stats.total) * 100)}% offline`
-              : 'Semua terhubung'}
+              : 'All connected'}
           </div>
         </div>
 
@@ -274,7 +274,7 @@ export const ModulesHub = React.memo(function ModulesHub({
       {/* Actionable Row 1: Alert Kritis Terbaru + Host Berisiko / Armada */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <WuiPanel
-          title="Alert Prioritas Terbaru (24 Jam)"
+          title="Latest priority alerts (24 hours)"
           right={
             <button
               type="button"
@@ -283,18 +283,18 @@ export const ModulesHub = React.memo(function ModulesHub({
               }
               className="text-[12px] text-[#006BB4] hover:underline font-medium cursor-pointer"
             >
-              Buka semua events &rarr;
+              Open all events &rarr;
             </button>
           }
           bodyClassName="p-0"
         >
           {eventsLoading && urgentEvents.length === 0 ? (
             <div className="py-8 text-center text-[12px] text-[#69707D]">
-              Memuat alert 24 jam terakhir...
+              Loading alerts from the last 24 hours...
             </div>
           ) : urgentEvents.length === 0 ? (
             <div className="py-8 text-center text-[12px] text-[#69707D]">
-              Tidak ada alert prioritas dalam 24 jam terakhir.
+              No priority alerts in the last 24 hours.
             </div>
           ) : (
             <div className="divide-y divide-[#E9EDF3]">
@@ -337,7 +337,7 @@ export const ModulesHub = React.memo(function ModulesHub({
                         {ev.path || ev.url || ev.rule_desc || ev.status || '-'}
                       </div>
                     </div>
-                    <span className="text-[11px] text-[#006BB4] shrink-0 mt-0.5">Tinjau</span>
+                    <span className="text-[11px] text-[#006BB4] shrink-0 mt-0.5">Review</span>
                   </div>
                 );
               })}
@@ -346,14 +346,14 @@ export const ModulesHub = React.memo(function ModulesHub({
         </WuiPanel>
 
         <WuiPanel
-          title="Host Berisiko &amp; Status Armada"
+          title="Hosts at risk and fleet status"
           right={
             <button
               type="button"
               onClick={() => onNavigate('agents', { agentsTab: 'inventory' })}
               className="text-[12px] text-[#006BB4] hover:underline font-medium cursor-pointer"
             >
-              Semua agents ({stats.total}) &rarr;
+              All agents ({stats.total}) &rarr;
             </button>
           }
           bodyClassName="p-0"
@@ -361,14 +361,14 @@ export const ModulesHub = React.memo(function ModulesHub({
           <div className="px-4 py-2.5 border-b border-[#E9EDF3] bg-[#FAFBFD]">
             <div className="flex items-center justify-between text-[11px] text-[#535966] mb-1.5">
               <span>
-                Konektivitas armada: <strong className="text-[#1A1C21]">{stats.active}/{stats.total}</strong> online
+                Fleet connectivity: <strong className="text-[#1A1C21]">{stats.active}/{stats.total}</strong> online
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate('agents', { agentsTab: 'inventory', agentsView: 'grid' })}
                 className="text-[#006BB4] hover:underline cursor-pointer"
               >
-                Lihat Grid &amp; Subnet
+                View grid and subnets
               </button>
             </div>
             <div className="h-1.5 w-full bg-[#E9EDF3] rounded-[2px] overflow-hidden flex">
@@ -385,7 +385,7 @@ export const ModulesHub = React.memo(function ModulesHub({
 
           {prioritizedHosts.length === 0 ? (
             <div className="py-8 text-center text-[12px] text-[#69707D]">
-              Belum ada agent terdaftar.
+              No agents enrolled yet.
             </div>
           ) : (
             <div className="divide-y divide-[#E9EDF3]">
@@ -428,7 +428,7 @@ export const ModulesHub = React.memo(function ModulesHub({
       {/* Actionable Row 2: Kesehatan Stack + Pintasan Cepat Modul Inti */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <WuiPanel
-          title="Kesehatan Layanan"
+          title="Service health"
           right={
             <button
               type="button"
@@ -441,7 +441,7 @@ export const ModulesHub = React.memo(function ModulesHub({
           bodyClassName="p-0"
         >
           <div className="px-4 py-2 bg-[#FAFBFD] border-b border-[#E9EDF3] text-[11.5px] text-[#535966] flex items-center justify-between">
-            <span>Status operasional stack</span>
+            <span>Stack status</span>
             <span className="font-mono font-semibold text-[#1A1C21]">
               {healthyCount}/{services.length} online
             </span>
@@ -459,7 +459,7 @@ export const ModulesHub = React.memo(function ModulesHub({
         </WuiPanel>
 
         <WuiPanel
-          title="Pintasan Operasi"
+          title="Shortcuts"
           className="lg:col-span-2"
           bodyClassName="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
         >

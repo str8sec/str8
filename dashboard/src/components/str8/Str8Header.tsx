@@ -76,8 +76,8 @@ export const Str8Header = React.memo(function Str8Header({
     if (kind === 'scan') return 'On-demand scan';
     if (kind === 'scan_analysis') return 'AI analysis & Threat Intel';
     if (kind === 'quarantine') return 'Quarantine file';
-    if (kind === 'kill_process') return 'Hentikan proses';
-    if (kind === 'block_ip') return 'Blokir IP';
+    if (kind === 'kill_process') return 'Kill process';
+    if (kind === 'block_ip') return 'Block IP';
     return kind;
   };
 
@@ -221,7 +221,7 @@ export const Str8Header = React.memo(function Str8Header({
                     >
                       {(health?.wazuh_enabled === false ? health?.indexer : health?.wazuh_api)
                         ? 'Active'
-                        : 'Terputus'}
+                        : 'Disconnected'}
                     </span>
                   </div>
                   <div className="flex justify-between items-center">
@@ -302,7 +302,7 @@ export const Str8Header = React.memo(function Str8Header({
                       className="w-full flex items-center gap-2 px-3 py-1.5 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors cursor-pointer"
                     >
                       <WuiIcon type="securityApp" size="s" className="ouiIcon--mono text-[#535966]" />
-                      <span>Keamanan Akun &amp; MFA</span>
+                      <span>Account security and MFA</span>
                     </button>
                   )}
                   {onNavigate && isAdmin && (
@@ -346,7 +346,7 @@ export const Str8Header = React.memo(function Str8Header({
                     className="w-full flex items-center gap-2 px-3 py-1.5 text-[#BD271E] hover:bg-[#FDF3F2] transition-colors border-t border-[#E1E6EB] disabled:opacity-50 cursor-pointer"
                   >
                     <WuiIcon type="exit" size="s" className="text-[#BD271E]" />
-                    <span>{loggingOut ? 'Keluar...' : 'Keluar / Logout'}</span>
+                    <span>{loggingOut ? 'Signing out...' : 'Sign out'}</span>
                   </button>
                 </div>
               </div>
@@ -364,8 +364,8 @@ export const Str8Header = React.memo(function Str8Header({
                     ? 'bg-[#E9EDF3] text-[#1A1C21]'
                     : 'hover:bg-[#F5F7FA] text-[#535966]'
                 }`}
-                title="Bantuan & Dokumentasi"
-                aria-label="Bantuan & Dokumentasi"
+                title="Help and documentation"
+                aria-label="Help and documentation"
                 aria-expanded={activeMenu === 'help'}
               >
                 <WuiIcon type="help" size="m" />
@@ -376,7 +376,7 @@ export const Str8Header = React.memo(function Str8Header({
                 <div className="absolute right-0 top-full mt-2 w-64 bg-white border border-[#D3DAE6] rounded-[4px] shadow-lg z-50 py-1">
                   <div className="px-3 py-1.5 border-b border-[#E1E6EB]">
                     <div className="text-[12px] font-semibold text-[#343741]">
-                      Bantuan &amp; panduan
+                      Help and guides
                     </div>
                   </div>
                   <div className="py-1 text-[12px]">
@@ -387,7 +387,7 @@ export const Str8Header = React.memo(function Str8Header({
                       className="flex items-center justify-between px-3 py-2 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
                       onClick={() => setActiveMenu(null)}
                     >
-                      <span>Dokumentasi str8</span>
+                      <span>str8 documentation</span>
                       <WuiIcon type="popout" size="s" className="text-[#69707D]" />
                     </a>
                     <a
@@ -408,7 +408,7 @@ export const Str8Header = React.memo(function Str8Header({
                         }}
                         className="w-full text-left px-3 py-2 text-[#1A1C21] hover:bg-[#F5F7FA] transition-colors"
                       >
-                        Konfigurasi &amp; Endpoint Backend
+                        Settings and backend endpoints
                       </button>
                     )}
                     <button
@@ -418,7 +418,7 @@ export const Str8Header = React.memo(function Str8Header({
                       }}
                       className="w-full text-left px-3 py-2 text-[#006BB4] hover:bg-[#F5F7FA] transition-colors border-t border-[#E1E6EB] font-medium"
                     >
-                      Tentang str8 Fleet Monitor
+                      About str8 Fleet Monitor
                     </button>
                   </div>
                 </div>
@@ -436,13 +436,13 @@ export const Str8Header = React.memo(function Str8Header({
                 }`}
                 title={
                   runningTasksCount > 0
-                    ? `Notifikasi & Alert (${runningTasksCount} proses berjalan)`
-                    : 'Notifikasi & Alert'
+                    ? `Notifications and alerts (${runningTasksCount} running)`
+                    : 'Notifications and alerts'
                 }
                 aria-label={
                   runningTasksCount > 0
-                    ? `Notifikasi & Alert (${runningTasksCount} proses berjalan)`
-                    : 'Notifikasi & Alert'
+                    ? `Notifications and alerts (${runningTasksCount} running)`
+                    : 'Notifications and alerts'
                 }
                 aria-expanded={activeMenu === 'notifications'}
               >
@@ -470,7 +470,7 @@ export const Str8Header = React.memo(function Str8Header({
                 <div className="absolute right-0 top-full mt-2 w-96 max-w-[calc(100vw-1.5rem)] bg-white border border-[#D3DAE6] rounded shadow-lg z-50 py-1">
                   <div className="px-3 py-2 border-b border-[#E1E6EB] flex items-center justify-between gap-2 bg-[#FAFBFD]">
                     <div className="text-[12px] font-semibold text-[#1A1C21]">
-                      Notifikasi Sistem
+                      System notifications
                     </div>
                     <div className="flex items-center gap-2">
                       {totalThreats > 0 && (
@@ -488,7 +488,7 @@ export const Str8Header = React.memo(function Str8Header({
                           className="text-[11px] font-semibold text-[#BD271E] hover:underline transition-colors cursor-pointer"
                           title="Total Critical + High in the str8 pipeline (last 24 hours)"
                         >
-                          {totalThreats} Kritis/High (24h)
+                          {totalThreats} critical/high (24h)
                         </button>
                       )}
                     </div>
@@ -498,11 +498,11 @@ export const Str8Header = React.memo(function Str8Header({
                     {taskItems.length > 0 && (
                       <div>
                         <div className="px-3 py-1.5 bg-[#FAFBFD] border-b border-[#E1E6EB] flex items-center justify-between text-[11px] font-semibold text-[#5A626F]">
-                          <span>Proses & Tugas Latar Belakang</span>
+                          <span>Background tasks</span>
                           <span className="tabular-nums font-normal text-[#69707D]">
                             {runningTasksCount > 0
                               ? `${runningTasksCount} active`
-                              : `${taskItems.length} terbaru`}
+                              : `${taskItems.length} latest`}
                           </span>
                         </div>
                         <div className="divide-y divide-[#E1E6EB]">
@@ -514,7 +514,7 @@ export const Str8Header = React.memo(function Str8Header({
                             const badgeText = t.active
                               ? null
                               : isDone
-                                ? 'Selesai'
+                                ? 'Done'
                                 : isError
                                   ? 'Failed'
                                   : t.status;
