@@ -44,6 +44,7 @@ MAX_BODY_BYTES = 262144
 MAX_LIMIT = 1000
 MAX_LOG_BYTES = 10 * 1024 * 1024
 MAX_LOG_BACKUPS = 5
+OPEN_STATUSES = ("pending", "escalated")
 DECISION_ACTIONS = ("quarantine", "sinkhole", "false_positive", "acknowledged")
 _lock = threading.Lock()
 DECISIONS = {}
@@ -139,14 +140,17 @@ def _iso(ts):
 # --------------------------------------------------------------------------
 # Peran 2: registry keputusan analis (HITL)
 # --------------------------------------------------------------------------
-def _decision_key(agent_id, h):
+def _decision_key(agent_id, h, filepath=""):
+    # Each copy of a file needs its own review; a process chain is reviewed once per rule.
+    if filepath and not h.startswith("chain:"):
+        return f"{agent_id}:{h}:{filepath}"
     return f"{agent_id}:{h}"
 
 
-def _decision_did(agent_id, h):
-    # Untuk kompatibilitas, gunakan 16 char hash unik per (agent_id, hash)
-    # namun _lookup_locked juga tetap menerima prefix hash bila tidak ambigu.
-    return hashlib.sha256(f"{agent_id}:{h}".encode("utf-8")).hexdigest()[:DECISION_ID_LEN]
+def _decision_did(agent_id, h, filepath=""):
+    # _lookup_locked juga tetap menerima prefix hash bila tidak ambigu.
+    key = _decision_key(agent_id, h, filepath)
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:DECISION_ID_LEN]
 
 
 def _load_decisions():
@@ -168,7 +172,9 @@ def _load_decisions():
             continue
         if now - float(v.get("created_ts", 0)) > DECISION_TTL_SECS * 4:
             continue
-        out[str(k)] = v
+        # Older versions stored one entry per agent and hash.
+        key = _decision_key(v["agent_id"], v["hash"], v.get("filepath")) if v.get("agent_id") and v.get("hash") else str(k)
+        out[key] = {**v, "key": key}
     return out
 
 
@@ -187,7 +193,7 @@ def _prune_and_expire_locked(now=None):
             to_drop.append(k)
             changed = True
             continue
-        if age > DECISION_TTL_SECS and rec.get("status") in ("pending", "escalated"):
+        if age > DECISION_TTL_SECS and rec.get("status") in OPEN_STATUSES:
             rec["status"] = "expired"
             rec["expired_ts"] = now
             rec["expired_at"] = _iso(now)
@@ -220,7 +226,7 @@ def _append_audit_locked(rec):
 
 
 def register_pending(payload):
-    """Daftarkan deteksi HITL sebagai keputusan tertunda (key = agent_id:hash)."""
+    """Daftarkan deteksi HITL sebagai keputusan tertunda (key = agent_id:hash:filepath)."""
     if not isinstance(payload, dict):
         return None, "payload harus objek JSON"
     h = _clean_str(payload.get("hash"), MAX_HASH_LEN).lower()
@@ -247,7 +253,7 @@ def register_pending(payload):
     else:
         deadline_secs = 0
     now = time.time()
-    dkey = _decision_key(agent_id, h)
+    dkey = _decision_key(agent_id, h, filepath)
     with _lock:
         _prune_and_expire_locked(now)
         prev = DECISIONS.get(dkey) or {}
@@ -259,11 +265,11 @@ def register_pending(payload):
         same = (
             prev.get("filepath") == filepath
             and str(prev.get("agent_id")) == agent_id
-            and prev.get("status") in ("pending", "escalated")
+            and prev.get("status") in OPEN_STATUSES
         )
         created = prev.get("created_ts", now) if same else now
         keep_escalated = same and prev.get("status") == "escalated"
-        did = _decision_did(agent_id, h)
+        did = prev.get("did") or _decision_did(agent_id, h, filepath)
         rec = {
             "key": dkey,
             "hash": h,
@@ -295,9 +301,12 @@ def register_pending(payload):
 def _lookup_locked(key, agent_id=""):
     """Cari entri keputusan: exact key / did / hash (atau prefix >= 8 char unik)."""
     if agent_id:
-        composite = _decision_key(agent_id, key)
-        if composite in DECISIONS:
-            return DECISIONS[composite], None
+        copies = [r for r in DECISIONS.values() if r.get("agent_id") == agent_id and r.get("hash") == key]
+        still_open = [r for r in copies if r.get("status") in OPEN_STATUSES]
+        if len(still_open) > 1:
+            return None, "id keputusan ambigu"
+        if copies:
+            return (still_open or copies)[-1], None
     if key in DECISIONS:
         return DECISIONS[key], None
     exact_did = [r for r in DECISIONS.values() if r.get("did") == key]
@@ -330,7 +339,7 @@ def resolve_decision(payload):
     """Catat keputusan analis; kembalikan target aksi dari registry."""
     if not isinstance(payload, dict):
         return None, "payload harus objek JSON"
-    key = _clean_str(payload.get("hash") or payload.get("did"), MAX_HASH_LEN).lower()
+    key = _clean_str(payload.get("did") or payload.get("hash"), MAX_HASH_LEN).lower()
     agent_id = _clean_str(payload.get("agent_id"), 64)
     action = _clean_str(payload.get("action"), 32).lower()
     by = _clean_str(payload.get("by"), 128) or "analis"
@@ -353,16 +362,29 @@ def resolve_decision(payload):
                 "agent_id": rec.get("agent_id"),
                 "severity": rec.get("severity"),
             }, None
-        rec["status"] = "resolved"
-        rec["action"] = action
-        rec["by"] = by
-        rec["note"] = _clean_str(payload.get("note"), 512)
-        rec["resolved_ts"] = now
-        rec["resolved_at"] = _iso(now)
-        rec["response_secs"] = int(now - float(rec.get("created_ts", now)))
-        rec["dst"] = bool(payload.get("dst"))
+        targets = [rec]
+        if action == "false_positive":
+            # This verdict is about the content, so it closes every open copy on this agent.
+            targets += [
+                r for r in DECISIONS.values()
+                if r is not rec
+                and (r.get("agent_id"), r.get("hash")) == (rec.get("agent_id"), rec.get("hash"))
+                and r.get("status") in OPEN_STATUSES
+            ]
+        for item in targets:
+            item.update({
+                "status": "resolved",
+                "action": action,
+                "by": by,
+                "note": _clean_str(payload.get("note"), 512),
+                "resolved_ts": now,
+                "resolved_at": _iso(now),
+                "response_secs": int(now - float(item.get("created_ts", now))),
+                "dst": bool(payload.get("dst")),
+            })
         _save_decisions_locked()
-        _append_audit_locked(dict(rec))
+        for item in targets:
+            _append_audit_locked(dict(item))
         out = {
             "ok": True,
             "found": True,
@@ -407,7 +429,7 @@ def pending_decisions(overdue_only=False, include_all=False, limit=100):
         age = now - float(rec.get("created_ts", now))
         is_hitl = bool(rec.get("hitl")) and str(rec.get("severity") or "").upper() != "INFO"
         if not include_all:
-            if not is_hitl or rec.get("status") not in ("pending", "escalated"):
+            if not is_hitl or rec.get("status") not in OPEN_STATUSES:
                 continue
         if overdue_only and rec.get("status") != "pending":
             continue
@@ -587,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": err}, 400)
             return self._json(out)
         if u.path == "/decision/escalate":
-            h = _clean_str(body.get("hash") or body.get("did"), MAX_HASH_LEN).lower()
+            h = _clean_str(body.get("did") or body.get("hash"), MAX_HASH_LEN).lower()
             aid = _clean_str(body.get("agent_id"), 64)
             rec = mark_escalated(h, agent_id=aid)
             if rec is None:

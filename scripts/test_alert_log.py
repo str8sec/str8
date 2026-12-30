@@ -149,6 +149,69 @@ class TestAlertLog(unittest.TestCase):
         self.assertEqual(pend2["count"], 1)
         self.assertEqual(pend2["items"][0]["agent_id"], "011")
 
+    def _pend(self, path, h="a" * 64):
+        return _post(
+            self.base + "/decision/pending",
+            {"hash": h, "agent_id": "010", "filepath": path, "severity": "MEDIUM", "hitl": True},
+            self.auth,
+        )
+
+    def _resolve(self, **body):
+        return _post(self.base + "/decision/resolve", {"agent_id": "010", "by": "analyst", **body}, self.auth)
+
+    def _open_paths(self):
+        items = _get(self.base + "/decision/pending", self.auth)["items"]
+        return sorted(i["filepath"] for i in items)
+
+    def test_each_copy_of_same_file_gets_its_own_review(self):
+        h = "a" * 64
+        first, second = self._pend("/tmp/a.sh"), self._pend("/tmp/b.sh")
+        self.assertNotEqual(first["did"], second["did"])
+        self.assertEqual(self._pend("/tmp/a.sh")["did"], first["did"])
+        self.assertEqual(self._open_paths(), ["/tmp/a.sh", "/tmp/b.sh"])
+
+        # A hash alone cannot say which copy is meant
+        code, _ = _expect_error(
+            "POST", self.base + "/decision/resolve",
+            {"hash": h, "agent_id": "010", "action": "quarantine"}, self.auth,
+        )
+        self.assertEqual(code, 400)
+
+        # The dashboard sends both did and hash: the did decides
+        res = self._resolve(hash=h, did=first["did"], action="quarantine")
+        self.assertEqual(res["filepath"], "/tmp/a.sh")
+        self.assertEqual(self._open_paths(), ["/tmp/b.sh"])
+
+        # Only one copy is still open, so the hash is enough again
+        self.assertEqual(self._resolve(hash=h, action="quarantine")["filepath"], "/tmp/b.sh")
+        self.assertEqual(self._open_paths(), [])
+
+    def test_false_positive_closes_every_copy_on_that_agent(self):
+        first = self._pend("/tmp/a.sh")
+        second = self._pend("/tmp/b.sh")
+        self._pend("/tmp/other.sh", h="b" * 64)
+        self._resolve(did=first["did"], action="false_positive")
+        self.assertEqual(self._open_paths(), ["/tmp/other.sh"])
+        self.assertTrue(self._resolve(did=second["did"], action="quarantine")["duplicate"])
+
+    def test_reviews_saved_by_older_versions_keep_their_id(self):
+        h = "a" * 64
+        old = {
+            "key": f"010:{h}", "hash": h, "did": self.M._decision_did("010", h), "hitl": True,
+            "agent_id": "010", "filepath": "/tmp/a.sh", "severity": "MEDIUM",
+            "created_ts": time.time(), "status": "pending",
+        }
+        with open(self.M.DECISION_FILE, "w", encoding="utf-8") as f:
+            json.dump({"decisions": {old["key"]: old}}, f)
+        self.M.DECISIONS.update(self.M._load_decisions())
+        self.assertEqual(self._pend("/tmp/a.sh")["did"], old["did"])
+        self.assertEqual(self._open_paths(), ["/tmp/a.sh"])
+
+    def test_process_chain_review_stays_one_per_rule(self):
+        for image in ("/usr/bin/curl", "/usr/bin/wget"):
+            self._pend(image, h="chain:110053:010")
+        self.assertEqual(self._open_paths(), ["/usr/bin/wget"])
+
     def test_expiry_persisted_and_cannot_resolve(self):
         h = "f" * 64
         key = f"010:{h}"
