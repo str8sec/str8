@@ -783,6 +783,7 @@ def _post_webhook_log(h, fm):
                 agent_id=ev.get("agent_id", ""),
                 event_hash=ev.get("hash", ""),
                 event_id=ev["id"],
+                target=ev.get("path") or ev.get("url") or "",
                 triage_status="contained",
                 note=str(ev.get("ai") or "Otomatis dimitigasi oleh playbook SOAR"),
                 updated_by=str(j.get("by") or "soar-playbook"),
@@ -1761,25 +1762,7 @@ def _post_commands_ack(h, fm):
             ack_action = str(updated.get("action") or "").strip().lower()
             ack_target = str(updated.get("target") or "").strip()
             if ack_action in ("quarantine", "sinkhole", "restore") and ack_target:
-                matched_keys = []
-                try:
-                    with closing(fm._db()) as conn:
-                        rows = conn.execute(
-                            """SELECT id, hash FROM events
-                               WHERE source = 'soar' AND agent_id = ?
-                                 AND (path = ? OR url = ? OR INSTR(url, ?) > 0)
-                               ORDER BY ts DESC LIMIT 20""",
-                            (aid, ack_target, ack_target, ack_target),
-                        ).fetchall()
-                    for r in rows:
-                        rid = str(r["id"] or "").strip()
-                        if rid:
-                            matched_keys.append(rid)
-                        hx = str(r["hash"] or "").strip().lower()
-                        if hx:
-                            matched_keys.append(f"{aid}:{hx}")
-                except Exception:
-                    matched_keys = []
+                matched_keys = _fleet_soc.event_ids_for_target(fm._db, aid, ack_target)
                 if matched_keys:
                     if ack_action in ("quarantine", "sinkhole"):
                         _fleet_soc.auto_sync_triage_if_unset(
@@ -1925,6 +1908,7 @@ def _post_hitl_resolve(h, fm):
                         fm._db,
                         agent_id=r_aid,
                         event_hash=r_hash,
+                        target=r_path,
                         triage_status=triage_st,
                         note=payload["note"] or f"HITL resolved: {r_action}",
                         updated_by=actor,

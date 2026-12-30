@@ -474,7 +474,7 @@ printf '  Dashboard URL : %s\n' "$PUBLIC_SOAR_URL"
 if [ "$WEB_SETUP" -eq 1 ] && [ -z "$STR8_ADMIN_PASSWORD" ]; then
   printf '  Admin Setup   : Open %s in your browser to create the first admin account\n' "$PUBLIC_SOAR_URL"
 else
-  printf '  Admin Username: admin (or %s)\n' "$ADMIN_EMAIL"
+  printf '  Admin Username: admin\n'
   if [ "$ADMIN_PW_GENERATED" -eq 1 ]; then
     printf '  Admin Password: %s\n' "$STR8_ADMIN_PASSWORD"
   else
