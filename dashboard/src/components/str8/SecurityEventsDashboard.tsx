@@ -337,7 +337,7 @@ export function SecurityEventsDashboard({
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
         setTriageError(
-          (errData && errData.error) || `Gagal menyimpan status triage (HTTP ${res.status})`
+          (errData && errData.error) || `Could not save the triage status (HTTP ${res.status})`
         );
         return;
       }
@@ -359,8 +359,8 @@ export function SecurityEventsDashboard({
     } catch (err: unknown) {
       setTriageError(
         err instanceof Error
-          ? `Gagal menyimpan status triage: ${err.message}`
-          : 'Gagal terhubung ke server saat menyimpan status triage.'
+          ? `Could not save the triage status: ${err.message}`
+          : 'Could not reach the server while saving the triage status.'
       );
     } finally {
       setTriageSavingId(null);
@@ -577,10 +577,10 @@ export function SecurityEventsDashboard({
       const j = await r.json().catch(() => ({}));
       setArState((s) => ({
         ...s,
-        [stateKey]: r.ok && j.status === 'queued' ? 'queued' : `gagal: ${j.error || r.status}`,
+        [stateKey]: r.ok && j.status === 'queued' ? 'queued' : `failed: ${j.error || r.status}`,
       }));
     } catch {
-      setArState((s) => ({ ...s, [stateKey]: 'gagal: jaringan' }));
+      setArState((s) => ({ ...s, [stateKey]: 'failed: network' }));
     }
   }
 
@@ -693,7 +693,7 @@ export function SecurityEventsDashboard({
             )}
             <button
               onClick={exportCsv}
-              title="Unduh event yang tampil sebagai CSV"
+              title="Download the events shown as CSV"
               className="flex items-center gap-1.5 text-[#006BB4] hover:underline font-medium"
             >
               <WuiIcon type="reportingApp" size="s" className="ouiIcon--mono" />
@@ -706,7 +706,7 @@ export function SecurityEventsDashboard({
       {activeTab === 'fim' ? (
         <FimDashboard embedded initialAgentId={agentFilter || undefined} />
       ) : activeTab === 'quarantine' ? (
-        <WuiPanel title="Quarantine Vault (Berkas Terisolasi Aktif)">
+        <WuiPanel title="Quarantine Vault (files isolated now)">
           <QuarantineVaultPanel canWrite={canWrite} />
         </WuiPanel>
       ) : activeTab === 'commands' && !hideAdminTabs ? (
@@ -721,7 +721,7 @@ export function SecurityEventsDashboard({
           <HitlPendingQueuePanel canWrite={canWrite} onResolved={refresh} />
 
       {triageError && (
-        <WuiCallOut tone="danger" title="Gagal memperbarui status triage">
+        <WuiCallOut tone="danger" title="Could not update the triage status">
           <div className="flex items-center justify-between gap-2">
             <span>{triageError}</span>
             <button
@@ -729,7 +729,7 @@ export function SecurityEventsDashboard({
               onClick={() => setTriageError(null)}
               className="text-[11px] font-medium text-[#BD271E] hover:underline cursor-pointer shrink-0"
             >
-              Tutup
+              Close
             </button>
           </div>
         </WuiCallOut>
@@ -760,14 +760,14 @@ export function SecurityEventsDashboard({
       {/* Status sumber riwayat & filter Triage */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A94A6] -mt-2">
         <div>
-          Riwayat: {total.toLocaleString('en-US')} event · pipeline str8 {sources.soar.toLocaleString('en-US')} ·{' '}
+          History: {total.toLocaleString('en-US')} events · str8 pipeline {sources.soar.toLocaleString('en-US')} ·{' '}
           str8 Indexer (soar-indexer-rs) {sources.wazuh.toLocaleString('en-US')}
           {indexerMatched !== null && indexerMatched > sources.wazuh && (
             <span className="text-[#B25E09]">
-              {' '}(dari {indexerMatched.toLocaleString('en-US')} yang cocok)
+              {' '}(of {indexerMatched.toLocaleString('en-US')} matching)
             </span>
           )}
-          {indexerOk === false && <span className="text-[#BD271E]"> · indexer tidak terjangkau</span>}
+          {indexerOk === false && <span className="text-[#BD271E]"> · indexer unreachable</span>}
           {error && <span className="text-[#BD271E]"> · {error}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -800,56 +800,56 @@ export function SecurityEventsDashboard({
               type="button"
               onClick={() => handleSelectSeverityFilter([], 'events')}
               className="py-3 px-4 hover:bg-[#FAFBFD] transition-colors text-center group cursor-pointer"
-              title="Tampilkan semua security alerts di tab Events"
+              title="Show all security alerts in the Events tab"
             >
               <div className="text-[12px] text-[#535966] font-medium group-hover:text-[#1A1C21]">Total</div>
               <div className="text-[24px] font-semibold text-[#1A1C21] tabular-nums leading-tight mt-1">
                 {statsTotal.toLocaleString('en-US')}
               </div>
               <div className="text-[11px] text-[#69707D] group-hover:text-[#006BB4] mt-0.5">
-                Buka tab Events &rarr;
+                Open Events tab &rarr;
               </div>
             </button>
             <button
               type="button"
               onClick={() => handleSelectSeverityFilter(['CRITICAL'], 'events')}
               className="py-3 px-4 hover:bg-[#FAFBFD] transition-colors text-center group cursor-pointer"
-              title="Filter hanya Critical alerts (Level 12+) di tab Events"
+              title="Show only Critical alerts (Level 12+) in the Events tab"
             >
               <div className="text-[12px] text-[#535966] font-medium group-hover:text-[#BD271E]">Critical alerts (Level 12+)</div>
               <div className="text-[24px] font-semibold text-[#BD271E] tabular-nums leading-tight mt-1">
                 {sev.CRITICAL.toLocaleString('en-US')}
               </div>
               <div className="text-[11px] text-[#69707D] group-hover:text-[#BD271E] mt-0.5">
-                Filter Critical di Events &rarr;
+                Filter Critical in Events &rarr;
               </div>
             </button>
             <button
               type="button"
               onClick={() => handleSelectSeverityFilter(['HIGH'], 'events')}
               className="py-3 px-4 hover:bg-[#FAFBFD] transition-colors text-center group cursor-pointer"
-              title="Filter hanya High severity threats di tab Events"
+              title="Show only High severity threats in the Events tab"
             >
               <div className="text-[12px] text-[#535966] font-medium group-hover:text-[#8A5300]">High severity threats</div>
               <div className="text-[24px] font-semibold text-[#8A5300] tabular-nums leading-tight mt-1">
                 {sev.HIGH.toLocaleString('en-US')}
               </div>
               <div className="text-[11px] text-[#69707D] group-hover:text-[#8A5300] mt-0.5">
-                Filter High di Events &rarr;
+                Filter High in Events &rarr;
               </div>
             </button>
             <button
               type="button"
               onClick={() => handleSelectSeverityFilter(['MEDIUM'], 'events')}
               className="py-3 px-4 hover:bg-[#FAFBFD] transition-colors text-center group cursor-pointer"
-              title="Filter hanya Medium severity events di tab Events"
+              title="Show only Medium severity events in the Events tab"
             >
               <div className="text-[12px] text-[#535966] font-medium group-hover:text-[#007871]">Medium severity events</div>
               <div className="text-[24px] font-semibold text-[#007871] tabular-nums leading-tight mt-1">
                 {sev.MEDIUM.toLocaleString('en-US')}
               </div>
               <div className="text-[11px] text-[#69707D] group-hover:text-[#007871] mt-0.5">
-                Filter Medium di Events &rarr;
+                Filter Medium in Events &rarr;
               </div>
             </button>
           </div>
@@ -915,7 +915,7 @@ export function SecurityEventsDashboard({
                         type="button"
                         onClick={() => handleSelectSeverityFilter([s.label], 'events')}
                         className="flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer text-left w-full group"
-                        title={`Filter ${s.label} di tab Events`}
+                        title={`Filter ${s.label} in the Events tab`}
                       >
                         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
                         <span className="group-hover:underline">{s.label}</span>
@@ -973,7 +973,7 @@ export function SecurityEventsDashboard({
                       </div>
                     ))
                   ) : (
-                    <span className="text-[#8A94A6]">belum ada event</span>
+                    <span className="text-[#8A94A6]">no events yet</span>
                   )}
                 </div>
               </div>
@@ -1017,7 +1017,7 @@ export function SecurityEventsDashboard({
                       </div>
                     ))
                   ) : (
-                    <span className="text-[#8A94A6]">belum ada event</span>
+                    <span className="text-[#8A94A6]">no events yet</span>
                   )}
                 </div>
               </div>
@@ -1045,7 +1045,7 @@ export function SecurityEventsDashboard({
                         </div>
                       ))
                     ) : (
-                      <span className="text-[11px] text-[#8A94A6] self-center">belum ada event</span>
+                      <span className="text-[11px] text-[#8A94A6] self-center">no events yet</span>
                     )}
                   </div>
                   {dailyHits.length > 0 && (
@@ -1181,10 +1181,10 @@ export function SecurityEventsDashboard({
             <thead>
               <tr className="bg-[#FAFBFD] border-b border-[#D3DAE6] text-[#5A626F] font-semibold select-none">
                 <th className="py-2.5 px-1.5 w-7"></th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Waktu ↓</th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Sumber</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Time ↓</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Source</th>
                 <th className="py-2.5 px-2 whitespace-nowrap">Agent ID</th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Nama Agent</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Agent name</th>
                 <th className="py-2.5 px-2 whitespace-nowrap">Hash (VT)</th>
                 <th className="py-2.5 px-2 whitespace-nowrap">Rule / MITRE</th>
                 <th className="py-2.5 px-2">Deskripsi</th>
@@ -1192,7 +1192,7 @@ export function SecurityEventsDashboard({
                 <th className="py-2.5 px-2 text-center whitespace-nowrap">Level</th>
                 <th className="py-2.5 px-2 text-right whitespace-nowrap">Severity</th>
                 <th className="py-2.5 px-2.5 text-right whitespace-nowrap sticky right-0 bg-[#FAFBFD]">
-                  Aksi
+                  Actions
                 </th>
               </tr>
             </thead>
@@ -1201,19 +1201,19 @@ export function SecurityEventsDashboard({
                 <tr>
                   <td colSpan={12} className="py-8 text-center text-[#8A94A6]">
                     {loading ? (
-                      'memuat riwayat…'
+                      'loading history…'
                     ) : (
                       <div className="space-y-1">
                         <div>
                           {tokens.length
-                            ? `tidak ada event cocok "${tokens.join(' + ')}"${
+                            ? `no events match "${tokens.join(' + ')}"${
                                 selectedSeverities.length
-                                  ? ` dengan keparahan ${selectedSeverities.join(', ')}`
+                                  ? ` with severity ${selectedSeverities.join(', ')}`
                                   : ''
                               }`
                             : selectedSeverities.length
-                            ? `tidak ada event dengan keparahan ${selectedSeverities.join(', ')} pada periode ini`
-                            : 'belum ada event pada periode ini'}
+                            ? `no events with severity ${selectedSeverities.join(', ')} in this period`
+                            : 'no events in this period'}
                         </div>
                         {selectedSeverities.length > 0 && (
                           <div>
@@ -1240,7 +1240,7 @@ export function SecurityEventsDashboard({
                       <td className="py-2 px-1.5 text-center">
                         <button
                           type="button"
-                          aria-label={isExpanded ? 'Tutup detail alert' : 'Buka detail alert'}
+                          aria-label={isExpanded ? 'Close alert details' : 'Open alert details'}
                           onClick={() => setExpandedRow(isExpanded ? null : row.id)}
                           className="text-[#5A626F] hover:text-[#1A1C21]"
                         >
@@ -1341,11 +1341,11 @@ export function SecurityEventsDashboard({
                           const rSt = arState[`${row.id}:restore`];
                           const sSt = arState[`${row.id}:sinkhole`];
                           const statusBadges = [
-                            qSt ? `karantina: ${qSt}` : null,
-                            rSt ? `pulihkan: ${rSt}` : null,
+                            qSt ? `quarantine: ${qSt}` : null,
+                            rSt ? `restore: ${rSt}` : null,
                             sSt ? `sinkhole: ${sSt}` : null,
                           ].filter(Boolean) as string[];
-                          const hasFailure = [qSt, rSt, sSt].some((s) => s?.startsWith('gagal'));
+                          const hasFailure = [qSt, rSt, sSt].some((s) => s?.startsWith('failed'));
                           const dom = row.rawUrl ? domainOf(row.rawUrl) : '';
                           const isLocalFilePath =
                             Boolean(row.rawPath) && !/^https?:\/\//i.test(row.rawPath);
@@ -1364,11 +1364,11 @@ export function SecurityEventsDashboard({
                                       queueCommand(row.id, row.agentId, 'quarantine', row.rawPath)
                                     }
                                     title={
-                                      qSt?.startsWith('gagal')
-                                        ? `Coba karantina lagi: ${row.rawPath}`
-                                        : `Karantina ${row.rawPath} di agent ${row.agentId}`
+                                      qSt?.startsWith('failed')
+                                        ? `Try quarantine again: ${row.rawPath}`
+                                        : `Quarantine ${row.rawPath} on agent ${row.agentId}`
                                     }
-                                    aria-label={`Karantina ${row.rawPath} di agent ${row.agentId}`}
+                                    aria-label={`Quarantine ${row.rawPath} on agent ${row.agentId}`}
                                     className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#FDECEB] text-[#BD271E] transition-colors cursor-pointer disabled:opacity-50"
                                   >
                                     <WuiIcon type="lock" size="s" />
@@ -1380,11 +1380,11 @@ export function SecurityEventsDashboard({
                                       queueCommand(row.id, row.agentId, 'restore', row.rawPath)
                                     }
                                     title={
-                                      rSt?.startsWith('gagal')
-                                        ? `Coba pulihkan lagi: ${row.rawPath}`
-                                        : `Pulihkan ${row.rawPath} dari karantina di agent ${row.agentId}`
+                                      rSt?.startsWith('failed')
+                                        ? `Try restore again: ${row.rawPath}`
+                                        : `Restore ${row.rawPath} from quarantine on agent ${row.agentId}`
                                     }
-                                    aria-label={`Pulihkan ${row.rawPath} dari karantina di agent ${row.agentId}`}
+                                    aria-label={`Restore ${row.rawPath} from quarantine on agent ${row.agentId}`}
                                     className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#EBF5FB] text-[#006BB4] transition-colors cursor-pointer disabled:opacity-50"
                                   >
                                     <WuiIcon type="refresh" size="s" />
@@ -1397,11 +1397,11 @@ export function SecurityEventsDashboard({
                                   disabled={sSt === 'mengirim...' || row.agentId === '-'}
                                   onClick={() => queueCommand(row.id, row.agentId, 'sinkhole', dom)}
                                   title={
-                                    sSt?.startsWith('gagal')
-                                      ? `Coba blokir domain lagi: ${dom}`
-                                      : `Blokir (sinkhole) domain ${dom} di agent ${row.agentId}`
+                                    sSt?.startsWith('failed')
+                                      ? `Try blocking the domain again: ${dom}`
+                                      : `Blokir (sinkhole) domain ${dom} on agent ${row.agentId}`
                                   }
-                                  aria-label={`Blokir (sinkhole) domain ${dom} di agent ${row.agentId}`}
+                                  aria-label={`Blokir (sinkhole) domain ${dom} on agent ${row.agentId}`}
                                   className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#FEF6E8] text-[#B25E09] transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   <WuiIcon type="cross" size="s" />
@@ -1493,7 +1493,7 @@ export function SecurityEventsDashboard({
                             {/* Triage Lifecycle Bar */}
                             <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-[#EBEFF5] flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-[#1A1C21]">Status Triage Insiden:</span>
+                                <span className="font-semibold text-[#1A1C21]">Incident triage status:</span>
                                 {(['new', 'investigating', 'contained', 'false_positive', 'resolved'] as const).map((st) => (
                                   <button
                                     key={st}
@@ -1522,7 +1522,7 @@ export function SecurityEventsDashboard({
                                     onChange={(e) =>
                                       setTriageNoteDrafts((prev) => ({ ...prev, [row.id]: e.target.value }))
                                     }
-                                    placeholder="Catatan analis SOC..."
+                                    placeholder="SOC analyst note..."
                                     className="px-2 py-1 rounded border border-[#D3DAE6] bg-white text-[11px] w-56"
                                   />
                                   <button
@@ -1537,7 +1537,7 @@ export function SecurityEventsDashboard({
                                     }
                                     className="px-2.5 py-1 rounded bg-[#006BB4] text-white text-[11px] font-medium hover:bg-[#00538C] cursor-pointer disabled:opacity-50"
                                   >
-                                    Simpan Catatan
+                                    Save note
                                   </button>
                                 </div>
                               )}
@@ -1568,7 +1568,7 @@ export function SecurityEventsDashboard({
                                       type="button"
                                       onClick={() => handleCopyValue(key, val)}
                                       className="opacity-0 group-hover:opacity-100 text-[#8A94A6] hover:text-[#006BB4] transition p-1"
-                                      title={`Salin ${key}`}
+                                      title={`Copy ${key}`}
                                     >
                                       {copiedKey === key ? (
                                         <WuiIcon type="check" size="s" className="text-[#017D73]" />
@@ -1632,7 +1632,7 @@ export function SecurityEventsDashboard({
                 onClick={() => setConfirmAction(null)}
                 className="px-3 py-1.5 rounded-[4px] border border-[#D3DAE6] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -1650,15 +1650,15 @@ export function SecurityEventsDashboard({
                     : 'bg-[#006BB4] hover:bg-[#00538C]'
                 }`}
               >
-                Eksekusi Perintah
+                Run command
               </button>
             </>
           }
         >
           <div className="space-y-3">
             <p className="text-[12px] text-[#535966] leading-relaxed">
-              Apakah Anda yakin ingin mengeksekusi{' '}
-              <strong className="text-[#1A1C21] uppercase font-mono">{confirmAction.action}</strong> pada target berikut?
+              Are you sure you want to run{' '}
+              <strong className="text-[#1A1C21] uppercase font-mono">{confirmAction.action}</strong> on this target?
             </p>
             <div className="p-2.5 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] text-[11px] font-mono space-y-1">
               <div><span className="text-[#69707D]">Agent ID:</span> {confirmAction.agentId}</div>

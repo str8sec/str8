@@ -251,10 +251,10 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
       setArState((s) => ({
         ...s,
         [stateKey]:
-          r.ok && j.status === 'queued' ? 'queued' : `gagal: ${j.error || r.status}`,
+          r.ok && j.status === 'queued' ? 'queued' : `failed: ${j.error || r.status}`,
       }));
     } catch {
-      setArState((s) => ({ ...s, [stateKey]: 'gagal: jaringan' }));
+      setArState((s) => ({ ...s, [stateKey]: 'failed: network' }));
     }
   }
 
@@ -273,7 +273,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
             </h2>
             {!embedded && (
               <p className="text-[12px] text-[#535966]">
-                Pemantauan integritas berkas per host (master-detail) dengan metadata FIM dan pivot OSINT.
+                File integrity per host, with FIM metadata and OSINT links.
               </p>
             )}
           </div>
@@ -287,8 +287,8 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                   setAgentFilter('');
                   setSelectedFileKey('');
                 }}
-                title="Hapus filter agent"
-                aria-label="Hapus filter agent"
+                title="Clear agent filter"
+                aria-label="Clear agent filter"
                 className="text-[#5A626F] hover:text-[#BD271E] font-bold ml-1 cursor-pointer"
               >
                 ×
@@ -304,7 +304,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
             onClick={() => refresh()}
             disabled={loading}
             className="h-9 px-3 text-[12px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] rounded-[4px] hover:bg-[#FAFBFD] flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
-            title="Muat ulang inventaris file"
+            title="Reload the file inventory"
           >
             <WuiIcon type="refresh" size="s" className={loading ? 'animate-spin' : ''} />
             <span>Refresh</span>
@@ -313,7 +313,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
       </div>
 
       {error && (
-        <WuiCallOut tone="danger" title="Gagal memuat riwayat integritas berkas">
+        <WuiCallOut tone="danger" title="Could not load the file integrity history">
           {error}
         </WuiCallOut>
       )}
@@ -323,13 +323,13 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
         <div className="bg-white border border-[#D3DAE6] rounded p-3 space-y-3">
           <div className="flex items-center justify-between text-[13px] font-semibold text-[#1A1C21]">
             <span>Files ({files.length})</span>
-            {loading && <span className="text-[11px] font-normal text-[#69707D]">Memuat...</span>}
+            {loading && <span className="text-[11px] font-normal text-[#69707D]">Loading...</span>}
           </div>
 
           <div className="relative flex items-center">
             <input
               type="text"
-              placeholder="Cari path atau agent..."
+              placeholder="Search path or agent..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-2 pr-7 py-1 border border-[#D3DAE6] rounded text-[12px] outline-none focus:border-[#006BB4]"
@@ -338,8 +338,8 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                title="Hapus pencarian"
-                aria-label="Hapus pencarian"
+                title="Clear search"
+                aria-label="Clear search"
                 className="absolute right-1.5 text-[#69707D] hover:text-[#1A1C21] px-1 cursor-pointer"
               >
                 ×
@@ -380,7 +380,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
             })}
             {!filteredFiles.length && (
               <div className="px-2 py-3 text-[#8A94A6]">
-                {loading ? 'Memuat daftar berkas...' : 'Belum ada file tercatat pada periode ini.'}
+                {loading ? 'Loading files...' : 'No files recorded in this period.'}
               </div>
             )}
           </div>
@@ -564,8 +564,8 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       }
                       title={
                         validAgentId
-                          ? `Karantina ${currentPath} di agent ${validAgentId}`
-                          : 'Agent ID tidak tersedia untuk Active Response'
+                          ? `Quarantine ${currentPath} on agent ${validAgentId}`
+                          : 'No agent ID available for Active Response'
                       }
                       className={`text-[11px] font-medium px-2.5 py-1 rounded transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed ${
                         latestLevel >= 7
@@ -575,9 +575,9 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                     >
                       {quarantineStatus === 'mengirim...'
                         ? 'Mengirim...'
-                        : quarantineStatus?.startsWith('gagal')
-                        ? 'Coba Karantina Lagi'
-                        : 'Karantina Berkas'}
+                        : quarantineStatus?.startsWith('failed')
+                        ? 'Retry quarantine'
+                        : 'Quarantine file'}
                     </button>
                     <button
                       type="button"
@@ -587,28 +587,28 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       }
                       title={
                         validAgentId
-                          ? `Pulihkan ${currentPath} dari karantina di agent ${validAgentId}`
-                          : 'Agent ID tidak tersedia untuk Active Response'
+                          ? `Restore ${currentPath} from quarantine on agent ${validAgentId}`
+                          : 'No agent ID available for Active Response'
                       }
                       className="text-[11px] font-medium text-[#5A626F] border border-[#D3DAE6] bg-white hover:bg-[#F5F7FA] hover:text-[#1A1C21] px-2.5 py-1 rounded transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                     >
                       {restoreStatus === 'mengirim...'
                         ? 'Mengirim...'
-                        : restoreStatus?.startsWith('gagal')
-                        ? 'Coba Pulihkan Lagi'
-                        : 'Pulihkan'}
+                        : restoreStatus?.startsWith('failed')
+                        ? 'Retry restore'
+                        : 'Restore'}
                     </button>
                     {activeArStatus && (
                       <span
                         role="status"
                         aria-live="polite"
                         className={`text-[11px] font-mono ${
-                          activeArStatus.startsWith('gagal') ? 'text-[#BD271E]' : 'text-[#5A626F]'
+                          activeArStatus.startsWith('failed') ? 'text-[#BD271E]' : 'text-[#5A626F]'
                         }`}
                       >
-                        {quarantineStatus ? `karantina: ${quarantineStatus}` : ''}
+                        {quarantineStatus ? `quarantine: ${quarantineStatus}` : ''}
                         {quarantineStatus && restoreStatus ? ' | ' : ''}
-                        {restoreStatus ? `pulihkan: ${restoreStatus}` : ''}
+                        {restoreStatus ? `restore: ${restoreStatus}` : ''}
                       </span>
                     )}
                   </div>
@@ -620,7 +620,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
               {latestEvent?.ai ? (
                 <div className="space-y-1.5">
                   <div className="text-[12px] font-semibold text-[#1A1C21]">
-                    Analisis korelasi ancaman (str8 Threat Intel)
+                    Threat correlation (str8 Threat Intel)
                   </div>
                   <p className="text-[12px] text-[#343741] leading-relaxed">
                     {latestEvent.ai}
@@ -641,8 +641,8 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                         {latestLevel >= 7
                           ? 'Indikasi Perubahan Kritis'
                           : latestLevel >= 4
-                          ? 'Perubahan Integritas Terdeteksi'
-                          : 'Integritas Berkas Terverifikasi'}
+                          ? 'Integrity change detected'
+                          : 'File integrity verified'}
                       </span>
                       {latestEvent?.rule_id && (
                         <span className="text-[11px] font-mono font-normal text-[#69707D]">
@@ -654,10 +654,10 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       {latestEvent?.rule_desc
                         ? latestEvent.rule_desc
                         : latestLevel >= 7
-                        ? `Perubahan integritas berkas terindikasi berisiko tinggi (Level ${latestLevel}). Periksa riwayat hash terhadap basis data ancaman dan verifikasi keabsahan proses pembuat berkas.`
+                        ? `This integrity change looks high risk (Level ${latestLevel}). Check the hash history against threat databases and verify the process that created the file.`
                         : latestLevel >= 4
-                        ? `Perubahan atribut atau konten berkas terdeteksi oleh str8 FIM Engine (Level ${latestLevel}). Pastikan integritas konfigurasi sesuai baseline operasional.`
-                        : 'Integritas berkas tercatat pada baseline lokal str8 FIM Engine tanpa anomali atribut atau kecocokan indikator ancaman (IoC).'}
+                        ? `The str8 FIM Engine saw this file's attributes or content change (Level ${latestLevel}). Make sure the configuration still matches your baseline.`
+                        : 'The file matches the local str8 FIM Engine baseline, with no attribute anomalies and no threat indicator (IoC) match.'}
                     </p>
                   </div>
                 </div>
@@ -667,7 +667,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
             {/* Assessment Status & Detection Source Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
               <div className="bg-[#FAFBFD] border border-[#EBEFF5] rounded-[4px] p-3 space-y-1">
-                <div className="text-[11px] font-medium text-[#69707D]">Status Asesmen &amp; Reputasi</div>
+                <div className="text-[11px] font-medium text-[#69707D]">Assessment &amp; reputation</div>
                 <div className="flex items-center gap-2 pt-0.5">
                   {latestEvent?.verdict ? (
                     <span className={`font-semibold ${verdictTextClass(latestEvent.verdict)}`}>
@@ -689,7 +689,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
               </div>
 
               <div className="bg-[#FAFBFD] border border-[#EBEFF5] rounded p-3 space-y-1">
-                <div className="text-[11px] font-medium text-[#8A94A6]">Sumber Deteksi &amp; ID Agen</div>
+                <div className="text-[11px] font-medium text-[#8A94A6]">Detection source &amp; agent ID</div>
                 <div className="flex items-center gap-2 pt-0.5 text-[#1A1C21]">
                   <span className="font-mono font-medium">
                     Agent {validAgentId || '-'} ({agentLabel})
@@ -714,7 +714,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       type="button"
                       onClick={() => handleCopyHash(fileHash)}
                       className="inline-flex items-center gap-1 text-[11px] text-[#006BB4] hover:underline cursor-pointer"
-                      title="Salin hash ke clipboard"
+                      title="Copy hash"
                     >
                       {copiedHash ? (
                         <>
@@ -724,7 +724,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       ) : (
                         <>
                           <WuiIcon type="copy" size="xs" className="text-[#535966]" />
-                          <span>Salin Hash</span>
+                          <span>Copy hash</span>
                         </>
                       )}
                     </button>
@@ -738,7 +738,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#D3DAE6] bg-white text-[#1A1C21] hover:border-[#006BB4] hover:text-[#006BB4] transition-colors"
-                      title="Periksa reputasi berkas di VirusTotal"
+                      title="Check the file reputation on VirusTotal"
                     >
                       <span className="font-medium">VirusTotal</span>
                       <WuiIcon type="popout" size="xs" className="text-[#69707D]" />
@@ -749,7 +749,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#D3DAE6] bg-white text-[#1A1C21] hover:border-[#006BB4] hover:text-[#006BB4] transition-colors"
-                      title="Cek sampel malware di MalwareBazaar (abuse.ch)"
+                      title="Look up the sample on MalwareBazaar (abuse.ch)"
                     >
                       <span className="font-medium">MalwareBazaar</span>
                       <WuiIcon type="popout" size="xs" className="text-[#69707D]" />
@@ -760,7 +760,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#D3DAE6] bg-white text-[#1A1C21] hover:border-[#006BB4] hover:text-[#006BB4] transition-colors"
-                      title="Penyelidikan ancaman di AlienVault Open Threat Exchange"
+                      title="Investigate on AlienVault Open Threat Exchange"
                     >
                       <span className="font-medium">AlienVault OTX</span>
                       <WuiIcon type="popout" size="xs" className="text-[#69707D]" />
@@ -768,7 +768,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                   </div>
                 ) : (
                   <div className="text-[11px] text-[#69707D] italic">
-                    Hash berkas belum dikalkulasi oleh agent untuk penelusuran OSINT eksternal.
+                    The agent has not calculated a hash for external OSINT lookups yet.
                   </div>
                 )}
               </div>
@@ -786,7 +786,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-[#D3DAE6] text-[#5A626F] font-semibold bg-[#FAFBFD]">
-                    <th className="py-2 px-3">Waktu</th>
+                    <th className="py-2 px-3">Time</th>
                     <th className="py-2 px-3">Status</th>
                     <th className="py-2 px-3">Deskripsi</th>
                     <th className="py-2 px-3 text-center">Level</th>
@@ -819,7 +819,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                   {!fileEvents.length && (
                     <tr>
                       <td colSpan={5} className="py-4 text-center text-[#8A94A6]">
-                        {loading ? 'Memuat event...' : 'Belum ada event untuk file ini.'}
+                        {loading ? 'Loading events...' : 'No events for this file yet.'}
                       </td>
                     </tr>
                   )}
@@ -851,7 +851,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                 onClick={() => setConfirmAction(null)}
                 className="px-3 py-1.5 rounded-[4px] border border-[#D3DAE6] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -869,15 +869,15 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                     : 'bg-[#006BB4] hover:bg-[#00538C]'
                 }`}
               >
-                Eksekusi Perintah
+                Run command
               </button>
             </>
           }
         >
           <div className="space-y-3">
             <p className="text-[12px] text-[#535966] leading-relaxed">
-              Apakah Anda yakin ingin mengeksekusi{' '}
-              <strong className="text-[#1A1C21] uppercase font-mono">{confirmAction.action}</strong> pada file berikut?
+              Are you sure you want to run{' '}
+              <strong className="text-[#1A1C21] uppercase font-mono">{confirmAction.action}</strong> on this file?
             </p>
             <div className="p-2.5 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] text-[11px] font-mono space-y-1">
               <div><span className="text-[#69707D]">Agent ID:</span> {confirmAction.agentId}</div>

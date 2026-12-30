@@ -70,8 +70,8 @@ function severityTextClass(severity: string): string {
 
 /**
  * Generate klasifikasi ancaman per IOC.
- * Memisahkan secara jujur antara hasil "Analisis AI Live" (bila event.ai tersedia)
- * dengan "Klasifikasi Rule / Heuristik Lokal (belum diperkaya AI)".
+ * Memisahkan secara jujur antara hasil "Live AI analysis" (bila event.ai tersedia)
+ * dengan "Rule / local heuristic classification (not enriched by AI yet)".
  */
 function generateThreatAnalysis(event: FleetEvent, activeAi: AiConfig): ThreatAnalysis {
   const filename = extractFilename(event.path, event.hash).toLowerCase();
@@ -94,7 +94,7 @@ function generateThreatAnalysis(event: FleetEvent, activeAi: AiConfig): ThreatAn
       modelName = `${activeAi.model} (${getProviderMeta(activeAi.provider).shortLabel})`;
     }
   } else {
-    modelName = 'str8 Rule / Heuristik Lokal';
+    modelName = 'str8 rule / local heuristic';
   }
 
   // 2. Evaluasi Verdict & MITRE ATT&CK
@@ -102,7 +102,7 @@ function generateThreatAnalysis(event: FleetEvent, activeAi: AiConfig): ThreatAn
   let verdictLabel = 'Benign (Verified Safe)';
   let mitreTechnique = 'T1565.001 (Data Manipulation / FIM Baseline)';
   let actionRecommendation =
-    'Tidak ada indikasi aktivitas jahat. Pertahankan dalam daftar pantau normal.';
+    'No sign of malicious activity. Keep it on the normal watch list.';
 
   const isRansomwareRelated =
     filename.includes('canary') ||
@@ -137,7 +137,7 @@ function generateThreatAnalysis(event: FleetEvent, activeAi: AiConfig): ThreatAn
       ? 'T1490 (Inhibit System Recovery)'
       : 'T1486 (Data Encrypted for Impact)';
     actionRecommendation =
-      'Isolasi host segera dari jaringan lokal dan picu tindakan Karantina File via Active Response.';
+      'Isolate the host from the local network now and quarantine the file through Active Response.';
   } else if (severity === 'HIGH' || isPersistence) {
     verdict = 'MALICIOUS';
     verdictLabel = 'Malicious (High Risk)';
@@ -145,19 +145,19 @@ function generateThreatAnalysis(event: FleetEvent, activeAi: AiConfig): ThreatAn
       ? 'T1547.001 (Registry Run Keys / Startup Folder)'
       : 'T1059.001 (Command and Scripting Interpreter)';
     actionRecommendation =
-      'Pindahkan file ke direktori karantina terisolasi dan periksa histori proses induk (PPID).';
+      'Move the file to quarantine and check the history of its parent process (PPID).';
   } else if (severity === 'MEDIUM' || (isExecOrScript && severity !== 'INFO')) {
     verdict = 'SUSPICIOUS';
-    verdictLabel = 'Suspicious (Perlu Tinjauan)';
+    verdictLabel = 'Suspicious (Needs Review)';
     mitreTechnique = 'T1036.007 (Double Extension / Masquerading)';
     actionRecommendation =
-      'Lakukan peninjauan mendalam pada koneksi keluar dan verifikasi reputasi hash di OSINT eksternal.';
+      'Review outbound connections closely and check the hash reputation in external OSINT.';
   } else {
     verdict = 'BENIGN';
     verdictLabel = 'Benign / Clean';
     mitreTechnique = 'T1565.001 (Integrity Monitoring)';
     actionRecommendation =
-      'File konsisten dengan pola operasi rutin sistem. Tidak diperlukan eskalasi isolasi.';
+      'The file matches routine system activity. No isolation needed.';
   }
 
   // 3. Teks ringkasan jujur: AI live vs klasifikasi rule lokal (tanpa mengarang narasi AI)
@@ -167,9 +167,9 @@ function generateThreatAnalysis(event: FleetEvent, activeAi: AiConfig): ThreatAn
   } else {
     const ruleMeta = event.rule_id ? `Rule ${event.rule_id}` : `Severity ${severity}`;
     if (event.rule_desc && event.rule_desc.trim().length > 0) {
-      reasoning = `Belum diperkaya AI. Klasifikasi lokal (${ruleMeta}): ${event.rule_desc.trim()}`;
+      reasoning = `Not enriched by AI yet. Local classification (${ruleMeta}): ${event.rule_desc.trim()}`;
     } else {
-      reasoning = `Belum diperkaya AI. Diklasifikasikan oleh heuristik lokal (${ruleMeta}) untuk artefak ${filename}; gunakan pivot OSINT eksternal atau jalankan investigasi AI Agent untuk analisis mendalam.`;
+      reasoning = `Not enriched by AI yet. Classified by a local heuristic (${ruleMeta}) for ${filename}; use the external OSINT links or run an AI Agent investigation for a deeper analysis.`;
     }
   }
 
@@ -457,7 +457,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
     if (!validAgentId) {
       setQuarantineStatus((prev) => ({
         ...prev,
-        [actionKey]: 'Gagal: Agent ID tidak tersedia untuk karantina langsung.',
+        [actionKey]: 'Failed: no agent ID available for direct quarantine.',
       }));
       return;
     }
@@ -465,7 +465,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
     if (!path || path === '-' || path === 'unknown') {
       setQuarantineStatus((prev) => ({
         ...prev,
-        [actionKey]: 'Gagal: Path artefak tidak valid untuk karantina langsung.',
+        [actionKey]: 'Failed: the file path is not valid for direct quarantine.',
       }));
       return;
     }
@@ -490,20 +490,20 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
       if (res.ok) {
         setQuarantineStatus((prev) => ({
           ...prev,
-          [actionKey]: 'Sukses: Perintah karantina berhasil dikirim ke agen.',
+          [actionKey]: 'Success: quarantine command sent to the agent.',
         }));
       } else {
         const errText = await res.text().catch(() => 'Status error');
         setQuarantineStatus((prev) => ({
           ...prev,
-          [actionKey]: `Gagal (${res.status}): ${errText}`,
+          [actionKey]: `Failed (${res.status}): ${errText}`,
         }));
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setQuarantineStatus((prev) => ({
         ...prev,
-        [actionKey]: `Error koneksi: ${msg}`,
+        [actionKey]: `Connection error: ${msg}`,
       }));
     } finally {
       setIsQuarantining(null);
@@ -523,7 +523,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
         setInvestigations((prev) => prev.filter((item) => item.id !== invId));
       } else {
         const data = await res.json().catch(() => null);
-        setInvError((data && data.error) || `Gagal menghapus (HTTP ${res.status})`);
+        setInvError((data && data.error) || `Could not delete (HTTP ${res.status})`);
       }
     } catch (err: unknown) {
       setInvError(err instanceof Error ? err.message : String(err));
@@ -577,7 +577,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
     <div className="space-y-4">
       <WuiPageHeader
         title="Threat Intelligence"
-        description="Memisahkan IOC & Hash Intelligence pipeline (str8-flow + LLM) dengan laporan investigasi AI Agent eksternal (agy / MCP)."
+        description="IOC & Hash Intelligence from the pipeline (str8-flow + LLM), kept apart from investigation reports by external AI agents (agy / MCP)."
         actions={
           <>
             <button
@@ -585,7 +585,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               onClick={() => (activeTab === 'pipeline' ? refresh() : loadInvestigations())}
               disabled={activeTab === 'pipeline' ? loading : invLoading}
               className="h-8 px-3 text-[12px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] rounded-[4px] hover:bg-[#FAFBFD] flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
-              title="Muat ulang data"
+              title="Reload data"
             >
               <WuiIcon
                 type="refresh"
@@ -614,7 +614,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
           onClick={() => setActiveTab('agent')}
           className={subtabCls(activeTab === 'agent')}
         >
-          <span>Investigasi AI Agent (agy / MCP)</span>
+          <span>AI Agent investigations (agy / MCP)</span>
           <WuiBadge tone={activeTab === 'agent' ? 'primary' : 'default'}>{investigations.length}</WuiBadge>
         </button>
       </div>
@@ -622,14 +622,14 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
       {activeTab === 'pipeline' && (
         <>
           {eventsError && (
-            <WuiCallOut tone="danger" title="Gagal memuat riwayat IOC & hash">
+            <WuiCallOut tone="danger" title="Could not load the IOC & hash history">
               {eventsError}
             </WuiCallOut>
           )}
 
           {/* Panel Status Agent & Model AI (Dinamis dari /api/settings/threat-intel untuk non-viewer) */}
           <WuiPanel
-            title="Status sistem orkestrasi AI agent"
+            title="AI agent orchestration status"
             right={
               <div className="flex items-center gap-3">
                 {onOpenAiSettings && canWrite && (
@@ -639,11 +639,11 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] text-[12px] font-medium bg-white border border-[#D3DAE6] text-[#1A1C21] hover:border-[#006BB4] hover:text-[#006BB4] transition cursor-pointer"
                   >
                     <WuiIcon type="controlsHorizontal" size="s" className="text-[#535966]" />
-                    <span>Atur Model &amp; Fallback</span>
+                    <span>Set model &amp; fallback</span>
                   </button>
                 )}
                 <WuiHealth tone={aiConfig.enabled ? 'success' : 'default'}>
-                  {aiConfig.enabled ? 'Engine online' : 'Enrichment nonaktif'}
+                  {aiConfig.enabled ? 'Engine online' : 'Enrichment off'}
                 </WuiHealth>
               </div>
             }
@@ -652,7 +652,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
             <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E9EDF3] text-[12px]">
               <div className="px-4 py-3">
                 <div className="text-[#535966] text-[11.5px] font-medium">
-                  Model penalaran utama
+                  Primary reasoning model
                 </div>
                 <div className="font-semibold text-[#1A1C21] mt-1 flex flex-wrap items-baseline gap-1.5">
                   <span className="font-mono text-[12.5px]">{aiConfig.model || 'gemini-2.5-flash'}</span>
@@ -663,7 +663,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                 <div className="text-[11.5px] text-[#69707D] mt-1">
                   {aiConfig.fallback_enabled
                     ? `Fallback: ${aiConfig.fallback_model} (${getProviderMeta(aiConfig.fallback_provider).shortLabel})`
-                    : 'Fallback: Nonaktif'}
+                    : 'Fallback: off'}
                 </div>
               </div>
 
@@ -673,7 +673,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                 </div>
                 <div className="font-semibold text-[#1A1C21] mt-1">
                   {tiConfig.consensus_mode === 'majority'
-                    ? 'Majority Vote (Min. 2 Sumber)'
+                    ? 'Majority Vote (Min. 2 Sources)'
                     : tiConfig.consensus_mode === 'vt_first'
                       ? 'Primary VT with Fallback'
                       : 'Multi-Source Synthesis'}
@@ -693,16 +693,16 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
 
               <div className="px-4 py-3">
                 <div className="text-[#535966] text-[11.5px] font-medium">
-                  Kebijakan respons mitigasi
+                  Response policy
                 </div>
                 <div className="font-semibold text-[#1A1C21] mt-1">
-                  Autonomous AR &amp; SLA 15 Menit
+                  Autonomous AR &amp; 15-minute SLA
                 </div>
                 <div className="text-[11.5px] text-[#69707D] mt-1 font-mono tabular-nums">
                   VT Critical &ge;{tiConfig.sources?.virustotal?.min_engines_critical ?? 10}, High &ge;
                   {tiConfig.sources?.virustotal?.min_engines_high ?? 2} · TTL{' '}
-                  {tiConfig.cache_ttl?.malicious_days ?? 7}h/{tiConfig.cache_ttl?.clean_hours ?? 24}j/
-                  {tiConfig.cache_ttl?.unknown_hours ?? 6}j
+                  {tiConfig.cache_ttl?.malicious_days ?? 7}d/{tiConfig.cache_ttl?.clean_hours ?? 24}h/
+                  {tiConfig.cache_ttl?.unknown_hours ?? 6}h
                 </div>
               </div>
             </div>
@@ -711,12 +711,12 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
           {/* Ringkasan Metrik Intelijen (dihitung dari analyzedList unik per hash agar 100% cocok dengan filter) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#D3DAE6] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#E9EDF3] text-center">
             <div className="p-3.5">
-              <div className="text-[12px] text-[#535966] font-medium">IOC Hash Unik</div>
+              <div className="text-[12px] text-[#535966] font-medium">Unique IOC hashes</div>
               <div className="text-[26px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
                 {intel.uniq}
               </div>
               <div className="text-[11px] text-[#69707D] font-mono tabular-nums mt-0.5">
-                {intel.totalEvents} event ber-hash · {intel.liveAiCount} AI live
+                {intel.totalEvents} events with a hash · {intel.liveAiCount} AI live
               </div>
             </div>
             <div className="p-3.5">
@@ -724,21 +724,21 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               <div className="text-[26px] font-semibold text-[#BD271E] font-mono tabular-nums leading-tight mt-1">
                 {intel.maliciousCount}
               </div>
-              <div className="text-[11px] text-[#BD271E] mt-0.5">Perlu isolasi / karantina</div>
+              <div className="text-[11px] text-[#BD271E] mt-0.5">Needs isolation / quarantine</div>
             </div>
             <div className="p-3.5">
               <div className="text-[12px] text-[#535966] font-medium">Suspicious / Review</div>
               <div className="text-[26px] font-semibold text-[#8A5300] font-mono tabular-nums leading-tight mt-1">
                 {intel.suspiciousCount}
               </div>
-              <div className="text-[11px] text-[#8A5300] mt-0.5">Tinjau aktivitas &amp; OSINT</div>
+              <div className="text-[11px] text-[#8A5300] mt-0.5">Review activity &amp; OSINT</div>
             </div>
             <div className="p-3.5">
               <div className="text-[12px] text-[#535966] font-medium">Benign</div>
               <div className="text-[26px] font-semibold text-[#017D73] font-mono tabular-nums leading-tight mt-1">
                 {intel.benignCount}
               </div>
-              <div className="text-[11px] text-[#017D73] mt-0.5">Baseline normal / aman</div>
+              <div className="text-[11px] text-[#017D73] mt-0.5">Normal baseline / safe</div>
             </div>
           </div>
 
@@ -748,7 +748,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               <WuiIcon type="search" size="m" className="text-[#69707D] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Cari nama file, path, hash, host, model AI, atau ringkasan..."
+                placeholder="Search file name, path, hash, host, AI model or summary..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full h-8 pl-9 pr-3 text-[12px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#006BB4] transition"
@@ -760,7 +760,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                 [
                   {
                     id: 'ALL',
-                    label: `Semua (${intel.items.length})`,
+                    label: `All (${intel.items.length})`,
                     color: 'text-[#535966] hover:text-[#1A1C21]',
                   },
                   {
@@ -801,7 +801,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
             {loading && intel.items.length === 0 ? (
               <WuiPanel>
                 <div className="py-6 text-center text-[12px] text-[#535966]">
-                  Memuat data IOC &amp; Hash Intelligence...
+                  Loading IOC &amp; Hash Intelligence...
                 </div>
               </WuiPanel>
             ) : filteredItems.length === 0 ? (
@@ -809,10 +809,10 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                 <div className="py-6 text-center">
                   <WuiIcon type="securityAnalyticsApp" size={28} className="ouiIcon--mono text-[#69707D] mx-auto mb-2" />
                   <div className="text-[13px] font-semibold text-[#1A1C21]">
-                    Tidak ada ancaman yang cocok
+                    No matching threats
                   </div>
                   <p className="text-[12px] text-[#535966] mt-1 max-w-md mx-auto">
-                    Tidak ditemukan data intelijen dengan filter atau kata kunci yang dipilih.
+                    No intelligence data matches the chosen filter or keyword.
                   </p>
                 </div>
               </WuiPanel>
@@ -860,7 +860,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                               </WuiHealth>
                             )}
                             <WuiBadge tone="default" className="font-mono">
-                              {occurrences}x muncul
+                              seen {occurrences}x
                             </WuiBadge>
                             {affectedHosts.length > 0 && (
                               <span className="text-[11.5px] text-[#535966]">
@@ -873,7 +873,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                             )}
                           </div>
                           <div className="mt-1 text-[11px] text-[#69707D] font-mono break-all">
-                            {event.path && event.path !== '-' ? event.path : '(Path tidak terekam dalam alert)'}
+                            {event.path && event.path !== '-' ? event.path : '(Path not recorded in the alert)'}
                           </div>
                         </div>
 
@@ -887,14 +887,14 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                         </div>
                       </div>
 
-                      {/* Body Analisis (Jujur membedakan Analisis AI Live vs Rule / Heuristik Lokal) */}
+                      {/* Body Analisis (Jujur membedakan Live AI analysis vs Rule / Heuristik Lokal) */}
                       <div className="px-4 py-3 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                           <div className="flex items-center gap-2">
                             <WuiBadge tone={analysis.isRealAi ? 'primary' : 'default'}>
                               {analysis.isRealAi
-                                ? 'Analisis AI Live'
-                                : 'Klasifikasi Rule / Heuristik Lokal (belum diperkaya AI)'}
+                                ? 'Live AI analysis'
+                                : 'Rule / local heuristic classification (not enriched by AI yet)'}
                             </WuiBadge>
                           </div>
                           <span className="text-[#69707D] font-mono">
@@ -912,13 +912,13 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                             <span className="font-mono font-medium text-[#006BB4]">{analysis.mitreTechnique}</span>
                           </div>
                           <div>
-                            <span className="text-[#535966]">Rekomendasi: </span>
+                            <span className="text-[#535966]">Recommendation: </span>
                             <span className="font-medium text-[#1A1C21]">{analysis.actionRecommendation}</span>
                           </div>
                         </div>
 
                         {actionMessage && (
-                          <WuiCallOut tone={actionMessage.startsWith('Sukses') ? 'success' : 'danger'}>
+                          <WuiCallOut tone={actionMessage.startsWith('Success') ? 'success' : 'danger'}>
                             {actionMessage}
                           </WuiCallOut>
                         )}
@@ -938,10 +938,10 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                             type="button"
                             onClick={() => handleCopyHash(hash)}
                             className="inline-flex items-center gap-1 text-[11px] font-medium text-[#006BB4] hover:underline transition cursor-pointer"
-                            title="Salin hash lengkap ke clipboard"
+                            title="Copy the full hash"
                           >
                             <WuiIcon type="copy" size="xs" />
-                            <span>{copiedHash === hash ? 'Tersalin' : 'Salin'}</span>
+                            <span>{copiedHash === hash ? 'Copied' : 'Copy'}</span>
                           </button>
                         </div>
 
@@ -987,17 +987,17 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                                 disabled={isBusy || !validAgentId}
                                 aria-label={
                                   isBusy
-                                    ? 'Memproses karantina file'
+                                    ? 'Quarantining file'
                                     : validAgentId
-                                      ? `Karantina file ${event.path}`
-                                      : 'Agent ID tidak tersedia untuk karantina langsung'
+                                      ? `Quarantine file ${event.path}`
+                                      : 'No agent ID available for direct quarantine'
                                 }
                                 title={
                                   isBusy
                                     ? 'Memproses...'
                                     : validAgentId
-                                      ? `Karantina ${event.path} di agent ${validAgentId}`
-                                      : 'Agent ID tidak tersedia untuk karantina langsung'
+                                      ? `Quarantine ${event.path} on agent ${validAgentId}`
+                                      : 'No agent ID available for direct quarantine'
                                 }
                                 className={`inline-flex items-center justify-center w-7 h-7 rounded-[4px] transition cursor-pointer disabled:cursor-not-allowed ${
                                   analysis.verdict === 'MALICIOUS'
@@ -1025,7 +1025,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                       onClick={() => setVisibleLimit((n) => n + 50)}
                       className="px-4 py-1.5 bg-white border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#006BB4] hover:bg-[#FAFBFD] cursor-pointer"
                     >
-                      Tampilkan lebih banyak ({visibleLimit} dari {filteredItems.length})
+                      Show more ({visibleLimit} of {filteredItems.length})
                     </button>
                   </div>
                 )}
@@ -1038,7 +1038,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
             <div className="flex items-center gap-2">
               <WuiIcon type="appCode" size="m" className="ouiIcon--mono text-[#006BB4]" />
               <span>
-                Pipeline deteksi aktif menghubungkan str8 Indexer, orkestrasi str8-flow, AI Reasoning Engine dinamis, dan Active Response.
+                The active detection pipeline connects str8 Indexer, str8-flow, the AI reasoning engine and Active Response.
               </span>
             </div>
             <span className="text-[11px] text-[#69707D] hidden sm:inline font-mono">
@@ -1054,7 +1054,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
 
           <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#D3DAE6] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#E9EDF3] text-center">
             <div className="p-3.5">
-              <div className="text-[12px] text-[#535966] font-medium">Total Laporan Agent</div>
+              <div className="text-[12px] text-[#535966] font-medium">Total agent reports</div>
               <div className="text-[26px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
                 {invStats.total}
               </div>
@@ -1065,14 +1065,14 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               <div className="text-[26px] font-semibold text-[#BD271E] font-mono tabular-nums leading-tight mt-1">
                 {invStats.mal}
               </div>
-              <div className="text-[11px] text-[#BD271E] mt-0.5">Perlu isolasi / eskalasi</div>
+              <div className="text-[11px] text-[#BD271E] mt-0.5">Needs isolation / escalation</div>
             </div>
             <div className="p-3.5">
               <div className="text-[12px] text-[#535966] font-medium">Suspicious / Review</div>
               <div className="text-[26px] font-semibold text-[#8A5300] font-mono tabular-nums leading-tight mt-1">
                 {invStats.susp + invStats.review}
               </div>
-              <div className="text-[11px] text-[#8A5300] mt-0.5">Tindak lanjut analis</div>
+              <div className="text-[11px] text-[#8A5300] mt-0.5">Analyst follow-up</div>
             </div>
             <div className="p-3.5">
               <div className="text-[12px] text-[#535966] font-medium">Benign</div>
@@ -1088,7 +1088,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               <WuiIcon type="search" size="m" className="text-[#69707D] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Cari judul, ringkasan, model, teknik MITRE, agent_id, path, atau hash..."
+                placeholder="Search title, summary, model, MITRE technique, agent_id, path or hash..."
                 value={invSearch}
                 onChange={(e) => setInvSearch(e.target.value)}
                 className="w-full h-8 pl-9 pr-3 text-[12px] bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#006BB4] transition"
@@ -1098,7 +1098,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
             <div className="flex items-center gap-1 overflow-x-auto text-[11px]">
               {(
                 [
-                  { id: 'ALL', label: `Semua (${invStats.total})`, color: 'text-[#535966] hover:text-[#1A1C21]' },
+                  { id: 'ALL', label: `All (${invStats.total})`, color: 'text-[#535966] hover:text-[#1A1C21]' },
                   { id: 'MALICIOUS', label: `Malicious (${invStats.mal})`, color: 'text-[#BD271E]' },
                   { id: 'SUSPICIOUS', label: `Suspicious (${invStats.susp})`, color: 'text-[#8A5300]' },
                   { id: 'NEEDS_REVIEW', label: `Review (${invStats.review})`, color: 'text-[#535966]' },
@@ -1124,7 +1124,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
           {invLoading && investigations.length === 0 ? (
             <WuiPanel>
               <div className="py-6 text-center text-[12px] text-[#535966]">
-                Memuat laporan investigasi AI Agent...
+                Loading AI Agent investigation reports...
               </div>
             </WuiPanel>
           ) : filteredInvestigations.length === 0 ? (
@@ -1132,10 +1132,10 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
               <div className="py-6 text-center space-y-2">
                 <WuiIcon type="machineLearningApp" size={28} className="ouiIcon--mono text-[#69707D] mx-auto" />
                 <div className="text-[13px] font-semibold text-[#1A1C21]">
-                  Belum ada laporan investigasi AI Agent eksternal
+                  No external AI Agent investigation reports yet
                 </div>
                 <p className="text-[12px] text-[#535966] max-w-xl mx-auto leading-relaxed">
-                  Hasil investigasi interaktif dari <code className="font-mono text-[#1A1C21]">agy</code> (atau client MCP/API lainnya) akan tersimpan di sini dan terpisah dari analisis pipeline str8-flow otomatis. Gunakan tool MCP <code className="font-mono text-[#006BB4]">soar_save_investigation</code> atau endpoint <code className="font-mono text-[#006BB4]">POST /api/investigations</code>.
+                  Results of interactive investigations from <code className="font-mono text-[#1A1C21]">agy</code> (or another MCP/API client) are stored here, apart from the automatic str8-flow analysis. Use the MCP tool <code className="font-mono text-[#006BB4]">soar_save_investigation</code> or the endpoint <code className="font-mono text-[#006BB4]">POST /api/investigations</code>.
                 </p>
               </div>
             </WuiPanel>
@@ -1194,7 +1194,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
 
                     <div className="px-4 py-3 space-y-2.5">
                       <div className="text-[11px] font-semibold uppercase tracking-wide text-[#535966]">
-                        Analisis &amp; Korelasi AI Agent
+                        AI Agent analysis &amp; correlation
                       </div>
                       <p className="text-[12px] text-[#1A1C21] leading-relaxed whitespace-pre-line">
                         {inv.analysis}
@@ -1208,7 +1208,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                         <div className="pt-2 border-t border-[#F0F2F6] space-y-1.5 text-[11.5px]">
                           {inv.recommendations && (
                             <div>
-                              <span className="text-[#535966]">Rekomendasi: </span>
+                              <span className="text-[#535966]">Recommendation: </span>
                               <span className="font-medium text-[#1A1C21]">{inv.recommendations}</span>
                             </div>
                           )}
@@ -1240,7 +1240,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
 
                     <div className="px-4 py-2 bg-[#FAFBFD] border-t border-[#E9EDF3] flex items-center justify-between gap-2 text-[11px] text-[#535966]">
                       <div className="font-mono">
-                        ID: {inv.id} · Dicatat oleh: {inv.created_by || inv.agent_source}
+                        ID: {inv.id} · Recorded by: {inv.created_by || inv.agent_source}
                       </div>
                       {canWrite && (
                         <button
@@ -1250,7 +1250,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                           className="inline-flex items-center gap-1 text-[#BD271E] hover:underline disabled:opacity-50 cursor-pointer"
                         >
                           <WuiIcon type="trash" size="xs" />
-                          <span>{deletingInvId === inv.id ? 'Menghapus...' : 'Hapus'}</span>
+                          <span>{deletingInvId === inv.id ? 'Deleting...' : 'Delete'}</span>
                         </button>
                       )}
                     </div>
@@ -1262,13 +1262,13 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
         </div>
       )}
 
-      {/* Modal Konfirmasi Karantina File */}
+      {/* Modal Confirm file quarantine */}
       {confirmQuarantine && (
         <WuiModal
           title={
             <>
               <WuiIcon type="alert" size="m" className="text-[#BD271E]" />
-              <span>Konfirmasi Karantina File</span>
+              <span>Confirm file quarantine</span>
             </>
           }
           onClose={() => setConfirmQuarantine(null)}
@@ -1279,7 +1279,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                 onClick={() => setConfirmQuarantine(null)}
                 className="px-3 py-1.5 rounded-[4px] border border-[#D3DAE6] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -1292,14 +1292,14 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                 }
                 className="px-3 py-1.5 rounded-[4px] bg-[#BD271E] hover:bg-[#9E1F18] text-[12px] font-semibold text-white transition cursor-pointer"
               >
-                Kirim Perintah Karantina
+                Send quarantine command
               </button>
             </>
           }
         >
           <div className="space-y-3">
             <p className="text-[12px] text-[#535966] leading-relaxed">
-              Kirim perintah Active Response <strong className="text-[#1A1C21] font-mono">QUARANTINE</strong> untuk mengisolasi artefak berikut pada endpoint?
+              Send the Active Response command <strong className="text-[#1A1C21] font-mono">QUARANTINE</strong> to isolate this file on the endpoint?
             </p>
             <div className="p-2.5 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] text-[11px] font-mono space-y-1">
               <div><span className="text-[#69707D]">Agent ID:</span> {confirmQuarantine.agentId}</div>
@@ -1316,7 +1316,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
           title={
             <>
               <WuiIcon type="trash" size="m" className="text-[#BD271E]" />
-              <span>Hapus Laporan Investigasi</span>
+              <span>Delete investigation report</span>
             </>
           }
           onClose={() => setConfirmDeleteInv(null)}
@@ -1327,21 +1327,21 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                 onClick={() => setConfirmDeleteInv(null)}
                 className="px-3 py-1.5 rounded-[4px] border border-[#D3DAE6] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
                 onClick={() => executeDeleteInvestigation(confirmDeleteInv.id)}
                 className="px-3 py-1.5 rounded-[4px] bg-[#BD271E] hover:bg-[#9E1F18] text-[12px] font-semibold text-white transition cursor-pointer"
               >
-                Hapus Permanen
+                Delete permanently
               </button>
             </>
           }
         >
           <div className="space-y-2.5 text-[12px] text-[#535966]">
             <p className="leading-relaxed">
-              Apakah Anda yakin ingin menghapus laporan investigasi ini? Tindakan ini tidak dapat dibatalkan.
+              Are you sure you want to delete this investigation report? This cannot be undone.
             </p>
             <div className="p-2.5 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] text-[11px] space-y-1">
               <div className="font-semibold text-[#1A1C21]">{confirmDeleteInv.title}</div>

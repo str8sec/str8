@@ -178,7 +178,7 @@ export function Str8FilterBar({
       (f) => f.toLowerCase() === t.toLowerCase()
     );
     if (exists) {
-      setFeedback(`Filter "${t}" sudah aktif.`);
+      setFeedback(`Filter "${t}" is already active.`);
       return;
     }
     cancelPending();
@@ -224,7 +224,7 @@ export function Str8FilterBar({
           <div className="relative flex-1 flex items-center">
             <input
               type="text"
-              placeholder="Cari path, hash, host, rule, atau MITRE ID (Enter untuk jadi chip)..."
+              placeholder="Search path, hash, host, rule or MITRE ID (Enter adds a chip)..."
               value={query}
               onChange={(e) => updateQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -265,7 +265,7 @@ export function Str8FilterBar({
               <button
                 type="button"
                 onClick={onClearAgentFilter}
-                title="Hapus filter agent"
+                title="Clear agent filter"
                 className="text-[#5A626F] hover:text-[#BD271E] font-bold ml-1 cursor-pointer"
               >
                 ×
@@ -282,7 +282,7 @@ export function Str8FilterBar({
             <button
               type="button"
               onClick={() => removeFilter(index)}
-              aria-label={`Hapus filter ${filter}`}
+              aria-label={`Remove filter ${filter}`}
               className="text-[#8A94A6] hover:text-[#BD271E] font-bold ml-1 cursor-pointer"
             >
               ×
@@ -318,7 +318,7 @@ export function Str8FilterBar({
                     setPopoverOpen(false);
                     setFeedback(null);
                   }}
-                  aria-label="Tutup popover filter"
+                  aria-label="Close the filter popover"
                   className="text-[#69707D] hover:text-[#1A1C21] p-0.5 cursor-pointer"
                 >
                   <WuiIcon type="cross" size="s" />
@@ -423,7 +423,7 @@ export function Str8FilterBar({
             onClick={clearAllFilters}
             className="text-[11.5px] text-[#BD271E] hover:underline font-medium px-2 py-1 cursor-pointer"
           >
-            Hapus semua filter
+            Clear all filters
           </button>
         )}
       </div>

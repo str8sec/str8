@@ -15,7 +15,7 @@ import type { HistorySource, PeriodPreset } from '@/lib/fleet';
 function ViewSkeleton() {
   return (
     <div className="p-8 text-center text-[#535966] text-sm bg-white border border-[#D3DAE6] rounded-[4px]">
-      Memuat modul...
+      Loading module...
     </div>
   );
 }
@@ -58,7 +58,7 @@ function DashboardShell() {
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#FAFBFD] flex items-center justify-center text-[13px] text-[#535966]">
-        Memeriksa sesi autentikasi...
+        Checking your session...
       </div>
     );
   }
@@ -523,7 +523,7 @@ function AuthenticatedDashboard({ userRole }: { userRole: 'admin' | 'analyst' | 
       <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
         {!online && error && (
           <div className="mb-4 border border-[#F5C2C0] bg-[#FDF3F2] text-[#BD271E] text-[12px] rounded px-3 py-2">
-            Backend fleet tidak terjangkau ({error}). Menampilkan data terakhir yang sempat terbaca.
+            Fleet backend unreachable ({error}). Showing the last data received.
           </div>
         )}
 

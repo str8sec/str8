@@ -277,7 +277,7 @@ export function AgentsManagement({
               }`}
             >
               <WuiIcon type="list" size="xs" />
-              <span>Tabel</span>
+              <span>Table</span>
             </button>
             <button
               type="button"
@@ -481,7 +481,7 @@ export function AgentsManagement({
         <div className="flex-1 flex items-center bg-white border border-[#D3DAE6] rounded h-9 px-3">
           <input
             type="text"
-            placeholder="Cari nama host, ID agent, IP, atau OS..."
+            placeholder="Search host name, agent ID, IP or OS..."
             value={searchTerm}
             onChange={(e) => handleSearch(e.target.value)}
             className="w-full text-[13px] bg-transparent outline-none placeholder-[#8A94A6]"
@@ -501,7 +501,7 @@ export function AgentsManagement({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="text-[14px] font-semibold text-[#1A1C21]">
             Agents ({filteredAgents.length}
-            {filteredAgents.length !== agents.length ? ` dari ${agents.length}` : ''})
+            {filteredAgents.length !== agents.length ? ` of ${agents.length}` : ''})
           </div>
           <div className="flex items-center gap-4 text-[12px]">
             <button
@@ -525,7 +525,7 @@ export function AgentsManagement({
                 type="button"
                 onClick={onOpenSettings}
                 className="text-[#535966] hover:text-[#1A1C21] cursor-pointer"
-                aria-label="Pengaturan fleet"
+                aria-label="Fleet settings"
               >
                 <WuiIcon type="gear" size="m" />
               </button>
@@ -552,14 +552,14 @@ export function AgentsManagement({
                     onClick={() => toggleSort('name')}
                     className="hover:text-[#006BB4] cursor-pointer font-semibold"
                   >
-                    Nama Host{sortIndicator('name')}
+                    Host name{sortIndicator('name')}
                   </button>
                 </th>
                 <th className="py-2.5 px-3">IP</th>
-                <th className="py-2.5 px-3">Grup</th>
+                <th className="py-2.5 px-3">Groups</th>
                 <th className="py-2.5 px-3">OS</th>
-                <th className="py-2.5 px-3">Versi</th>
-                <th className="py-2.5 px-3">Terdaftar</th>
+                <th className="py-2.5 px-3">Version</th>
+                <th className="py-2.5 px-3">Registered</th>
                 <th className="py-2.5 px-3">
                   <button
                     type="button"
@@ -578,8 +578,8 @@ export function AgentsManagement({
                     Status{sortIndicator('status')}
                   </button>
                 </th>
-                <th className="py-2.5 px-3">Risiko</th>
-                <th className="py-2.5 px-3 text-right">Aksi</th>
+                <th className="py-2.5 px-3">Risk</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EBEFF5]">
@@ -587,8 +587,8 @@ export function AgentsManagement({
                 <tr>
                   <td colSpan={11} className="py-8 text-center text-[#69707D]">
                     {agents.length === 0
-                      ? 'Belum ada agent terdaftar. Gunakan tab Deploy & Approvals untuk menambahkan endpoint.'
-                      : `Tidak ada agent yang cocok dengan pencarian "${searchTerm}".`}
+                      ? 'No agents registered yet. Use the Deploy & Approvals tab to add an endpoint.'
+                      : `No agents match "${searchTerm}".`}
                   </td>
                 </tr>
               ) : (
@@ -658,8 +658,8 @@ export function AgentsManagement({
                               e.stopPropagation();
                               onSelectAgent(agent.id);
                             }}
-                            title="Lihat detail agent"
-                            aria-label={`Lihat detail ${agent.name}`}
+                            title="View agent details"
+                            aria-label={`View details of ${agent.name}`}
                             className="hover:text-[#005593] cursor-pointer"
                           >
                             <WuiIcon type="eye" size="s" />
@@ -679,12 +679,12 @@ export function AgentsManagement({
                             }}
                             title={
                               !hasValidIp
-                                ? 'IP endpoint belum tersedia'
+                                ? 'Endpoint IP not available yet'
                                 : copiedSshId === agent.id
-                                  ? 'Perintah SSH tersalin ke clipboard'
-                                  : `Salin perintah SSH (ssh ${sshUser(agent)}@${agent.ip})`
+                                  ? 'SSH command copied'
+                                  : `Copy SSH command (ssh ${sshUser(agent)}@${agent.ip})`
                             }
-                            aria-label={`Salin perintah SSH ${agent.name}`}
+                            aria-label={`Copy SSH command for ${agent.name}`}
                             className={`transition-colors ${
                               !hasValidIp
                                 ? 'text-[#98A2B3] cursor-not-allowed'
@@ -730,7 +730,7 @@ export function AgentsManagement({
               {filteredAgents.length === 0
                 ? '0'
                 : `${safePage * rowsPerPage + 1}-${Math.min(safePage * rowsPerPage + rowsPerPage, filteredAgents.length)}`}{' '}
-              dari {filteredAgents.length}
+              of {filteredAgents.length}
             </span>
           </div>
           <div className="flex items-center gap-1">
@@ -739,7 +739,7 @@ export function AgentsManagement({
               onClick={() => setPage((p) => Math.max(0, p - 1))}
               disabled={safePage === 0}
               className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
-              aria-label="Halaman sebelumnya"
+              aria-label="Previous page"
             >
               ‹
             </button>
@@ -751,7 +751,7 @@ export function AgentsManagement({
               onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
               disabled={safePage >= pageCount - 1}
               className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
-              aria-label="Halaman berikut"
+              aria-label="Next page"
             >
               ›
             </button>

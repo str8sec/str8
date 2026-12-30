@@ -57,14 +57,14 @@ export const ExpandableCard = React.memo(function ExpandableCard({
         {open ? (
           <div className="flex flex-col items-center justify-center gap-2 py-12 px-4 rounded-[4px] border border-dashed border-[#D3DAE6] bg-[#FAFBFD] text-center">
             <span className="text-[12px] text-[#535966]">
-              Sedang ditampilkan dalam mode layar penuh
+              Shown in full screen
             </span>
             <button
               type="button"
               onClick={() => setOpen(false)}
               className="px-3 py-1 rounded-[4px] border border-[#D3DAE6] bg-white text-[12px] font-medium text-[#006BB4] hover:border-[#006BB4] transition-colors cursor-pointer"
             >
-              Tutup layar penuh
+              Exit full screen
             </button>
           </div>
         ) : (
@@ -91,8 +91,8 @@ export const ExpandableCard = React.memo(function ExpandableCard({
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  title="Tutup"
-                  aria-label="Tutup"
+                  title="Close"
+                  aria-label="Close"
                   className="p-1.5 rounded-[4px] hover:bg-[#F5F7FA] text-[#69707D] hover:text-[#1A1C21] transition-colors cursor-pointer"
                 >
                   <WuiIcon type="cross" size="m" />
