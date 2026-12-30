@@ -40,7 +40,7 @@ function getSubnetPrefix(ip?: string): string {
   if (parts.length === 4 && parts.every((p) => /^\d+$/.test(p))) {
     return `${parts[0]}.${parts[1]}.${parts[2]}.0/24`;
   }
-  return clean || 'Tidak diketahui';
+  return clean || 'Unknown';
 }
 
 /**
@@ -106,13 +106,13 @@ export function NetworkMapView({
 
   const groups = useMemo(() => {
     if (groupMode === 'flat') {
-      return [{ id: 'all', title: 'Semua Endpoint Terdaftar', tone: 'primary' as const, items: filtered }];
+      return [{ id: 'all', title: 'All registered endpoints', tone: 'primary' as const, items: filtered }];
     }
     if (groupMode === 'risk') {
       const buckets: Array<{ id: AgentRiskLevel; title: string; tone: 'danger' | 'warning' | 'success'; items: typeof filtered }> = [
-        { id: 'high', title: 'Kerentanan Tinggi (Butuh Tindakan)', tone: 'danger', items: [] },
-        { id: 'medium', title: 'Kerentanan Sedang (Perlu Pantau)', tone: 'warning', items: [] },
-        { id: 'low', title: 'Kerentanan Rendah (Normal)', tone: 'success', items: [] },
+        { id: 'high', title: 'High risk (needs action)', tone: 'danger', items: [] },
+        { id: 'medium', title: 'Medium risk (keep watching)', tone: 'warning', items: [] },
+        { id: 'low', title: 'Low risk (normal)', tone: 'success', items: [] },
       ];
       for (const item of filtered) {
         const target = buckets.find((b) => b.id === item.risk.level) || buckets[2];
@@ -136,7 +136,7 @@ export function NetworkMapView({
     const offlineItems = filtered.filter((x) => !x.active);
     const out: Array<{ id: string; title: string; tone: 'success' | 'danger'; items: typeof filtered }> = [];
     if (activeItems.length > 0) {
-      out.push({ id: 'active', title: 'Active Endpoints (Terhubung)', tone: 'success', items: activeItems });
+      out.push({ id: 'active', title: 'Active endpoints (connected)', tone: 'success', items: activeItems });
     }
     if (offlineItems.length > 0) {
       out.push({ id: 'disconnected', title: 'Disconnected Endpoints (Butuh Atensi)', tone: 'danger', items: offlineItems });
@@ -178,13 +178,13 @@ export function NetworkMapView({
             title={
               <>
                 <WuiIcon type="graphApp" size="l" />
-                <span>Topologi Jaringan &amp; Konektivitas Fleet</span>
+                <span>Network topology &amp; fleet connectivity</span>
               </>
             }
-            description="Pemetaan arsitektur str8 Control Plane, layanan orkestrasi SOAR, distribusi subnet, dan status koneksi tiap endpoint."
+            description="The str8 control plane, SOAR services, subnets and the connection status of each endpoint."
             actions={
               <WuiHealth tone={managerOk ? 'success' : 'warning'}>
-                {managerOk ? 'Control Plane Online' : 'Sebagian Layanan Degraded'}
+                {managerOk ? 'Control Plane Online' : 'Some services degraded'}
               </WuiHealth>
             }
           />
@@ -206,7 +206,7 @@ export function NetworkMapView({
                 {activeCount}
               </div>
               <div className="text-[11px] text-[#69707D] mt-0.5 font-mono tabular-nums">
-                {coveragePct}% terhubung
+                {coveragePct}% connected
               </div>
             </div>
             <div className="py-3 px-4">
@@ -215,7 +215,7 @@ export function NetworkMapView({
                 {disconnectedCount}
               </div>
               <div className="text-[11px] text-[#69707D] mt-0.5">
-                {disconnectedCount === 0 ? 'Semua endpoint online' : 'Perlu pengecekan koneksi'}
+                {disconnectedCount === 0 ? 'All endpoints online' : 'Check the connection'}
               </div>
             </div>
             <div className="py-3 px-4">
@@ -240,10 +240,10 @@ export function NetworkMapView({
               <span>Control Plane &amp; Manager Cluster</span>
             </span>
           }
-          subtitle="Node pusat penerima telemetri FIM, syslog agent, dan distribusi Active Response."
+          subtitle="Receives FIM telemetry and agent syslog, and sends out Active Response."
           right={
             <span className="text-[11px] font-mono text-[#69707D] tabular-nums">
-              {subnets.length} subnet aktif
+              {subnets.length} active subnets
             </span>
           }
           bodyClassName="p-4"
@@ -314,7 +314,7 @@ export function NetworkMapView({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Filter hostname, ID agent, IP, atau OS..."
+            placeholder="Filter by hostname, agent ID, IP or OS..."
             className="w-full h-8 pl-8 pr-3 bg-white border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#1A1C21] placeholder-[#69707D] outline-none focus:border-[#006BB4]"
           />
         </div>
@@ -323,7 +323,7 @@ export function NetworkMapView({
           <div className="inline-flex border border-[#D3DAE6] rounded-[4px] overflow-hidden divide-x divide-[#D3DAE6] text-[12px]">
             {(
               [
-                { id: 'all', label: `Semua (${normalized.length})` },
+                { id: 'all', label: `All (${normalized.length})` },
                 { id: 'active', label: `Active (${activeCount})` },
                 { id: 'disconnected', label: `Disconnected (${disconnectedCount})` },
               ] as const
@@ -346,10 +346,10 @@ export function NetworkMapView({
           <div className="inline-flex border border-[#D3DAE6] rounded-[4px] overflow-hidden divide-x divide-[#D3DAE6] text-[12px]">
             {(
               [
-                { id: 'all', label: 'Semua Risiko', colorClass: 'text-[#535966]' },
-                { id: 'high', label: `Tinggi (${highRiskCount})`, colorClass: 'text-[#BD271E]' },
-                { id: 'medium', label: `Sedang (${mediumRiskCount})`, colorClass: 'text-[#935E00]' },
-                { id: 'low', label: `Rendah (${lowRiskCount})`, colorClass: 'text-[#017D73]' },
+                { id: 'all', label: 'All risks', colorClass: 'text-[#535966]' },
+                { id: 'high', label: `High (${highRiskCount})`, colorClass: 'text-[#BD271E]' },
+                { id: 'medium', label: `Medium (${mediumRiskCount})`, colorClass: 'text-[#935E00]' },
+                { id: 'low', label: `Low (${lowRiskCount})`, colorClass: 'text-[#017D73]' },
               ] as const
             ).map((opt) => (
               <button
@@ -373,10 +373,10 @@ export function NetworkMapView({
             aria-label="Pengelompokan node endpoint"
             className="h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] text-[#1A1C21] outline-none focus:border-[#006BB4]"
           >
-            <option value="status">Kelompokkan: Status Koneksi</option>
-            <option value="risk">Kelompokkan: Tingkat Kerentanan</option>
-            <option value="os">Kelompokkan: Sistem Operasi</option>
-            <option value="flat">Tampilan Datar (Semua)</option>
+            <option value="status">Group by: connection status</option>
+            <option value="risk">Group by: risk level</option>
+            <option value="os">Group by: operating system</option>
+            <option value="flat">Flat view (all)</option>
           </select>
         </div>
       </div>
@@ -385,7 +385,7 @@ export function NetworkMapView({
       {groups.length === 0 ? (
         <WuiPanel>
           <div className="py-6 text-center text-[12px] text-[#69707D]">
-            Tidak ada endpoint yang cocok dengan filter pencarian.
+            No endpoints match the filter.
           </div>
         </WuiPanel>
       ) : (
@@ -444,7 +444,7 @@ export function NetworkMapView({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[#69707D]">Kerentanan</span>
+                      <span className="text-[#69707D]">Risk</span>
                       <HostRiskBadge risk={agent.risk} showCount />
                     </div>
                   </div>
@@ -467,8 +467,8 @@ export function NetworkMapView({
 
       {/* Subnet Distribution Summary Table */}
       <WuiPanel
-        title="Distribusi Subnet &amp; Segmen IP"
-        subtitle="Pengelompokan endpoint berdasarkan prefix /24 untuk audit konektivitas jaringan."
+        title="Subnets &amp; IP segments"
+        subtitle="Endpoints grouped by /24 prefix for network audits."
         bodyClassName="p-0"
       >
         <div className="overflow-x-auto">
@@ -478,7 +478,7 @@ export function NetworkMapView({
                 <th className="py-2.5 px-4 font-semibold">Subnet / Prefix</th>
                 <th className="py-2.5 px-4 font-semibold">Active</th>
                 <th className="py-2.5 px-4 font-semibold">Disconnected</th>
-                <th className="py-2.5 px-4 font-semibold">Host Terdaftar</th>
+                <th className="py-2.5 px-4 font-semibold">Registered hosts</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EBEFF5]">
@@ -495,7 +495,7 @@ export function NetworkMapView({
               {subnets.length === 0 && (
                 <tr>
                   <td colSpan={4} className="py-4 px-4 text-center text-[#69707D]">
-                    Belum ada data subnet endpoint.
+                    No endpoint subnet data yet.
                   </td>
                 </tr>
               )}

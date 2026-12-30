@@ -213,7 +213,7 @@ export interface FleetStats {
 
 export function agentRiskMeta(risk?: AgentRisk): {
   level: AgentRiskLevel;
-  label: 'Rendah' | 'Sedang' | 'Tinggi';
+  label: 'Low' | 'Medium' | 'High';
   tone: 'success' | 'warning' | 'danger';
   activeAlerts: number;
   resolved: number;
@@ -225,7 +225,7 @@ export function agentRiskMeta(risk?: AgentRisk): {
   if (level === 'high') {
     return {
       level,
-      label: 'Tinggi',
+      label: 'High',
       tone: 'danger',
       activeAlerts: risk?.active_alerts ?? 0,
       resolved: risk?.resolved ?? 0,
@@ -234,7 +234,7 @@ export function agentRiskMeta(risk?: AgentRisk): {
   if (level === 'medium') {
     return {
       level,
-      label: 'Sedang',
+      label: 'Medium',
       tone: 'warning',
       activeAlerts: risk?.active_alerts ?? 0,
       resolved: risk?.resolved ?? 0,
@@ -242,7 +242,7 @@ export function agentRiskMeta(risk?: AgentRisk): {
   }
   return {
     level,
-    label: 'Rendah',
+    label: 'Low',
     tone: 'success',
     activeAlerts: risk?.active_alerts ?? 0,
     resolved: risk?.resolved ?? 0,
