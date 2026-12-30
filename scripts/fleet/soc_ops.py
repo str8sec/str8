@@ -844,12 +844,34 @@ def _parse_utc_dt(raw_ts):
         return None
 
 
+def event_ids_for_target(db_fn, agent_id, target, limit=20):
+    """Return ids of the agent's latest events about this file path or URL/domain, except closed ones."""
+    if not (agent_id and target):
+        return []
+    try:
+        with closing(db_fn()) as conn:
+            rows = conn.execute(
+                """SELECT id FROM events
+                   WHERE source = 'soar' AND agent_id = ?
+                     AND (path = ? OR url = ? OR INSTR(url, ?) > 0)
+                     AND id NOT IN (SELECT event_key FROM alert_triage
+                                    WHERE status IN ('false_positive', 'resolved'))
+                   ORDER BY ts DESC LIMIT ?""",
+                (agent_id, target, target, target, limit),
+            ).fetchall()
+    except Exception as exc:
+        print(f"event_ids_for_target query error: {exc}", flush=True)
+        return []
+    return [str(r["id"]) for r in rows if r["id"]]
+
+
 def sync_decision_triage(
     db_fn,
     *,
     agent_id="",
     event_hash="",
     event_id="",
+    target="",
     triage_status,
     note="",
     updated_by="soar-hitl",
@@ -866,7 +888,10 @@ def sync_decision_triage(
     ev_id_clean = str(event_id or "").strip()
     if ev_id_clean:
         keys.append(ev_id_clean)
-    if not chain_rule:
+    if not chain_rule and triage_status == "contained":
+        # Containment covers one file, not every copy with the same hash.
+        keys.extend(k for k in event_ids_for_target(db_fn, norm_aid, target) if k not in keys)
+    elif not chain_rule:
         for cand in (
             f"{norm_aid}:{norm_hash}" if (norm_aid and norm_aid != "-" and norm_hash) else "",
             norm_hash,
@@ -996,11 +1021,10 @@ def enrich_events_with_triage(db_fn, events):
         aid = str(item.get("agent_id") or "").strip()
         h = str(item.get("hash") or "").strip().lower()
         comp_key = f"{aid}:{h}" if (aid and h) else ""
-        t_rec = (
-            triage_map.get(ev_id)
-            or (triage_map.get(comp_key) if comp_key else None)
-            or (triage_map.get(h) if h else None)
-        )
+        hash_rec = (triage_map.get(comp_key) if comp_key else None) or (triage_map.get(h) if h else None)
+        if hash_rec and hash_rec["status"] == "contained":
+            hash_rec = None  # older versions stored containment per hash
+        t_rec = triage_map.get(ev_id) or hash_rec
         if t_rec:
             item["triage_status"] = t_rec["status"]
             item["triage_assignee"] = t_rec.get("assignee", "")
