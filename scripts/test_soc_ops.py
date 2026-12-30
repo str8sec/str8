@@ -635,6 +635,73 @@ class SocOpsTests(unittest.TestCase):
         self.assertEqual(h_res["total"], 1)
         self.assertEqual(h_res["events"][0]["id"], ev_id)
 
+    def test_contained_label_does_not_leak_to_other_copies_of_same_file(self):
+        def log(path, status):
+            _, ev = self.request(
+                "POST",
+                "/webhook-log",
+                {"agent": "nixbox", "agent_id": "009", "path": path, "hash": "d" * 64,
+                 "severity": "MEDIUM", "status": status},
+                token=TEST_COMMAND_TOKEN,
+            )
+            return ev["id"]
+
+        def triage():
+            _, res = self.request("GET", "/api/events", token=TEST_COMMAND_TOKEN)
+            return {e["id"]: e["triage_status"] for e in res["events"]}
+
+        def run_command(action, path):
+            self.request(
+                "POST", "/api/commands", {"agent_id": "009", "action": action, "target": path},
+                token=TEST_COMMAND_TOKEN,
+            )
+            _, polled = self.request("GET", "/api/commands?agent_id=009", token=TEST_POLL_TOKEN_009)
+            self.request(
+                "POST", "/api/commands/ack",
+                {"id": polled["commands"][0]["id"], "agent_id": "009", "status": "succeeded"},
+                token=TEST_POLL_TOKEN_009,
+            )
+
+        # Raw file event and its playbook event describe the same file: both contained
+        raw = log("/tmp/a.exe", "observed")
+        locked = log("/tmp/a.exe", "quarantined")
+        run_command("quarantine", "/tmp/a.exe")
+        copy = log("/tmp/b.exe", "pending-hitl")
+        self.assertEqual(triage(), {raw: "contained", locked: "contained", copy: "new"})
+
+        # Analyst approves one pending copy: the other copy stays open
+        other = log("/tmp/c.exe", "pending-hitl")
+        fleet_monitor._fleet_soc.sync_decision_triage(
+            fleet_monitor._db, agent_id="009", event_hash="d" * 64, target="/tmp/b.exe",
+            triage_status="contained", updated_by="ravi", force_upsert=True,
+        )
+        self.assertEqual(triage()[copy], "contained")
+        self.assertEqual(triage()[other], "new")
+
+        # Fingerprint rows written by older versions are ignored
+        fleet_monitor._fleet_soc.upsert_triage(fleet_monitor._db, "009:" + "d" * 64, "contained")
+        self.assertEqual(triage()[other], "new")
+
+        # A false-positive verdict is about the content, so it still covers every open copy
+        fleet_monitor._fleet_soc.sync_decision_triage(
+            fleet_monitor._db, agent_id="009", event_hash="d" * 64,
+            triage_status="false_positive", updated_by="ravi", force_upsert=True,
+        )
+        self.assertEqual(triage()[other], "false_positive")
+
+        run_command("restore", "/tmp/a.exe")
+        self.assertEqual(triage()[locked], "resolved")
+        self.assertEqual(triage()[copy], "contained")
+
+        # Locking a new file at the same path does not reopen closed alerts
+        redrop = log("/tmp/a.exe", "pending-hitl")
+        fleet_monitor._fleet_soc.sync_decision_triage(
+            fleet_monitor._db, agent_id="009", event_hash="d" * 64, target="/tmp/a.exe",
+            triage_status="contained", updated_by="ravi", force_upsert=True,
+        )
+        self.assertEqual(triage()[redrop], "contained")
+        self.assertEqual(triage()[locked], "resolved")
+
     def test_heartbeat_manifest_sync_and_restore_cleanup(self):
         # 1. Heartbeat melaporkan quarantined_files dari manifest.json agent (mis. sebelum era ACK)
         code, hb = self.request(
