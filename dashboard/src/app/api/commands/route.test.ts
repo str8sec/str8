@@ -160,7 +160,7 @@ test("maps an upstream rejection to a generic gateway error", { concurrency: fal
   const body = await response.json();
 
   assert.equal(response.status, 502);
-  assert.deepEqual(body, { error: "fleet monitor menolak command" });
+  assert.deepEqual(body, { error: "the fleet monitor rejected the command" });
 });
 
 test("GET proxies agent command polling with agent bearer token", { concurrency: false }, async () => {
@@ -264,7 +264,7 @@ test("POST forwards upstream 404/429 safe errors and handles non-JSON upstream b
   process.env.DASHBOARD_ALLOWED_ORIGINS = "http://dashboard.test";
 
   globalThis.fetch = async () =>
-    new Response(JSON.stringify({ error: "agent tidak terdaftar" }), { status: 404 });
+    new Response(JSON.stringify({ error: "agent not enrolled" }), { status: 404 });
   const res404 = await POST(
     new Request("http://dashboard.test/api/commands", {
       method: "POST",
@@ -277,10 +277,10 @@ test("POST forwards upstream 404/429 safe errors and handles non-JSON upstream b
     }),
   );
   assert.equal(res404.status, 404);
-  assert.deepEqual(await res404.json(), { error: "agent tidak terdaftar" });
+  assert.deepEqual(await res404.json(), { error: "agent not enrolled" });
 
   globalThis.fetch = async () =>
-    new Response(JSON.stringify({ error: "queue agent penuh" }), { status: 429 });
+    new Response(JSON.stringify({ error: "the agent queue is full" }), { status: 429 });
   const res429 = await POST(
     new Request("http://dashboard.test/api/commands", {
       method: "POST",
@@ -293,7 +293,7 @@ test("POST forwards upstream 404/429 safe errors and handles non-JSON upstream b
     }),
   );
   assert.equal(res429.status, 429);
-  assert.deepEqual(await res429.json(), { error: "queue agent penuh" });
+  assert.deepEqual(await res429.json(), { error: "the agent queue is full" });
 
   globalThis.fetch = async () => new Response("<html>Bad Gateway</html>", { status: 502 });
   const resHtml = await POST(
@@ -308,5 +308,5 @@ test("POST forwards upstream 404/429 safe errors and handles non-JSON upstream b
     }),
   );
   assert.equal(resHtml.status, 502);
-  assert.deepEqual(await resHtml.json(), { error: "respons fleet monitor tidak valid" });
+  assert.deepEqual(await resHtml.json(), { error: "invalid response from the fleet monitor" });
 });

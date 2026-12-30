@@ -111,7 +111,7 @@ class TestDynamicSettings(unittest.TestCase):
         res = fm._test_ai_inference("custom", "local-llama-3", "Uji alert EICAR")
         self.assertTrue(res["success"])
         self.assertEqual(res["model"], "local-llama-3")
-        self.assertIn("Simulasi respons inferensi berhasil", res["response"])
+        self.assertIn("Simulated AI response", res["response"])
 
     def test_06_fallback_config_and_mask_protection(self):
         fm._update_system_settings(
@@ -172,7 +172,7 @@ class TestDynamicSettings(unittest.TestCase):
         self.assertTrue(res.get("used_fallback"))
         self.assertEqual(res["provider"], "custom")
         self.assertEqual(res["model"], "fallback-local-llm")
-        self.assertIn("Simulasi respons inferensi berhasil", res["response"])
+        self.assertIn("Simulated AI response", res["response"])
 
     def test_08_openai_and_anthropic_real_http_dispatch(self):
         import json as _json
@@ -405,7 +405,7 @@ class TestDynamicSettings(unittest.TestCase):
             saved_key_id="key_custom_or",
         )
         self.assertFalse(res_bad["success"])
-        self.assertIn("Ditolak", res_bad["error"])
+        self.assertIn("Refused", res_bad["error"])
 
     def test_12_large_saved_keys_payload_over_64kb_persists(self):
         import http.client
@@ -611,7 +611,7 @@ class TestDynamicSettings(unittest.TestCase):
             target="auto",
         )
         self.assertFalse(res_blocked["success"])
-        self.assertIn("Ditolak", res_blocked["error"])
+        self.assertIn("Refused", res_blocked["error"])
 
         # 2. target="auto" tanpa fb.base_url harus me-resolve base_url dari fb_saved
         captured_urls = []

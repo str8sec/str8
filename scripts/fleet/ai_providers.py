@@ -241,7 +241,7 @@ def invoke_ai_provider(
 
     if prov == "google":
         if not effective_key:
-            return {"success": False, "provider": prov, "model": model_id or "gemini-2.5-flash", "error": "API Key Google Gemini belum dikonfigurasi"}
+            return {"success": False, "provider": prov, "model": model_id or "gemini-2.5-flash", "error": "The Google Gemini API key is not configured"}
         model_id = model_id or "gemini-2.5-flash"
         safe_model = urllib.parse.quote(model_id, safe="")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{safe_model}:generateContent"
@@ -270,7 +270,7 @@ def invoke_ai_provider(
                 if not text.strip():
                     if cb:
                         cb.record_failure(prov, "empty response")
-                    return {"success": False, "provider": prov, "model": model_id, "error": "Gemini mengembalikan respons kosong"}
+                    return {"success": False, "provider": prov, "model": model_id, "error": "Gemini returned an empty response"}
                 if cb:
                     cb.record_success(prov)
                 return {
@@ -289,7 +289,7 @@ def invoke_ai_provider(
 
     if prov == "anthropic":
         if not effective_key:
-            return {"success": False, "provider": prov, "model": model_id or "claude-3-5-sonnet-latest", "error": "API Key Anthropic Claude belum dikonfigurasi"}
+            return {"success": False, "provider": prov, "model": model_id or "claude-3-5-sonnet-latest", "error": "The Anthropic Claude API key is not configured"}
         model_id = model_id or "claude-3-5-sonnet-latest"
         url = f"{clean_base}/messages" if clean_base else "https://api.anthropic.com/v1/messages"
         try:
@@ -323,7 +323,7 @@ def invoke_ai_provider(
                 if not text.strip():
                     if cb:
                         cb.record_failure(prov, "empty response")
-                    return {"success": False, "provider": prov, "model": model_id, "error": "Anthropic mengembalikan respons kosong"}
+                    return {"success": False, "provider": prov, "model": model_id, "error": "Anthropic returned an empty response"}
                 if cb:
                     cb.record_success(prov)
                 return {
@@ -343,7 +343,7 @@ def invoke_ai_provider(
     if prov in OPENAI_COMPAT_BASES or (prov == "custom" and clean_base):
         if prov in ("openai", "experiential") and not effective_key:
             label = "OpenAI" if prov == "openai" else "Experiential Labs"
-            return {"success": False, "provider": prov, "model": model_id or OPENAI_COMPAT_DEFAULTS[prov], "error": f"API Key {label} belum dikonfigurasi"}
+            return {"success": False, "provider": prov, "model": model_id or OPENAI_COMPAT_DEFAULTS[prov], "error": f"The {label} API key is not configured"}
         model_id = model_id or OPENAI_COMPAT_DEFAULTS.get(prov, "default-model")
         endpoint_base = clean_base or OPENAI_COMPAT_BASES.get(prov, "")
         url = endpoint_base if endpoint_base.endswith("/chat/completions") else f"{endpoint_base}/chat/completions"
@@ -416,7 +416,7 @@ def invoke_ai_provider(
             if not str(text).strip():
                 if cb:
                     cb.record_failure(prov, "empty response")
-                return {"success": False, "provider": prov, "model": model_id, "error": f"{prov} mengembalikan respons kosong"}
+                return {"success": False, "provider": prov, "model": model_id, "error": f"{prov} returned an empty response"}
             if cb:
                 cb.record_success(prov)
             return {
@@ -438,8 +438,8 @@ def invoke_ai_provider(
         "provider": prov,
         "latency_ms": 12,
         "response": (
-            f"Simulasi respons inferensi berhasil untuk model '{model_id}' "
-            f"(Provider: {prov}). Analisis kontekstual siap beroperasi."
+            f"Simulated AI response for model '{model_id}' "
+            f"(Provider: {prov}). Analysis is ready."
         ),
     }
 
@@ -469,13 +469,13 @@ def fetch_provider_models(
         return {
             "success": False,
             "provider": prov,
-            "error": "Ditolak: stored API key tidak boleh dikirim ke custom base_url di luar host resmi provider",
+            "error": "Refused: a saved API key cannot be sent to a base URL outside the provider's own host",
         }
     effective_key = resolve_ai_key(api_key, saved_key_id, stored_ai, slot_field, prov)
 
     if prov == "google":
         if not effective_key:
-            return {"success": False, "provider": prov, "error": "API Key Google Gemini diperlukan untuk memuat daftar model"}
+            return {"success": False, "provider": prov, "error": "A Google Gemini API key is required to load models"}
         url = "https://generativelanguage.googleapis.com/v1beta/models"
         try:
             _fleet_sec.validate_outbound_url(url)
@@ -511,11 +511,11 @@ def fetch_provider_models(
             models.sort(key=lambda x: x["id"])
             return {"success": True, "provider": prov, "models": models, "total": len(models), "free_count": 0}
         except Exception as e:
-            return {"success": False, "provider": prov, "error": f"Gagal memuat model Google: {format_http_error(e, effective_key)}"}
+            return {"success": False, "provider": prov, "error": f"Could not load Google models: {format_http_error(e, effective_key)}"}
 
     if prov == "anthropic":
         if not effective_key:
-            return {"success": False, "provider": prov, "error": "API Key Anthropic diperlukan untuk memuat daftar model"}
+            return {"success": False, "provider": prov, "error": "An Anthropic API key is required to load models"}
         base = clean_base or "https://api.anthropic.com/v1"
         url = f"{base}/models"
         try:
@@ -551,12 +551,12 @@ def fetch_provider_models(
             models.sort(key=lambda x: x["id"])
             return {"success": True, "provider": prov, "models": models, "total": len(models), "free_count": 0}
         except Exception as e:
-            return {"success": False, "provider": prov, "error": f"Gagal memuat model Anthropic: {format_http_error(e, effective_key)}"}
+            return {"success": False, "provider": prov, "error": f"Could not load Anthropic models: {format_http_error(e, effective_key)}"}
 
     if prov in OPENAI_COMPAT_BASES or (prov == "custom" and clean_base):
         if prov in ("openai", "experiential") and not effective_key:
             label = "OpenAI" if prov == "openai" else "Experiential Labs"
-            return {"success": False, "provider": prov, "error": f"API Key {label} diperlukan untuk memuat daftar model"}
+            return {"success": False, "provider": prov, "error": f"A {label} API key is required to load models"}
         endpoint_base = clean_base or OPENAI_COMPAT_BASES.get(prov, "")
         if endpoint_base.endswith("/chat/completions"):
             endpoint_base = endpoint_base[: -len("/chat/completions")]
@@ -616,9 +616,9 @@ def fetch_provider_models(
             free_count = sum(1 for x in models if x["free"])
             return {"success": True, "provider": prov, "models": models, "total": len(models), "free_count": free_count}
         except Exception as e:
-            return {"success": False, "provider": prov, "error": f"Gagal memuat model {prov}: {format_http_error(e, effective_key)}"}
+            return {"success": False, "provider": prov, "error": f"Could not load {prov} models: {format_http_error(e, effective_key)}"}
 
-    return {"success": False, "provider": prov, "error": "Isi Base URL Endpoint untuk memuat daftar model dari Custom Endpoint"}
+    return {"success": False, "provider": prov, "error": "Enter the base URL to load models from a custom endpoint"}
 
 
 def test_ai_inference(
@@ -651,7 +651,7 @@ def test_ai_inference(
         if fb_base and not (fb.get("api_key") and "•" not in str(fb.get("api_key"))) and not base_url_allowed_for_stored_key(
             stored_ai, fb_prov, fb_base, saved_key_id=fb.get("saved_key_id"), slot_field="fallback_api_key"
         ):
-            return {"success": False, "provider": fb_prov, "model": fb_model, "error": "Ditolak: stored API key tidak boleh dikirim ke custom base_url asing"}
+            return {"success": False, "provider": fb_prov, "model": fb_model, "error": "Refused: a saved API key cannot be sent to an unknown base URL"}
         fb_key = resolve_ai_key(fb.get("api_key"), fb.get("saved_key_id"), stored_ai, fb_slot, fb_prov)
         return invoke(
             fb_prov,
@@ -670,7 +670,7 @@ def test_ai_inference(
     if eff_base and not (api_key and "•" not in str(api_key)) and not base_url_allowed_for_stored_key(
         stored_ai, provider, eff_base, saved_key_id=saved_key_id, slot_field="api_key"
     ):
-        return {"success": False, "provider": provider, "model": model_name, "error": "Ditolak: stored API key tidak boleh dikirim ke custom base_url asing"}
+        return {"success": False, "provider": provider, "model": model_name, "error": "Refused: a saved API key cannot be sent to an unknown base URL"}
     eff_key = resolve_ai_key(api_key, saved_key_id, stored_ai, p_slot, provider)
 
     if target == "auto" and circuit_breaker is not None and circuit_breaker.is_open(provider):
@@ -678,7 +678,7 @@ def test_ai_inference(
             "success": False,
             "provider": provider,
             "model": model_name,
-            "error": "Primary provider sedang dalam cooldown circuit breaker",
+            "error": "The primary provider is paused after repeated failures",
         }
     else:
         primary_res = invoke(
@@ -707,7 +707,7 @@ def test_ai_inference(
     if fb_base and not (fb.get("api_key") and "•" not in str(fb.get("api_key"))) and not base_url_allowed_for_stored_key(
         stored_ai, fb_prov, fb_base, saved_key_id=fb.get("saved_key_id"), slot_field="fallback_api_key"
     ):
-        return {"success": False, "provider": fb_prov, "model": fb_model, "error": "Ditolak: stored API key tidak boleh dikirim ke custom base_url asing"}
+        return {"success": False, "provider": fb_prov, "model": fb_model, "error": "Refused: a saved API key cannot be sent to an unknown base URL"}
     fb_key = resolve_ai_key(fb.get("api_key"), fb.get("saved_key_id"), stored_ai, fb_slot, fb_prov)
     fb_res = invoke(
         fb_prov,
@@ -727,5 +727,5 @@ def test_ai_inference(
         "success": False,
         "provider": provider,
         "model": model_name,
-        "error": f"Primary gagal ({primary_res.get('error')}) | Fallback gagal ({fb_res.get('error')})",
+        "error": f"Primary failed ({primary_res.get('error')}) | Fallback failed ({fb_res.get('error')})",
     }

@@ -56,7 +56,7 @@ test("storeOtp and verifyStoredOtp lifecycle", () => {
 
   const wrongRes = verifyStoredOtp(key, "999999");
   assert.equal(wrongRes.success, false);
-  assert.match(wrongRes.error ?? "", /Kode salah/);
+  assert.match(wrongRes.error ?? "", /Wrong code/);
 
   const correctRes = verifyStoredOtp(key, "123456");
   assert.equal(correctRes.success, true);
@@ -71,7 +71,7 @@ test("verifyStoredOtp expired handling", () => {
   storeOtp(key, "654321", now - 10000);
   const res = verifyStoredOtp(key, "654321", now + 6 * 60 * 1000);
   assert.equal(res.success, false);
-  assert.match(res.error ?? "", /kedaluwarsa/);
+  assert.match(res.error ?? "", /expired/);
 });
 
 test("getOtpCooldown rate limits consecutive requests", () => {

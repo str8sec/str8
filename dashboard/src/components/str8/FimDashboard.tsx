@@ -244,7 +244,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
   ) {
     const stateKey = `${fileKey}:${action}`;
     setConfirmAction(null);
-    setArState((s) => ({ ...s, [stateKey]: 'mengirim...' }));
+    setArState((s) => ({ ...s, [stateKey]: 'sending...' }));
     try {
       const r = await postCommand({ agent_id: agentId, action, target });
       const j = await r.json().catch(() => ({}));
@@ -411,8 +411,8 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  title="Reset kata kunci pencarian"
-                  aria-label="Reset kata kunci pencarian"
+                  title="Clear the search"
+                  aria-label="Clear the search"
                   className="text-[#69707D] hover:text-[#1A1C21] p-1 cursor-pointer"
                 >
                   <WuiIcon type="cross" size="m" />
@@ -558,7 +558,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                     <span className="text-[11px] text-[#8A94A6] hidden sm:inline">Active Response:</span>
                     <button
                       type="button"
-                      disabled={quarantineStatus === 'mengirim...' || !validAgentId}
+                      disabled={quarantineStatus === 'sending...' || !validAgentId}
                       onClick={() =>
                         handleQueueAction(currentFileKey, validAgentId, 'quarantine', currentPath)
                       }
@@ -573,15 +573,15 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                           : 'text-[#5A626F] border border-[#D3DAE6] bg-white hover:bg-[#F5F7FA] hover:text-[#1A1C21]'
                       }`}
                     >
-                      {quarantineStatus === 'mengirim...'
-                        ? 'Mengirim...'
+                      {quarantineStatus === 'sending...'
+                        ? 'Sending...'
                         : quarantineStatus?.startsWith('failed')
                         ? 'Retry quarantine'
                         : 'Quarantine file'}
                     </button>
                     <button
                       type="button"
-                      disabled={restoreStatus === 'mengirim...' || !validAgentId}
+                      disabled={restoreStatus === 'sending...' || !validAgentId}
                       onClick={() =>
                         handleQueueAction(currentFileKey, validAgentId, 'restore', currentPath)
                       }
@@ -592,8 +592,8 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       }
                       className="text-[11px] font-medium text-[#5A626F] border border-[#D3DAE6] bg-white hover:bg-[#F5F7FA] hover:text-[#1A1C21] px-2.5 py-1 rounded transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      {restoreStatus === 'mengirim...'
-                        ? 'Mengirim...'
+                      {restoreStatus === 'sending...'
+                        ? 'Sending...'
                         : restoreStatus?.startsWith('failed')
                         ? 'Retry restore'
                         : 'Restore'}
@@ -639,7 +639,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                     <div className="text-[12px] font-semibold text-[#1A1C21] flex items-center gap-1.5">
                       <span>
                         {latestLevel >= 7
-                          ? 'Indikasi Perubahan Kritis'
+                          ? 'Critical change'
                           : latestLevel >= 4
                           ? 'Integrity change detected'
                           : 'File integrity verified'}
@@ -719,7 +719,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                       {copiedHash ? (
                         <>
                           <WuiIcon type="check" size="xs" className="text-[#017D73]" />
-                          <span className="text-[#017D73] font-medium">Tersalin</span>
+                          <span className="text-[#017D73] font-medium">Copied</span>
                         </>
                       ) : (
                         <>
@@ -788,7 +788,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                   <tr className="border-b border-[#D3DAE6] text-[#5A626F] font-semibold bg-[#FAFBFD]">
                     <th className="py-2 px-3">Time</th>
                     <th className="py-2 px-3">Status</th>
-                    <th className="py-2 px-3">Deskripsi</th>
+                    <th className="py-2 px-3">Description</th>
                     <th className="py-2 px-3 text-center">Level</th>
                     <th className="py-2 px-3 text-right">Severity</th>
                   </tr>
@@ -840,7 +840,7 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
                 size="m"
                 className={confirmAction.action === 'quarantine' ? 'text-[#BD271E]' : 'text-[#006BB4]'}
               />
-              <span>Konfirmasi Active Response FIM</span>
+              <span>Confirm Active Response</span>
             </>
           }
           onClose={() => setConfirmAction(null)}

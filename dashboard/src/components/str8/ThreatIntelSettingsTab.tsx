@@ -85,10 +85,10 @@ export function ThreatIntelSettingsTab({
   return (
     <WuiPanel
       title="Multi-Source Threat Intelligence Synthesis (Ensemble)"
-      subtitle="Sintesis koroborasi multi-intelijen: VirusTotal, MalwareBazaar, AlienVault OTX, dan MISP OSINT."
+      subtitle="Combined results from VirusTotal, MalwareBazaar, AlienVault OTX and MISP OSINT."
       right={
         <div className="flex items-center gap-2 text-[12px]">
-          <span className="text-[#535966] font-medium">Mode Konsensus:</span>
+          <span className="text-[#535966] font-medium">Consensus mode:</span>
           <select
             value={tiConfig.consensus_mode}
             disabled={readOnly}
@@ -96,7 +96,7 @@ export function ThreatIntelSettingsTab({
             className="h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-semibold bg-white focus:outline-none focus:border-[#006BB4] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
           >
             <option value="ensemble">Ensemble (Zero False-Negative)</option>
-            <option value="majority">Majority Vote (Minimal 2 Sumber)</option>
+            <option value="majority">Majority vote (at least 2 sources)</option>
             <option value="vt_first">Primary VT with Fallback</option>
           </select>
         </div>
@@ -105,7 +105,7 @@ export function ThreatIntelSettingsTab({
     >
       {thresholdInvalid && (
         <WuiCallOut tone="danger">
-          Ambang VirusTotal CRITICAL ({vtCritical}) harus lebih besar atau sama dengan ambang HIGH ({vtHigh}).
+          The VirusTotal CRITICAL threshold ({vtCritical}) must be at least the HIGH threshold ({vtHigh}).
         </WuiCallOut>
       )}
 
@@ -115,20 +115,20 @@ export function ThreatIntelSettingsTab({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <WuiIcon type="globe" size="m" className="text-[#006BB4]" />
-              <span className="font-semibold text-[#1A1C21] text-[13px]">1. VirusTotal API (Reputasi Hash Global)</span>
+              <span className="font-semibold text-[#1A1C21] text-[13px]">1. VirusTotal API (global hash reputation)</span>
             </div>
             <input
               type="checkbox"
               checked={tiConfig.sources.virustotal.enabled}
               disabled={readOnly}
-              aria-label="Aktifkan VirusTotal API"
+              aria-label="Use the VirusTotal API"
               onChange={(e) => updateSource('virustotal', { enabled: e.target.checked })}
               className="rounded-[2px] text-[#006BB4] focus:ring-0"
             />
           </div>
           <div className="grid grid-cols-2 gap-2 text-[12px]">
             <div>
-              <label className="block text-[#535966] mb-1">Ambang Deteksi HIGH</label>
+              <label className="block text-[#535966] mb-1">HIGH detection threshold</label>
               <input
                 type="number"
                 min="1"
@@ -150,7 +150,7 @@ export function ThreatIntelSettingsTab({
               <span className="text-[10px] text-[#69707D]">Auto-quarantine (HIGH)</span>
             </div>
             <div>
-              <label className="block text-[#535966] mb-1">Ambang CRITICAL</label>
+              <label className="block text-[#535966] mb-1">CRITICAL threshold</label>
               <input
                 type="number"
                 min="2"
@@ -176,7 +176,7 @@ export function ThreatIntelSettingsTab({
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-[#535966] text-[12px]">API Key VirusTotal</label>
+              <label className="block text-[#535966] text-[12px]">VirusTotal API key</label>
               {!readOnly && tiConfig.sources.virustotal.has_api_key && (
                 <button
                   type="button"
@@ -189,7 +189,7 @@ export function ThreatIntelSettingsTab({
                   }
                   className="text-[11px] text-[#BD271E] hover:underline cursor-pointer"
                 >
-                  Hapus Key
+                  Delete key
                 </button>
               )}
             </div>
@@ -204,13 +204,13 @@ export function ThreatIntelSettingsTab({
                     clear_api_key: false,
                   })
                 }
-                placeholder={tiConfig.sources.virustotal.has_api_key ? 'Tersimpan di server' : 'API Key VT'}
+                placeholder={tiConfig.sources.virustotal.has_api_key ? 'Saved on the server' : 'VT API key'}
                 className="w-full h-8 pl-2.5 pr-8 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono disabled:bg-[#F5F7FA] disabled:text-[#535966]"
               />
               <button
                 type="button"
                 onClick={() => setShowVtKey(!showVtKey)}
-                aria-label={showVtKey ? 'Sembunyikan API Key VirusTotal' : 'Tampilkan API Key VirusTotal'}
+                aria-label={showVtKey ? 'Hide the VirusTotal API key' : 'Show the VirusTotal API key'}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[#69707D] cursor-pointer"
               >
                 {showVtKey ? <WuiIcon type="eyeClosed" size="s" /> : <WuiIcon type="eye" size="s" />}
@@ -230,7 +230,7 @@ export function ThreatIntelSettingsTab({
               type="checkbox"
               checked={tiConfig.sources.malwarebazaar.enabled}
               disabled={readOnly}
-              aria-label="Aktifkan MalwareBazaar"
+              aria-label="Use MalwareBazaar"
               onChange={(e) => updateSource('malwarebazaar', { enabled: e.target.checked })}
               className="rounded-[2px] text-[#006BB4] focus:ring-0"
             />
@@ -244,15 +244,15 @@ export function ThreatIntelSettingsTab({
                 onChange={(e) => updateSource('malwarebazaar', { auto_escalate: e.target.checked })}
                 className="rounded-[2px] text-[#006BB4] focus:ring-0"
               />
-              <span className="text-[#1A1C21]">Eskalasi Otomatis ke HIGH jika signature terdaftar</span>
+              <span className="text-[#1A1C21]">Raise to HIGH automatically if the signature is listed</span>
             </label>
             <p className="text-[11px] text-[#69707D]">
-              Mencegah celah false-negative ketika hash sampel baru belum terindeks penuh di engine antivirus VT.
+              Catches new samples that VirusTotal does not know yet.
             </p>
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-[#535966] text-[12px]">API Key MalwareBazaar (Auth-Key)</label>
+              <label className="block text-[#535966] text-[12px]">MalwareBazaar API key (Auth-Key)</label>
               {!readOnly && tiConfig.sources.malwarebazaar.has_api_key && (
                 <button
                   type="button"
@@ -265,7 +265,7 @@ export function ThreatIntelSettingsTab({
                   }
                   className="text-[11px] text-[#BD271E] hover:underline cursor-pointer"
                 >
-                  Hapus Key
+                  Delete key
                 </button>
               )}
             </div>
@@ -280,13 +280,13 @@ export function ThreatIntelSettingsTab({
                     clear_api_key: false,
                   })
                 }
-                placeholder={tiConfig.sources.malwarebazaar.has_api_key ? 'Tersimpan di server' : 'API Key MB'}
+                placeholder={tiConfig.sources.malwarebazaar.has_api_key ? 'Saved on the server' : 'MB API key'}
                 className="w-full h-8 pl-2.5 pr-8 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono disabled:bg-[#F5F7FA] disabled:text-[#535966]"
               />
               <button
                 type="button"
                 onClick={() => setShowMbKey(!showMbKey)}
-                aria-label={showMbKey ? 'Sembunyikan API Key MalwareBazaar' : 'Tampilkan API Key MalwareBazaar'}
+                aria-label={showMbKey ? 'Hide the MalwareBazaar API key' : 'Show the MalwareBazaar API key'}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[#69707D] cursor-pointer"
               >
                 {showMbKey ? <WuiIcon type="eyeClosed" size="s" /> : <WuiIcon type="eye" size="s" />}
@@ -306,13 +306,13 @@ export function ThreatIntelSettingsTab({
               type="checkbox"
               checked={tiConfig.sources.alienvault_otx.enabled}
               disabled={readOnly}
-              aria-label="Aktifkan AlienVault OTX"
+              aria-label="Use AlienVault OTX"
               onChange={(e) => updateSource('alienvault_otx', { enabled: e.target.checked })}
               className="rounded-[2px] text-[#006BB4] focus:ring-0"
             />
           </div>
           <div className="text-[12px]">
-            <label className="block text-[#535966] mb-1">Ambang Batas Pulses (Threat Pulses)</label>
+            <label className="block text-[#535966] mb-1">Pulse threshold (threat pulses)</label>
             <input
               type="number"
               min="1"
@@ -331,11 +331,11 @@ export function ThreatIntelSettingsTab({
               }
               className="w-full h-8 px-2.5 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
             />
-            <span className="text-[10px] text-[#69707D]">Minimal pulse untuk mengindikasikan file berbahaya</span>
+            <span className="text-[10px] text-[#69707D]">Minimum pulses to treat a file as malicious</span>
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-[#535966] text-[12px]">API Key OTX</label>
+              <label className="block text-[#535966] text-[12px]">OTX API key</label>
               {!readOnly && tiConfig.sources.alienvault_otx.has_api_key && (
                 <button
                   type="button"
@@ -348,7 +348,7 @@ export function ThreatIntelSettingsTab({
                   }
                   className="text-[11px] text-[#BD271E] hover:underline cursor-pointer"
                 >
-                  Hapus Key
+                  Delete key
                 </button>
               )}
             </div>
@@ -363,13 +363,13 @@ export function ThreatIntelSettingsTab({
                     clear_api_key: false,
                   })
                 }
-                placeholder={tiConfig.sources.alienvault_otx.has_api_key ? 'Tersimpan di server' : 'API Key OTX'}
+                placeholder={tiConfig.sources.alienvault_otx.has_api_key ? 'Saved on the server' : 'OTX API key'}
                 className="w-full h-8 pl-2.5 pr-8 border border-[#D3DAE6] rounded-[4px] bg-white text-[12px] font-mono disabled:bg-[#F5F7FA] disabled:text-[#535966]"
               />
               <button
                 type="button"
                 onClick={() => setShowOtxKey(!showOtxKey)}
-                aria-label={showOtxKey ? 'Sembunyikan API Key OTX' : 'Tampilkan API Key OTX'}
+                aria-label={showOtxKey ? 'Hide the OTX API key' : 'Show the OTX API key'}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[#69707D] cursor-pointer"
               >
                 {showOtxKey ? <WuiIcon type="eyeClosed" size="s" /> : <WuiIcon type="eye" size="s" />}
@@ -423,7 +423,7 @@ export function ThreatIntelSettingsTab({
                 }
                 className="w-full h-8 px-2 border border-[#D3DAE6] rounded-[4px] bg-white text-[11px] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
               />
-              <span className="text-[10px] text-[#69707D]">Hari</span>
+              <span className="text-[10px] text-[#69707D]">Days</span>
             </div>
             <div>
               <label className="block text-[#535966] mb-1">TTL Clean</label>
@@ -451,7 +451,7 @@ export function ThreatIntelSettingsTab({
                 }
                 className="w-full h-8 px-2 border border-[#D3DAE6] rounded-[4px] bg-white text-[11px] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
               />
-              <span className="text-[10px] text-[#69707D]">Jam</span>
+              <span className="text-[10px] text-[#69707D]">Hours</span>
             </div>
             <div>
               <label className="block text-[#535966] mb-1">TTL Unknown</label>
@@ -479,11 +479,11 @@ export function ThreatIntelSettingsTab({
                 }
                 className="w-full h-8 px-2 border border-[#D3DAE6] rounded-[4px] bg-white text-[11px] disabled:bg-[#F5F7FA] disabled:text-[#535966]"
               />
-              <span className="text-[10px] text-[#69707D]">Jam</span>
+              <span className="text-[10px] text-[#69707D]">Hours</span>
             </div>
           </div>
           <p className="text-[11px] text-[#69707D] pt-1 leading-relaxed">
-            Diferensial TTL melindungi kuota gratis API eksternal (maksimal 4 request/menit pada VT) saat armada 100 endpoint mengalami lonjakan insiden serentak.
+            Separate cache times protect the free API quotas (at most 4 requests a minute on VirusTotal) when many endpoints raise incidents at once.
           </p>
         </div>
       </div>

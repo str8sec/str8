@@ -46,8 +46,8 @@ export const ExpandableCard = React.memo(function ExpandableCard({
             <button
               type="button"
               onClick={() => setOpen(true)}
-              title={`Perbesar ${title}`}
-              aria-label={`Perbesar ${title}`}
+              title={`Enlarge ${title}`}
+              aria-label={`Enlarge ${title}`}
               className="text-[#69707D] hover:text-[#1A1C21] transition-colors cursor-pointer"
             >
               <WuiIcon type="fullScreen" size="s" />

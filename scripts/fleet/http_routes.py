@@ -164,12 +164,12 @@ def handle_get(h, parsed, fm):
         qs = urllib.parse.parse_qs(parsed.query)
         aid = (qs.get("agent_id", [""])[0] or "").strip()
         if not fm._valid_agent_id(aid):
-            h._json(400, {"error": "agent_id tidak valid"})
+            h._json(400, {"error": "invalid agent_id"})
             return
         with _fleet_locks.STATE_LOCK:
             expected_token = fm.FLEET_AGENT_POLL_TOKENS.get(aid, "")
         if not expected_token:
-            h._json(403, {"error": "agent tidak terdaftar"})
+            h._json(403, {"error": "agent not enrolled"})
             return
         if not fm._bearer_matches(h.headers, str(expected_token)):
             h._unauthorized()
@@ -362,12 +362,12 @@ def _get_enroll_and_settings(h, parsed, fm):
         claim_secret = qs.get("claim_secret", [""])[0].strip()
         fmt = (qs.get("format", [""])[0] or "").strip().lower()
         if not req_id:
-            _enroll_error(h, fmt, 400, "request_id diperlukan")
+            _enroll_error(h, fmt, 400, "request_id is required")
             return True
         client_ip = _fleet_sec.client_ip_from_headers(h.headers, h.client_address[0])
         status_fail_max = _env_int_limit("ENROLL_STATUS_FAIL_RATE_LIMIT", 20)
         if not _ENROLL_STATUS_FAIL_LIMITER.allow(client_ip, max_attempts=status_fail_max):
-            _enroll_error(h, fmt, 429, "Terlalu banyak percobaan status enrollment; coba lagi nanti.")
+            _enroll_error(h, fmt, 429, "Too many enrollment status checks; try again later.")
             return True
         data, code, err = fm._enroll_claim_status(req_id, claim_secret=claim_secret)
         if err:
@@ -450,7 +450,7 @@ def _get_enroll_and_settings(h, parsed, fm):
                 while chunk := bf.read(65536):
                     h.wfile.write(chunk)
         else:
-            h._json(404, {"error": f"Binary {bin_name} belum tersedia di server"})
+            h._json(404, {"error": f"Binary {bin_name} is not available on the server yet"})
         return True
     if path in (
         "/api/installer/checksum/soar-agent",
@@ -463,7 +463,7 @@ def _get_enroll_and_settings(h, parsed, fm):
         bin_name = path.rsplit("/", 1)[-1]
         found_path = fm._find_installer_binary(bin_name)
         if not found_path:
-            h._json(404, {"error": f"Binary {bin_name} belum tersedia di server"})
+            h._json(404, {"error": f"Binary {bin_name} is not available on the server yet"})
             return True
         digest = hashlib.sha256()
         with open(found_path, "rb") as bf:
@@ -785,7 +785,7 @@ def _post_webhook_log(h, fm):
                 event_id=ev["id"],
                 target=ev.get("path") or ev.get("url") or "",
                 triage_status="contained",
-                note=str(ev.get("ai") or "Otomatis dimitigasi oleh playbook SOAR"),
+                note=str(ev.get("ai") or "Handled automatically by a str8 playbook"),
                 updated_by=str(j.get("by") or "soar-playbook"),
                 max_ts_utc=fm._to_utc_iso(ev["ts"]),
             )
@@ -828,7 +828,7 @@ def _post_seen(h, fm):
         if not key:
             raise ValueError("need key")
         if len(key) > 512:
-            raise ValueError("key terlalu panjang")
+            raise ValueError("key is too long")
         try:
             window = int(j.get("window_secs", 300))
         except (TypeError, ValueError):
@@ -860,7 +860,7 @@ def _post_vt_lookup(h, fm):
     try:
         hx = str(j.get("hash", "")).strip().lower()
         if not fm._is_hex_hash(hx):
-            raise ValueError("hash harus hex 32/40/64")
+            raise ValueError("hash must be 32, 40 or 64 hex characters")
         now = time.time()
         with _fleet_locks.VT_CACHE_LOCK:
             fm.VT_CACHE_STATS["lookups"] += 1
@@ -897,7 +897,7 @@ def _post_vt_store(h, fm):
     try:
         hx = str(j.get("hash", "")).strip().lower()
         if not fm._is_hex_hash(hx):
-            raise ValueError("hash harus hex 32/40/64")
+            raise ValueError("hash must be 32, 40 or 64 hex characters")
         now = time.time()
         if j.get("not_found"):
             ent = {
@@ -912,7 +912,7 @@ def _post_vt_store(h, fm):
         else:
             stats = j.get("stats")
             if not isinstance(stats, dict):
-                raise TypeError("butuh stats (objek) atau not_found true")
+                raise TypeError("needs stats (object) or not_found true")
             slim = {
                 k: int(stats.get(k, 0) or 0)
                 for k in ("malicious", "suspicious", "undetected", "harmless", "timeout")
@@ -957,7 +957,7 @@ def _post_scan_result(h, fm):
             h._unauthorized()
             return
         if not isinstance(j.get("files"), list):
-            raise TypeError("files harus list")
+            raise TypeError("files must be a list")
         now = time.time()
         files = []
         new_hashes = 0
@@ -1060,11 +1060,11 @@ def _post_scan_analyze(h, fm):
         return
     aid = str(j.get("agent_id", "")).strip()
     if not aid:
-        h._json(400, {"error": "agent_id diperlukan"})
+        h._json(400, {"error": "agent_id is required"})
         return
     enriched = fm._run_scan_enrichment_and_ai(aid, run_active_intel=True, run_ai=True)
     if not enriched:
-        h._json(404, {"error": "Belum ada hasil scan untuk agent ini"})
+        h._json(404, {"error": "No scan results for this agent yet"})
         return
     scopes = key_info.get("scopes", []) if isinstance(key_info, dict) else []
     can_read_details = (key_info is None) or ("*" in scopes) or ("read:fleet" in scopes)
@@ -1107,7 +1107,7 @@ def _post_keys(h, path, fm):
         try:
             key_id = str(data.get("id", "")).strip()
             if not key_id:
-                h._json(400, {"error": "id key diperlukan"})
+                h._json(400, {"error": "key id is required"})
                 return
             ok = fm._api_key_revoke(key_id)
             fm._record_audit(
@@ -1128,7 +1128,7 @@ def _post_keys(h, path, fm):
     try:
         key_id = str(data.get("id", "")).strip()
         if not key_id:
-            h._json(400, {"error": "id key diperlukan"})
+            h._json(400, {"error": "key id is required"})
             return
         rotated = fm._api_key_rotate(key_id)
         if not rotated:
@@ -1140,7 +1140,7 @@ def _post_keys(h, path, fm):
                 role="admin",
                 ip=h.client_address[0],
             )
-            h._json(404, {"error": "API key tidak ditemukan atau sudah dicabut"})
+            h._json(404, {"error": "API key not found or already revoked"})
             return
         old_prefix = rotated.pop("old_prefix", "")
         fm._record_audit(
@@ -1250,7 +1250,7 @@ def _post_users(h, fm):
             )
             h._json(200, {"success": True, **res})
         else:
-            h._json(400, {"error": f"action '{action}' tidak dikenal"})
+            h._json(400, {"error": f"unknown action '{action}'"})
     except ValueError as ve:
         h._json(400, {"error": str(ve)})
     except Exception as e:
@@ -1268,7 +1268,7 @@ def _post_auth(h, path, fm):
         actor_ip = str(data.get("actor_ip") or h.client_address[0])
         rl_key = f"setup:{actor_ip}"
         if not fm._check_login_rate_limit(rl_key):
-            h._json(429, {"error": "Terlalu banyak percobaan setup awal. Coba lagi nanti."})
+            h._json(429, {"error": "Too many setup attempts. Try again later."})
             return
         try:
             username = str(data.get("username", "admin")).strip() or "admin"
@@ -1318,7 +1318,7 @@ def _post_auth(h, path, fm):
                     actor=username or "anonymous",
                     ip=actor_ip,
                 )
-                h._json(429, {"error": "Terlalu banyak percobaan login gagal. Coba lagi nanti."})
+                h._json(429, {"error": "Too many failed sign-ins. Try again later."})
                 return
             user = fm._user_authenticate(username, password)
             if not user:
@@ -1331,7 +1331,7 @@ def _post_auth(h, path, fm):
                     actor=username or "anonymous",
                     ip=actor_ip,
                 )
-                h._json(401, {"error": "Username atau password salah atau akun nonaktif"})
+                h._json(401, {"error": "Wrong username or password, or the account is disabled"})
                 return
             fm._clear_login_failures(rl_key)
             mfa_required = bool(user.get("totp_enabled"))
@@ -1366,7 +1366,7 @@ def _post_auth(h, path, fm):
                     actor=actor,
                     ip=actor_ip,
                 )
-                h._json(429, {"error": "Terlalu banyak percobaan kode MFA. Coba lagi nanti."})
+                h._json(429, {"error": "Too many MFA attempts. Try again later."})
                 return
             if action == "start":
                 res = fm._user_mfa_setup_start(username=username, email=email)
@@ -1391,7 +1391,7 @@ def _post_auth(h, path, fm):
                 fm._record_audit("user.mfa.recovery_regen", target=username or email, actor=actor, ip=actor_ip)
                 h._json(200, {"success": True, **res})
             else:
-                h._json(400, {"error": f"action '{action}' tidak dikenal"})
+                h._json(400, {"error": f"unknown action '{action}'"})
         except ValueError as ve:
             if action in rate_limited_actions:
                 fm._record_login_failure(rl_key)
@@ -1416,7 +1416,7 @@ def _post_auth(h, path, fm):
                 actor=identity,
                 ip=actor_ip,
             )
-            h._json(429, {"error": "Terlalu banyak percobaan kode MFA. Coba lagi nanti."})
+            h._json(429, {"error": "Too many MFA attempts. Try again later."})
             return
         ok, payload, msg = fm._user_mfa_verify(
             username=username,
@@ -1434,7 +1434,7 @@ def _post_auth(h, path, fm):
                 actor=identity,
                 ip=actor_ip,
             )
-            h._json(401, {"error": msg or "Kode Authenticator tidak valid"})
+            h._json(401, {"error": msg or "Invalid authenticator code"})
             return
         fm._clear_login_failures(rl_key)
         verified_user = (payload or {}).get("user") or {}
@@ -1462,7 +1462,7 @@ def _post_enroll(h, parsed, fm):
         client_ip = _fleet_sec.client_ip_from_headers(h.headers, h.client_address[0])
         req_max = _env_int_limit("ENROLL_RATE_LIMIT_MAX", 10)
         if not _ENROLL_REQUEST_LIMITER.consume(client_ip, max_attempts=req_max):
-            _enroll_error(h, fmt, 429, "Terlalu banyak permohonan enrollment; coba lagi nanti.")
+            _enroll_error(h, fmt, 429, "Too many enrollment requests; try again later.")
             return
         try:
             hostname = str(data.get("hostname", "")).strip()
@@ -1670,7 +1670,7 @@ def _post_settings_and_investigations(h, path, fm):
     try:
         inv_id = str(data.get("id", "")).strip()
         if not inv_id:
-            h._json(400, {"error": "id investigasi diperlukan"})
+            h._json(400, {"error": "investigation id is required"})
             return
         ok = fm._investigation_delete(inv_id)
         h._json(200, {"deleted": ok, "id": inv_id})
@@ -1684,12 +1684,12 @@ def _post_commands_queue(h, fm):
         h._unauthorized()
         return
     if not h.headers.get("Content-Type", "").startswith("application/json"):
-        h._json(415, {"error": "Content-Type harus application/json"})
+        h._json(415, {"error": "Content-Type must be application/json"})
         return
     try:
         value = fm._read_command_body(h)
     except OverflowError:
-        h._json(413, {"error": "body command terlalu besar"})
+        h._json(413, {"error": "command body too large"})
         return
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
         h._json(400, {"error": str(exc)})
@@ -1705,12 +1705,12 @@ def _post_commands_queue(h, fm):
     with _fleet_locks.STATE_LOCK:
         registered = aid in fm.FLEET_AGENT_POLL_TOKENS
     if not registered:
-        h._json(404, {"error": "agent tidak terdaftar"})
+        h._json(404, {"error": "agent not enrolled"})
         return
     now_iso = datetime.now(fm.WITA).isoformat()
     with _fleet_locks.COMMANDS_LOCK:
         if aid not in fm.COMMANDS and len(fm.COMMANDS) >= fm.COMMANDS_MAX_AGENTS:
-            h._json(429, {"error": "queue agent penuh"})
+            h._json(429, {"error": "the agent queue is full"})
             return
         persisted = _fleet_soc.persist_queued_command(
             fm._db, {**command, "ts": now_iso}, now_iso=now_iso
@@ -1735,7 +1735,7 @@ def _post_commands_ack(h, fm):
     try:
         aid = str(data.get("agent_id", "")).strip()
         if not fm._valid_agent_id(aid):
-            h._json(400, {"error": "agent_id tidak valid"})
+            h._json(400, {"error": "invalid agent_id"})
             return
         if not fm._is_agent_or_command_authorized(h.headers, aid):
             h._unauthorized()
@@ -1755,8 +1755,8 @@ def _post_commands_ack(h, fm):
                 in_memory_commands=fm.COMMANDS,
             )
         if ack_err or not updated:
-            code = 404 if "tidak ditemukan" in str(ack_err) else 400
-            h._json(code, {"error": ack_err or "gagal ACK command"})
+            code = 404 if "not found" in str(ack_err) else 400
+            h._json(code, {"error": ack_err or "could not acknowledge the command"})
             return
         if updated.get("status") == "succeeded":
             ack_action = str(updated.get("action") or "").strip().lower()
@@ -1769,14 +1769,14 @@ def _post_commands_ack(h, fm):
                             fm._db,
                             matched_keys,
                             "contained",
-                            note=f"Active Response {ack_action} berhasil dieksekusi",
+                            note=f"Active Response {ack_action} succeeded",
                             updated_by=f"agent:{aid}",
                         )
                     elif ack_action in ("restore", "unquarantine"):
                         _fleet_soc.promote_contained_to_resolved(
                             fm._db,
                             matched_keys,
-                            note=f"Berkas dipulihkan oleh agent:{aid}",
+                            note=f"File restored by agent:{aid}",
                             updated_by=f"agent:{aid}",
                         )
             if ack_action in ("restore", "unquarantine") and ack_target:
@@ -1995,4 +1995,4 @@ def _post_agent_webhook_relay(h, path, fm):
             pass
         h._json(he.code if 400 <= he.code < 600 else 502, {"error": err_txt or str(he)})
     except Exception as e:
-        h._json(502, {"error": f"relay webhook orchestrator gagal: {e}"})
+        h._json(502, {"error": f"orchestrator webhook relay failed: {e}"})

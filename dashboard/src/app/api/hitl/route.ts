@@ -16,25 +16,25 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   if (!originAllowed(request)) {
-    return Response.json({ error: "Origin tidak diizinkan" }, { status: 403 });
+    return Response.json({ error: "Origin not allowed" }, { status: 403 });
   }
   const user = await resolveAuthorizedSession(request);
   if (!user) {
-    return Response.json({ error: "Login dashboard diperlukan" }, { status: 401 });
+    return Response.json({ error: "Sign in to the dashboard first" }, { status: 401 });
   }
   if (user.role === "viewer") {
-    return Response.json({ error: "Akses ditolak: Role viewer tidak dapat memproses keputusan HITL" }, { status: 403 });
+    return Response.json({ error: "Access denied: the viewer role cannot make HITL decisions" }, { status: 403 });
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
   if (!commandToken) {
-    return Response.json({ error: "FLEET_COMMAND_TOKEN belum dikonfigurasi" }, { status: 503 });
+    return Response.json({ error: "FLEET_COMMAND_TOKEN is not configured" }, { status: 503 });
   }
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) {
     return Response.json({ error: parsed.error }, { status: parsed.status });
   }
   if (typeof parsed.data !== "object" || parsed.data === null || Array.isArray(parsed.data)) {
-    return Response.json({ error: "Body harus berupa JSON object" }, { status: 400 });
+    return Response.json({ error: "The body must be a JSON object" }, { status: 400 });
   }
   const body = parsed.data as Record<string, unknown>;
   const actor = user.email || user.username || "analyst";
@@ -56,12 +56,12 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return Response.json({ error: "Respons backend HITL tidak valid" }, { status: 502 });
+      return Response.json({ error: "Invalid response from the HITL backend" }, { status: 502 });
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return Response.json(
-      { error: `Gagal memproses keputusan HITL: ${err instanceof Error ? err.message : String(err)}` },
+      { error: `Could not process the HITL decision: ${err instanceof Error ? err.message : String(err)}` },
       { status: 502 },
     );
   }

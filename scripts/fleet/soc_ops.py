@@ -259,7 +259,7 @@ def ack_command(db_fn, agent_id, cmd_id="", status="", ok=None, output="", in_me
     now_iso = now_iso or _now_wita_iso()
     aid = str(agent_id or "").strip()
     if not aid:
-        return None, "agent_id wajib diisi"
+        return None, "agent_id is required"
     norm_status = str(status or "").strip().lower()
     if not norm_status and ok is not None:
         norm_status = "succeeded" if bool(ok) else "failed"
@@ -268,7 +268,7 @@ def ack_command(db_fn, agent_id, cmd_id="", status="", ok=None, output="", in_me
     elif norm_status in ("error", "err", "fail"):
         norm_status = "failed"
     if norm_status not in ("succeeded", "failed"):
-        return None, "status ACK harus 'succeeded' atau 'failed'"
+        return None, "ACK status must be 'succeeded' or 'failed'"
 
     clean_out = _redact_text(output, max_len=2000)
     clean_id = str(cmd_id or "").strip()
@@ -288,7 +288,7 @@ def ack_command(db_fn, agent_id, cmd_id="", status="", ok=None, output="", in_me
                     (aid,),
                 ).fetchone()
             if not row:
-                return None, "command tidak ditemukan untuk agent ini"
+                return None, "command not found for this agent"
 
             target_id = row["id"]
             delivered_at = row["delivered_at"] or now_iso
@@ -724,14 +724,14 @@ def query_audit_logs(db_fn, limit=100, action=None, actor=None, status=None, q=N
 def upsert_triage(db_fn, event_keys, status, assignee=None, note=None, updated_by="analyst", now_iso=None):
     norm_status = str(status or "").strip().lower()
     if norm_status not in TRIAGE_STATUSES:
-        raise ValueError(f"status triage harus salah satu dari: {', '.join(TRIAGE_STATUSES)}")
+        raise ValueError(f"triage status must be one of: {', '.join(TRIAGE_STATUSES)}")
 
     if isinstance(event_keys, str):
         raw_keys = [event_keys]
     elif isinstance(event_keys, list):
         raw_keys = event_keys
     else:
-        raise ValueError("event_key atau event_keys wajib diisi")
+        raise ValueError("event_key or event_keys is required")
 
     keys = []
     for k in raw_keys[:200]:
@@ -739,7 +739,7 @@ def upsert_triage(db_fn, event_keys, status, assignee=None, note=None, updated_b
         if ck and ck not in keys:
             keys.append(ck)
     if not keys:
-        raise ValueError("event_key tidak boleh kosong")
+        raise ValueError("event_key cannot be empty")
 
     clean_assignee = _redact_text(assignee, max_len=120) if assignee is not None else None
     clean_note = _redact_text(note, max_len=1000) if note is not None else None
@@ -1050,9 +1050,9 @@ def enrich_events_with_triage(db_fn, events):
 
 
 _RISK_LABELS = {
-    "high": "Tinggi",
-    "medium": "Sedang",
-    "low": "Rendah",
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low",
 }
 
 
@@ -1060,7 +1060,7 @@ def default_agent_risk(window_days=7):
     """Struktur risiko default (Rendah / Hijau) untuk host tanpa alert signifikan."""
     return {
         "level": "low",
-        "label": "Rendah",
+        "label": "Low",
         "score": 0,
         "window_days": window_days,
         "active_alerts": 0,
@@ -1228,4 +1228,4 @@ def resolve_hitl_decision(payload):
             err_obj = {"ok": False, "error": f"alert-log HTTP {he.code}"}
         return he.code, err_obj
     except Exception as exc:
-        return 502, {"ok": False, "error": f"Gagal menghubungi alert-log: {exc}"}
+        return 502, {"ok": False, "error": f"Could not reach alert-log: {exc}"}

@@ -571,7 +571,7 @@ export function SecurityEventsDashboard({
   ) {
     const stateKey = `${rowId}:${action}`;
     setConfirmAction(null);
-    setArState((s) => ({ ...s, [stateKey]: 'mengirim...' }));
+    setArState((s) => ({ ...s, [stateKey]: 'sending...' }));
     try {
       const r = await postCommand({ agent_id: agentId, action, target });
       const j = await r.json().catch(() => ({}));
@@ -1163,7 +1163,7 @@ export function SecurityEventsDashboard({
                   type="button"
                   onClick={() => handleSelectSeverityFilter([])}
                   className="inline-flex items-center gap-1 text-[11px] text-[#BD271E] hover:text-[#9E1F18] font-medium border border-[#F5C2C0] bg-white hover:bg-[#FDF3F2] px-2 py-0.5 rounded cursor-pointer transition-colors"
-                  title="Reset filter keparahan"
+                  title="Reset the severity filter"
                 >
                   <WuiIcon type="cross" size="xs" />
                   <span>Reset</span>
@@ -1187,8 +1187,8 @@ export function SecurityEventsDashboard({
                 <th className="py-2.5 px-2 whitespace-nowrap">Agent name</th>
                 <th className="py-2.5 px-2 whitespace-nowrap">Hash (VT)</th>
                 <th className="py-2.5 px-2 whitespace-nowrap">Rule / MITRE</th>
-                <th className="py-2.5 px-2">Deskripsi</th>
-                <th className="py-2.5 px-2 whitespace-nowrap">Status Triage</th>
+                <th className="py-2.5 px-2">Description</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Triage status</th>
                 <th className="py-2.5 px-2 text-center whitespace-nowrap">Level</th>
                 <th className="py-2.5 px-2 text-right whitespace-nowrap">Severity</th>
                 <th className="py-2.5 px-2.5 text-right whitespace-nowrap sticky right-0 bg-[#FAFBFD]">
@@ -1222,7 +1222,7 @@ export function SecurityEventsDashboard({
                               onClick={() => handleSelectSeverityFilter([])}
                               className="text-[11px] text-[#006BB4] hover:underline font-medium cursor-pointer"
                             >
-                              Reset filter keparahan &rarr;
+                              Reset the severity filter &rarr;
                             </button>
                           </div>
                         )}
@@ -1359,7 +1359,7 @@ export function SecurityEventsDashboard({
                                 <>
                                   <button
                                     type="button"
-                                    disabled={qSt === 'mengirim...' || row.agentId === '-'}
+                                    disabled={qSt === 'sending...' || row.agentId === '-'}
                                     onClick={() =>
                                       queueCommand(row.id, row.agentId, 'quarantine', row.rawPath)
                                     }
@@ -1375,7 +1375,7 @@ export function SecurityEventsDashboard({
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={rSt === 'mengirim...' || row.agentId === '-'}
+                                    disabled={rSt === 'sending...' || row.agentId === '-'}
                                     onClick={() =>
                                       queueCommand(row.id, row.agentId, 'restore', row.rawPath)
                                     }
@@ -1394,14 +1394,14 @@ export function SecurityEventsDashboard({
                               {dom && (
                                 <button
                                   type="button"
-                                  disabled={sSt === 'mengirim...' || row.agentId === '-'}
+                                  disabled={sSt === 'sending...' || row.agentId === '-'}
                                   onClick={() => queueCommand(row.id, row.agentId, 'sinkhole', dom)}
                                   title={
                                     sSt?.startsWith('failed')
                                       ? `Try blocking the domain again: ${dom}`
-                                      : `Blokir (sinkhole) domain ${dom} on agent ${row.agentId}`
+                                      : `Block (sinkhole) domain ${dom} on agent ${row.agentId}`
                                   }
-                                  aria-label={`Blokir (sinkhole) domain ${dom} on agent ${row.agentId}`}
+                                  aria-label={`Block (sinkhole) domain ${dom} on agent ${row.agentId}`}
                                   className="w-7 h-7 inline-flex items-center justify-center border border-[#D3DAE6] rounded-[4px] bg-white hover:bg-[#FEF6E8] text-[#B25E09] transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   <WuiIcon type="cross" size="s" />
@@ -1621,7 +1621,7 @@ export function SecurityEventsDashboard({
                     : 'text-[#006BB4]'
                 }
               />
-              <span>Konfirmasi Active Response</span>
+              <span>Confirm Active Response</span>
             </>
           }
           onClose={() => setConfirmAction(null)}

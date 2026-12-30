@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 
 export async function POST(request: Request): Promise<Response> {
   if (!originAllowed(request)) {
-    return Response.json({ error: "Origin tidak diizinkan" }, { status: 403 });
+    return Response.json({ error: "Origin not allowed" }, { status: 403 });
   }
 
   const state = await resolveSessionState(request);
@@ -35,7 +35,7 @@ export async function POST(request: Request): Promise<Response> {
   return Response.json(
     {
       success: true,
-      message: "Sesi berhasil ditutup",
+      message: "Signed out",
       cloudflareAccess: hasCfAccess,
       logoutUrl: hasCfAccess ? "/cdn-cgi/access/logout" : null,
     },

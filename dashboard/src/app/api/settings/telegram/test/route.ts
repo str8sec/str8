@@ -14,14 +14,14 @@ function errorResponse(message: string, status: number): Response {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!originAllowed(request)) return errorResponse("Origin tidak diizinkan", 403);
+  if (!originAllowed(request)) return errorResponse("Origin not allowed", 403);
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin") {
-    return errorResponse("Akses ditolak: Hanya Admin yang dapat menguji koneksi Telegram", 403);
+    return errorResponse("Access denied: only admins can test the Telegram connection", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
@@ -40,12 +40,12 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend pengujian Telegram tidak valid", 502);
+      return errorResponse("Invalid response from the Telegram test backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
     return errorResponse(
-      `Gagal menguji koneksi Telegram: ${err instanceof Error ? err.message : String(err)}`,
+      `Could not test the Telegram connection: ${err instanceof Error ? err.message : String(err)}`,
       502,
     );
   }

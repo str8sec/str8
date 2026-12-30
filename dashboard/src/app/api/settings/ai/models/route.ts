@@ -14,14 +14,14 @@ function errorResponse(message: string, status: number): Response {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!originAllowed(request)) return errorResponse("Origin tidak diizinkan", 403);
+  if (!originAllowed(request)) return errorResponse("Origin not allowed", 403);
   const user = await resolveAuthorizedSession(request);
-  if (!user) return errorResponse("Login dashboard diperlukan", 401);
+  if (!user) return errorResponse("Sign in to the dashboard first", 401);
   if (user.role !== "admin" && user.role !== "analyst") {
-    return errorResponse("Akses ditolak: Hanya Admin dan Analyst yang dapat memuat daftar model AI", 403);
+    return errorResponse("Access denied: only admins and analysts can load AI models", 403);
   }
   const commandToken = process.env.FLEET_COMMAND_TOKEN;
-  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+  if (!commandToken) return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
@@ -40,10 +40,10 @@ export async function POST(request: Request): Promise<Response> {
     });
     const parsedUpstream = await readUpstreamJsonSafe(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend daftar model AI tidak valid", 502);
+      return errorResponse("Invalid response from the AI model backend", 502);
     }
     return Response.json(parsedUpstream.data, { status: upstream.status });
   } catch (err) {
-    return errorResponse(`Gagal memuat daftar model AI: ${err instanceof Error ? err.message : String(err)}`, 502);
+    return errorResponse(`Could not load AI models: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
 }

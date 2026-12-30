@@ -2,7 +2,7 @@ import { randomInt, timingSafeEqual } from "node:crypto";
 import https from "node:https";
 
 export const OTP_TTL_MS = 5 * 60 * 1000; // 5 menit
-export const OTP_COOLDOWN_MS = 30 * 1000; // 30 detik
+export const OTP_COOLDOWN_MS = 30 * 1000; // 30 seconds
 export const MAX_VERIFY_ATTEMPTS = 5;
 const MAX_OTP_STORE_ENTRIES = 1000;
 
@@ -77,15 +77,15 @@ export function verifyStoredOtp(
 ): { success: boolean; error?: string } {
   const entry = otpStore.get(key);
   if (!entry) {
-    return { success: false, error: "Kode verifikasi belum diminta atau sudah kedaluwarsa." };
+    return { success: false, error: "No verification code was requested, or it has expired." };
   }
   if (now > entry.expiresAt) {
     otpStore.delete(key);
-    return { success: false, error: "Kode verifikasi telah kedaluwarsa. Silakan minta kode baru." };
+    return { success: false, error: "The verification code has expired. Request a new one." };
   }
   if (entry.attempts >= MAX_VERIFY_ATTEMPTS) {
     otpStore.delete(key);
-    return { success: false, error: "Terlalu banyak percobaan salah. Silakan minta kode baru." };
+    return { success: false, error: "Too many wrong attempts. Request a new code." };
   }
 
   const cleanProvided = providedCode.trim();
@@ -101,7 +101,7 @@ export function verifyStoredOtp(
     const remaining = MAX_VERIFY_ATTEMPTS - entry.attempts;
     return {
       success: false,
-      error: `Kode salah. Sisa percobaan: ${remaining} kali.`,
+      error: `Wrong code. Attempts left: ${remaining}.`,
     };
   }
 
@@ -154,7 +154,7 @@ export async function sendResendEmail(
   clientIp = "127.0.0.1",
 ): Promise<{ success: boolean; message?: string }> {
   if (!apiKey || !recipientEmail) {
-    return { success: false, message: "Kredensial Resend atau email admin belum dikonfigurasi." };
+    return { success: false, message: "Resend credentials or the admin email are not configured." };
   }
   const safeIp = escapeHtml(clientIp.slice(0, 64));
   const safeOtp = escapeHtml(otpCode);
@@ -164,25 +164,25 @@ export async function sendResendEmail(
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Verifikasi Keamanan str8 Console</title>
+  <title>str8 Console security check</title>
 </head>
 <body style="margin: 0; padding: 30px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background-color: #f4f6f8; color: #1a1c21;">
   <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border: 1px solid #d3dae6; border-radius: 8px; overflow: hidden;">
     <div style="background-color: #0b192c; padding: 24px; text-align: center;">
       <h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 600;">str8 Security Operation Center</h1>
-      <p style="margin: 6px 0 0 0; color: #94a3b8; font-size: 13px;">Verifikasi Dua Langkah (2FA) Akses Konsol Administratif</p>
+      <p style="margin: 6px 0 0 0; color: #94a3b8; font-size: 13px;">Two-step verification (2FA) for admin access</p>
     </div>
     <div style="padding: 30px;">
       <p style="margin: 0 0 16px 0; font-size: 14px; color: #334155;">Halo Administrator,</p>
       <p style="margin: 0 0 24px 0; font-size: 14px; color: #334155;">
-        Permintaan step-up 2FA untuk pengelolaan <strong>API Keys</strong> dan <strong>Active Response</strong> terdeteksi.
+        A 2FA check was requested to manage <strong>API keys</strong> and <strong>Active Response</strong>.
       </p>
       <div style="background-color: #f8fafc; border: 2px dashed #006bb4; border-radius: 8px; padding: 20px; text-align: center; margin: 24px 0;">
         <span style="font-family: monospace; font-size: 34px; font-weight: 700; color: #006bb4; letter-spacing: 8px;">${safeOtp}</span>
       </div>
-      <p style="margin: 0 0 8px 0; font-size: 13px; color: #64748b;">Masa berlaku kode: <strong>5 menit</strong>.</p>
+      <p style="margin: 0 0 8px 0; font-size: 13px; color: #64748b;">This code is valid for <strong>5 minutes</strong>.</p>
       <p style="margin: 0 0 20px 0; font-size: 13px; color: #64748b;">
-        Alamat IP Pemohon: <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-size: 12px;">${safeIp}</code>
+        Requested from IP: <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-size: 12px;">${safeIp}</code>
       </p>
     </div>
     <div style="background-color: #f8fafc; padding: 16px; text-align: center; border-top: 1px solid #e2e8f0;">
@@ -195,7 +195,7 @@ export async function sendResendEmail(
   const payload = JSON.stringify({
     from: "str8 Security Console <onboarding@resend.dev>",
     to: [recipientEmail],
-    subject: `[str8 Console] Kode Verifikasi 2FA: ${safeOtp}`,
+    subject: `[str8 Console] 2FA verification code: ${safeOtp}`,
     html,
   });
 
@@ -211,7 +211,7 @@ export async function sendResendEmail(
       payload,
     );
     if (res.status < 200 || res.status >= 300) {
-      let msg = `HTTP ${res.status} dari Resend API`;
+      let msg = `HTTP ${res.status} from the Resend API`;
       try {
         const j = JSON.parse(res.data);
         if (j.message) msg = j.message;
@@ -223,7 +223,7 @@ export async function sendResendEmail(
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { success: false, message: `Gagal menghubungi Resend API: ${msg}` };
+    return { success: false, message: `Could not reach the Resend API: ${msg}` };
   }
 }
 
@@ -234,15 +234,15 @@ export async function sendTelegramOtp(
   clientIp = "127.0.0.1",
 ): Promise<{ success: boolean; message?: string }> {
   if (!botToken || !chatId) {
-    return { success: false, message: "Kredensial Telegram Bot belum dikonfigurasi." };
+    return { success: false, message: "Telegram bot credentials are not configured." };
   }
   const safeIp = escapeTelegramMarkdown(clientIp.slice(0, 64)) || "local-client";
   const text =
-    `*VERIFIKASI 2FA DASHBOARD str8*\n\n` +
-    `Kode verifikasi sesi Anda: \`${otpCode}\`\n\n` +
-    `Masa berlaku: *5 menit*\n` +
-    `IP Pemohon: \`${safeIp}\`\n\n` +
-    `_Gunakan kode ini di form dashboard untuk membuka pengelolaan API Key._`;
+    `*str8 DASHBOARD 2FA CHECK*\n\n` +
+    `Your session verification code: \`${otpCode}\`\n\n` +
+    `Valid for: *5 minutes*\n` +
+    `Requested from IP: \`${safeIp}\`\n\n` +
+    `_Enter this code in the dashboard to manage API keys._`;
 
   const payload = JSON.stringify({
     chat_id: chatId,
@@ -263,6 +263,6 @@ export async function sendTelegramOtp(
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { success: false, message: `Gagal mengirim ke Telegram: ${msg}` };
+    return { success: false, message: `Could not send to Telegram: ${msg}` };
   }
 }

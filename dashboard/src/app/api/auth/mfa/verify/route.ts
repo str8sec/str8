@@ -29,29 +29,29 @@ function errorResponse(message: string, status: number): Response {
 
 export async function POST(request: Request): Promise<Response> {
   if (!originAllowed(request)) {
-    return errorResponse("Origin tidak diizinkan", 403);
+    return errorResponse("Origin not allowed", 403);
   }
 
   const expectedSecret = process.env.DASHBOARD_LOGIN_TOKEN ?? "";
   if (!validLoginToken(expectedSecret)) {
-    return errorResponse("Dashboard auth belum dikonfigurasi di server", 503);
+    return errorResponse("Dashboard authentication is not configured on the server", 503);
   }
 
   const commandToken = process.env.FLEET_COMMAND_TOKEN ?? "";
   if (!commandToken) {
-    return errorResponse("FLEET_COMMAND_TOKEN belum dikonfigurasi", 503);
+    return errorResponse("FLEET_COMMAND_TOKEN is not configured", 503);
   }
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
   if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
   if (typeof parsed.data !== "object" || parsed.data === null || Array.isArray(parsed.data)) {
-    return errorResponse("Body harus berupa object JSON", 400);
+    return errorResponse("The body must be a JSON object", 400);
   }
 
   const body = parsed.data as { code?: unknown; mfa_token?: unknown };
   const code = typeof body.code === "string" ? body.code.trim() : "";
   if (!code) {
-    return errorResponse("Kode Authenticator atau recovery code wajib diisi", 400);
+    return errorResponse("Enter an authenticator code or a recovery code", 400);
   }
 
   const mfaToken = typeof body.mfa_token === "string" ? body.mfa_token.trim() : "";
@@ -61,7 +61,7 @@ export async function POST(request: Request): Promise<Response> {
   if (mfaToken) {
     const parsedChallenge = parseMfaChallengeToken(mfaToken, expectedSecret);
     if (!parsedChallenge.valid || !parsedChallenge.user) {
-      return errorResponse("Sesi tantangan MFA kedaluwarsa. Silakan login ulang.", 401);
+      return errorResponse("The MFA challenge has expired. Sign in again.", 401);
     }
     targetUser = {
       ...parsedChallenge.user,
@@ -71,7 +71,7 @@ export async function POST(request: Request): Promise<Response> {
   } else {
     const state = await resolveSessionState(request, expectedSecret);
     if (!state.user) {
-      return errorResponse("Sesi login awal diperlukan sebelum verifikasi MFA.", 401);
+      return errorResponse("Sign in before verifying MFA.", 401);
     }
     targetUser = state.user;
   }
@@ -82,7 +82,7 @@ export async function POST(request: Request): Promise<Response> {
   const rl = mfaLimiter.check(rlKey);
   if (!rl.allowed) {
     return Response.json(
-      { error: "Terlalu banyak percobaan kode MFA gagal. Coba lagi nanti." },
+      { error: "Too many failed MFA codes. Try again later." },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSecs) } },
     );
   }
@@ -120,13 +120,13 @@ export async function POST(request: Request): Promise<Response> {
       };
     }>(upstream);
     if (!parsedUpstream.ok) {
-      return errorResponse("Respons backend MFA tidak valid", 502);
+      return errorResponse("Invalid response from the MFA backend", 502);
     }
     const resData = parsedUpstream.data;
     if (!upstream.ok || !resData.success) {
       mfaLimiter.recordFailure(rlKey);
       return errorResponse(
-        resData.error || "Kode Authenticator atau recovery code tidak valid",
+        resData.error || "Invalid authenticator code or recovery code",
         upstream.status === 429 ? 429 : 401,
       );
     }
@@ -169,7 +169,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (err) {
     return errorResponse(
-      `Gagal memverifikasi MFA ke backend fleet: ${err instanceof Error ? err.message : String(err)}`,
+      `Could not verify MFA with the fleet backend: ${err instanceof Error ? err.message : String(err)}`,
       502,
     );
   }

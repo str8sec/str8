@@ -49,7 +49,7 @@ function QrSvg({ value, size = 184 }: { value: string; size?: number }) {
         style={{ width: size, height: size }}
         className="bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px] flex items-center justify-center p-3 text-center text-[11px] text-[#535966]"
       >
-        QR Code tidak dapat dirender. Gunakan Setup Key manual di samping.
+        The QR code could not be shown. Use the setup key next to it.
       </div>
     );
   }
@@ -113,12 +113,12 @@ export function MfaSettingsPanel() {
       const res = await fetch('/api/auth/mfa/setup', { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || `Gagal memuat status MFA (HTTP ${res.status})`);
+        setError(data.error || `Could not load the MFA status (HTTP ${res.status})`);
         return;
       }
       setStatus(data as MfaStatus);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghubungi server');
+      setError(err instanceof Error ? err.message : 'Could not reach the server');
     } finally {
       setLoading(false);
     }
@@ -131,7 +131,7 @@ export function MfaSettingsPanel() {
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
-          setError(data.error || `Gagal memuat status MFA (HTTP ${res.status})`);
+          setError(data.error || `Could not load the MFA status (HTTP ${res.status})`);
           return;
         }
         setError(null);
@@ -139,7 +139,7 @@ export function MfaSettingsPanel() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Gagal menghubungi server');
+          setError(err instanceof Error ? err.message : 'Could not reach the server');
         }
       })
       .finally(() => {
@@ -163,7 +163,7 @@ export function MfaSettingsPanel() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || 'Gagal memulai konfigurasi Authenticator');
+        setError(data.error || 'Could not start the authenticator setup');
         return;
       }
       setSetupData({
@@ -174,7 +174,7 @@ export function MfaSettingsPanel() {
       });
       setConfirmCode('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memulai konfigurasi MFA');
+      setError(err instanceof Error ? err.message : 'Could not start the MFA setup');
     } finally {
       setStartingSetup(false);
     }
@@ -194,18 +194,18 @@ export function MfaSettingsPanel() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || 'Kode konfirmasi tidak valid');
+        setError(data.error || 'The confirmation code is not valid');
         return;
       }
       setSetupData(null);
       setIsQrExpanded(false);
       setConfirmCode('');
       setRecoveryCodes(Array.isArray(data.recovery_codes) ? data.recovery_codes : null);
-      setSuccessMsg('Authenticator 2FA berhasil diaktifkan pada akun Anda.');
+      setSuccessMsg('Authenticator 2FA is now on for your account.');
       await loadStatus();
       await refreshAuth();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengaktifkan MFA');
+      setError(err instanceof Error ? err.message : 'Could not turn on MFA');
     } finally {
       setConfirming(false);
     }
@@ -225,7 +225,7 @@ export function MfaSettingsPanel() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const msg = data.error || 'Verifikasi kode gagal';
+        const msg = data.error || 'Code verification failed';
         if (action === 'disable') {
           setDisableModalError(msg);
         } else {
@@ -236,17 +236,17 @@ export function MfaSettingsPanel() {
       setManageCode('');
       if (action === 'regenerate_recovery') {
         setRecoveryCodes(Array.isArray(data.recovery_codes) ? data.recovery_codes : null);
-        setSuccessMsg('Recovery code baru berhasil dibuat. Kode lama tidak berlaku lagi.');
+        setSuccessMsg('New recovery codes created. The old codes no longer work.');
         await loadStatus();
       } else {
         setConfirmDisableOpen(false);
         setRecoveryCodes(null);
-        setSuccessMsg('Authenticator 2FA berhasil dinonaktifkan dari akun Anda.');
+        setSuccessMsg('Authenticator 2FA is now off for your account.');
         await loadStatus();
         await refreshAuth();
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal memproses permintaan MFA';
+      const msg = err instanceof Error ? err.message : 'Could not process the MFA request';
       if (action === 'disable') {
         setDisableModalError(msg);
       } else {
@@ -269,12 +269,12 @@ export function MfaSettingsPanel() {
     if (!recoveryCodes || recoveryCodes.length === 0) return;
     const content = [
       'str8 Security Console - MFA Recovery Codes',
-      `Akun: ${status?.email || status?.username || '-'}`,
-      `Dibuat: ${new Date().toISOString()}`,
+      `Account: ${status?.email || status?.username || '-'}`,
+      `Created: ${new Date().toISOString()}`,
       '',
       ...recoveryCodes,
       '',
-      'Simpan di tempat aman. Setiap kode hanya dapat dipakai satu kali.',
+      'Keep these somewhere safe. Each code works only once.',
     ].join('\n');
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -288,7 +288,7 @@ export function MfaSettingsPanel() {
   if (loading) {
     return (
       <div className="p-8 text-center text-[#535966] text-[12px] bg-white border border-[#D3DAE6] rounded-[4px]">
-        Memuat konfigurasi keamanan akun...
+        Loading account security settings...
       </div>
     );
   }
@@ -299,13 +299,13 @@ export function MfaSettingsPanel() {
       {successMsg && <WuiCallOut tone="success">{successMsg}</WuiCallOut>}
 
       <WuiPanel
-        title="Autentikasi Multi-Faktor (TOTP Authenticator App)"
-        subtitle="Lapisan verifikasi 6-digit berbasis RFC 6238 yang bekerja mandiri (Google Authenticator, Aegis, Bitwarden, 1Password) untuk login lokal maupun sesi Cloudflare Access Zero Trust."
+        title="Multi-factor authentication (TOTP authenticator app)"
+        subtitle="6-digit codes (RFC 6238) from Google Authenticator, Aegis, Bitwarden or 1Password, for local sign-in and Cloudflare Access sessions."
       >
         {!status?.exists ? (
-          <WuiCallOut tone="warning" title="Akun Belum Terdaftar di Tabel Lokal">
+          <WuiCallOut tone="warning" title="Account not in the local user list">
             <p className="text-[12px] text-[#535966] mt-1">
-              Akun SSO Anda saat ini menggunakan fallback viewer tanpa entri di tabel pengguna lokal. Minta Administrator mendaftarkan email Anda di menu User Management agar bisa mengaktifkan TOTP Authenticator.
+              Your SSO account has viewer access but is not in the local user list. Ask an administrator to add your email in User Management so you can turn on the authenticator.
             </p>
           </WuiCallOut>
         ) : !status.totp_enabled ? (
@@ -313,7 +313,7 @@ export function MfaSettingsPanel() {
             {!setupData ? (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="text-[12px] text-[#535966] leading-relaxed max-w-2xl">
-                  Saat diaktifkan, setiap login password via Tailscale/LAN dan setiap sesi baru Cloudflare Access akan meminta kode 6-digit dari Authenticator App di perangkat Anda. Anda juga akan memperoleh 8 recovery code cadangan.
+                  When this is on, every password sign-in and every new Cloudflare Access session asks for a 6-digit code from your authenticator app. You also get 8 recovery codes.
                 </div>
                 <button
                   type="button"
@@ -322,7 +322,7 @@ export function MfaSettingsPanel() {
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-semibold text-white bg-[#006BB4] hover:bg-[#005591] rounded-[4px] transition-colors shrink-0 disabled:opacity-50 cursor-pointer"
                 >
                   <WuiIcon type="lock" size="s" />
-                  <span>{startingSetup ? 'Menyiapkan QR...' : 'Setup Authenticator App'}</span>
+                  <span>{startingSetup ? 'Preparing the QR code...' : 'Set up authenticator app'}</span>
                 </button>
               </div>
             ) : (
@@ -331,7 +331,7 @@ export function MfaSettingsPanel() {
                   <button
                     type="button"
                     onClick={() => setIsQrExpanded(true)}
-                    title="Klik untuk memperbesar QR Code"
+                    title="Click to enlarge the QR code"
                     className="group relative cursor-zoom-in rounded-[4px] focus:outline-none focus:ring-2 focus:ring-[#006BB4]"
                   >
                     <QrSvg value={setupData.otpauth_uri} size={200} />
@@ -342,17 +342,17 @@ export function MfaSettingsPanel() {
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-[#006BB4] bg-white border border-[#D3DAE6] hover:bg-[#F5F7FA] rounded-[4px] transition-colors cursor-pointer"
                   >
                     <WuiIcon type="fullScreen" size="s" />
-                    <span>Perbesar QR</span>
+                    <span>Enlarge QR</span>
                   </button>
                 </div>
 
                 <div className="space-y-4">
                   <div className="space-y-1.5">
                     <div className="text-[12px] font-semibold text-[#1A1C21]">
-                      1. Scan QR Code atau masukkan Setup Key secara manual
+                      1. Scan the QR code or enter the setup key
                     </div>
                     <p className="text-[12px] text-[#535966]">
-                      Jika kamera tidak tersedia, pilih opsi &quot;Enter a setup key&quot; di aplikasi Authenticator dan salin secret berikut (Time-based / TOTP, 30 detik):
+                      If you have no camera, choose &quot;Enter a setup key&quot; in your authenticator app and copy this secret (time-based / TOTP, 30 seconds):
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <code className="px-3 py-1.5 text-[12px] font-mono font-semibold text-[#1A1C21] bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px] select-all">
@@ -364,7 +364,7 @@ export function MfaSettingsPanel() {
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] hover:bg-[#F5F7FA] rounded-[4px] cursor-pointer"
                       >
                         <WuiIcon type="copy" size="s" />
-                        <span>{copiedSecret ? 'Tersalin' : 'Salin Key'}</span>
+                        <span>{copiedSecret ? 'Copied' : 'Copy key'}</span>
                       </button>
                     </div>
                     <div className="text-[11px] text-[#69707D] font-mono pt-1">
@@ -374,7 +374,7 @@ export function MfaSettingsPanel() {
 
                   <form onSubmit={handleConfirmSetup} className="space-y-2.5 pt-2 border-t border-[#E9EDF3]">
                     <label className="block text-[12px] font-semibold text-[#1A1C21]">
-                      2. Masukkan kode 6-digit pertama dari Authenticator untuk konfirmasi
+                      2. Enter the first 6-digit code from the authenticator to confirm
                     </label>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
@@ -391,7 +391,7 @@ export function MfaSettingsPanel() {
                         disabled={confirming || confirmCode.trim().length !== 6}
                         className="h-9 px-4 text-[12px] font-semibold text-white bg-[#017D73] hover:bg-[#005E58] rounded-[4px] transition-colors disabled:opacity-50 cursor-pointer"
                       >
-                        {confirming ? 'Mengaktifkan...' : 'Verifikasi & Aktifkan'}
+                        {confirming ? 'Turning on...' : 'Verify and turn on'}
                       </button>
                       <button
                         type="button"
@@ -402,7 +402,7 @@ export function MfaSettingsPanel() {
                         }}
                         className="h-9 px-3 text-[12px] font-medium text-[#535966] bg-white border border-[#D3DAE6] hover:bg-[#F5F7FA] rounded-[4px] cursor-pointer"
                       >
-                        Batal
+                        Cancel
                       </button>
                     </div>
                   </form>
@@ -414,22 +414,22 @@ export function MfaSettingsPanel() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-3 bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px]">
-                <div className="text-[11px] text-[#535966]">Status Proteksi</div>
+                <div className="text-[11px] text-[#535966]">Protection</div>
                 <div className="text-[13px] font-semibold text-[#017D73] mt-0.5 flex items-center gap-1.5">
                   <WuiIcon type="checkInCircleFilled" size="s" />
-                  <span>Authenticator Aktif</span>
+                  <span>Authenticator on</span>
                 </div>
               </div>
               <div className="p-3 bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px]">
-                <div className="text-[11px] text-[#535966]">Diaktifkan Pada</div>
+                <div className="text-[11px] text-[#535966]">Turned on</div>
                 <div className="text-[12px] font-mono text-[#1A1C21] mt-1">
                   {status.totp_enabled_at ? formatTimestamp(status.totp_enabled_at) : '-'}
                 </div>
               </div>
               <div className="p-3 bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px]">
-                <div className="text-[11px] text-[#535966]">Sisa Recovery Codes</div>
+                <div className="text-[11px] text-[#535966]">Recovery codes left</div>
                 <div className="text-[13px] font-mono font-semibold text-[#1A1C21] mt-0.5">
-                  {status.recovery_remaining} / 8 kode
+                  {status.recovery_remaining} / 8 codes
                 </div>
               </div>
             </div>
@@ -444,16 +444,16 @@ export function MfaSettingsPanel() {
               className="pt-3 border-t border-[#E9EDF3] space-y-2.5"
             >
               <div className="text-[12px] font-semibold text-[#1A1C21]">
-                Kelola MFA &amp; Recovery Codes
+                Manage MFA and recovery codes
               </div>
               <p className="text-[12px] text-[#535966]">
-                Masukkan kode 6-digit dari Authenticator App (atau recovery code saat menonaktifkan) sebelum mengubah status MFA.
+                Enter the 6-digit code from your authenticator app before changing MFA. To turn it off, a recovery code also works.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   maxLength={16}
-                  placeholder="Kode 6-digit / Recovery"
+                  placeholder="6-digit or recovery code"
                   value={manageCode}
                   onChange={(e) => setManageCode(e.target.value.toUpperCase())}
                   className="w-48 h-9 px-3 text-[13px] font-mono font-semibold text-center bg-white border border-[#D3DAE6] rounded-[4px] focus:outline-none focus:border-[#006BB4]"
@@ -464,8 +464,8 @@ export function MfaSettingsPanel() {
                   className="h-9 px-3.5 text-[12px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] hover:bg-[#FAFBFD] rounded-[4px] transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {managingAction === 'regenerate_recovery'
-                    ? 'Membuat ulang...'
-                    : 'Buat Ulang Recovery Codes'}
+                    ? 'Creating...'
+                    : 'Create new recovery codes'}
                 </button>
                 <button
                   type="button"
@@ -476,7 +476,7 @@ export function MfaSettingsPanel() {
                   }}
                   className="h-9 px-3.5 text-[12px] font-medium text-[#BD271E] bg-white border border-[#F5C2C0] hover:bg-[#FDF3F2] rounded-[4px] transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {managingAction === 'disable' ? 'Menonaktifkan...' : 'Nonaktifkan MFA'}
+                  {managingAction === 'disable' ? 'Turning off...' : 'Turn off MFA'}
                 </button>
               </div>
             </form>
@@ -486,8 +486,8 @@ export function MfaSettingsPanel() {
 
       {recoveryCodes && recoveryCodes.length > 0 && (
         <WuiPanel
-          title="Recovery Codes Cadangan (Simpan Sekarang)"
-          subtitle="Ditampilkan hanya satu kali. Gunakan salah satu kode ini jika Anda kehilangan akses ke perangkat Authenticator."
+          title="Recovery codes (save them now)"
+          subtitle="Shown only once. Use one of these if you lose access to your authenticator device."
           right={
             <div className="flex items-center gap-2">
               <button
@@ -496,7 +496,7 @@ export function MfaSettingsPanel() {
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] hover:bg-[#F5F7FA] rounded-[4px] cursor-pointer"
               >
                 <WuiIcon type="copy" size="s" />
-                <span>{copiedRecovery ? 'Tersalin' : 'Salin Semua'}</span>
+                <span>{copiedRecovery ? 'Copied' : 'Copy all'}</span>
               </button>
               <button
                 type="button"
@@ -504,7 +504,7 @@ export function MfaSettingsPanel() {
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#1A1C21] bg-white border border-[#D3DAE6] hover:bg-[#F5F7FA] rounded-[4px] cursor-pointer"
               >
                 <WuiIcon type="download" size="s" />
-                <span>Unduh .txt</span>
+                <span>Download .txt</span>
               </button>
               <button
                 type="button"
@@ -515,7 +515,7 @@ export function MfaSettingsPanel() {
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#006BB4] hover:bg-[#00538C] rounded-[4px] cursor-pointer"
               >
                 <WuiIcon type="check" size="s" />
-                <span>Tutup / Saya sudah menyimpan</span>
+                <span>Close, I have saved them</span>
               </button>
             </div>
           }
@@ -549,7 +549,7 @@ export function MfaSettingsPanel() {
               onClick={() => setIsQrExpanded(false)}
               className="px-3.5 py-1.5 bg-[#006BB4] hover:bg-[#005591] text-white text-[12px] font-medium rounded-[4px] transition cursor-pointer"
             >
-              Tutup
+              Close
             </button>
           }
         >
@@ -557,7 +557,7 @@ export function MfaSettingsPanel() {
             <QrSvg value={setupData.otpauth_uri} size={360} />
             <div className="text-center space-y-1">
               <div className="text-[12px] font-medium text-[#1A1C21]">
-                Arahkan kamera aplikasi Authenticator ke QR Code di atas
+                Scan this with your authenticator app
               </div>
               <div className="text-[11px] font-mono text-[#535966]">
                 {setupData.account} · {setupData.issuer}
@@ -571,7 +571,7 @@ export function MfaSettingsPanel() {
           title={
             <>
               <WuiIcon type="alert" size="m" className="text-[#BD271E]" />
-              <span>Konfirmasi Nonaktifkan MFA</span>
+              <span>Turn off MFA?</span>
             </>
           }
           onClose={() => {
@@ -591,7 +591,7 @@ export function MfaSettingsPanel() {
                 }}
                 className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] transition cursor-pointer disabled:opacity-50"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="button"
@@ -600,7 +600,7 @@ export function MfaSettingsPanel() {
                 className="px-3 py-1.5 rounded-[4px] text-[12px] font-semibold text-white bg-[#BD271E] hover:bg-[#9E1F18] transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {managingAction === 'disable' ? <WuiIcon type="refresh" size="s" className="animate-spin" /> : null}
-                <span>Ya, Nonaktifkan MFA</span>
+                <span>Turn off MFA</span>
               </button>
             </>
           }
@@ -608,7 +608,7 @@ export function MfaSettingsPanel() {
           <div className="space-y-3 text-[12px] text-[#535966]">
             {disableModalError && <WuiCallOut tone="danger">{disableModalError}</WuiCallOut>}
             <p className="leading-relaxed">
-              Apakah Anda yakin ingin menonaktifkan Autentikasi Multi-Faktor (TOTP) pada akun ini? Semua recovery code yang ada juga akan dihapus dan akun hanya terlindungi oleh password/SSO hingga MFA diaktifkan kembali.
+              Turn off multi-factor authentication (TOTP) for this account? All recovery codes are deleted too, and only the password or SSO protects the account until you turn MFA on again.
             </p>
           </div>
         </WuiModal>
