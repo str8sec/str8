@@ -27,19 +27,19 @@ const TACTICS_MATRIX: TacticColumn[] = [
         id: 'T1566.002',
         name: 'Spearphishing Link',
         count: 5,
-        playbooks: ['Deteksi Phishing', 'Proaktif Phishing'],
+        playbooks: ['Phishing Detection', 'Proactive Phishing'],
       },
       {
         id: 'T1189',
         name: 'Drive-by Compromise',
         count: 2,
-        playbooks: ['Deteksi Phishing'],
+        playbooks: ['Phishing Detection'],
       },
       {
         id: 'T1566',
-        name: 'Phishing via Dokumen',
+        name: 'Phishing via Document',
         count: 1,
-        playbooks: ['Deteksi LOLBin Chain'],
+        playbooks: ['LOLBin Chain Detection'],
       },
     ],
   },
@@ -51,25 +51,25 @@ const TACTICS_MATRIX: TacticColumn[] = [
         id: 'T1204.002',
         name: 'User Execution: Malicious File',
         count: 2,
-        playbooks: ['Deteksi Malware'],
+        playbooks: ['Malware Detection'],
       },
       {
         id: 'T1059.001',
         name: 'PowerShell Interpreter',
         count: 3,
-        playbooks: ['Deteksi LOLBin Chain'],
+        playbooks: ['LOLBin Chain Detection'],
       },
       {
         id: 'T1059.006',
         name: 'Python Interpreter',
         count: 1,
-        playbooks: ['Deteksi LOLBin Chain'],
+        playbooks: ['LOLBin Chain Detection'],
       },
       {
         id: 'T1059',
         name: 'Command & Script Interpreter',
         count: 3,
-        playbooks: ['Deteksi Malware', 'Deteksi LOLBin Chain'],
+        playbooks: ['Malware Detection', 'LOLBin Chain Detection'],
       },
     ],
   },
@@ -81,37 +81,37 @@ const TACTICS_MATRIX: TacticColumn[] = [
         id: 'T1027',
         name: 'Obfuscated Files or Info',
         count: 1,
-        playbooks: ['Deteksi Malware'],
+        playbooks: ['Malware Detection'],
       },
       {
         id: 'T1036',
         name: 'Masquerading',
         count: 3,
-        playbooks: ['Deteksi Malware', 'Deteksi LOLBin Chain'],
+        playbooks: ['Malware Detection', 'LOLBin Chain Detection'],
       },
       {
         id: 'T1036.007',
         name: 'Double File Extension',
         count: 2,
-        playbooks: ['Deteksi Malware'],
+        playbooks: ['Malware Detection'],
       },
       {
         id: 'T1070.004',
-        name: 'File Deletion (FIM, mode Wazuh)',
+        name: 'File Deletion (FIM, Wazuh mode)',
         count: 1,
-        playbooks: ['Deteksi Malware'],
+        playbooks: ['Malware Detection'],
       },
       {
         id: 'T1218.010',
         name: 'Signed Binary: Regsvr32',
         count: 1,
-        playbooks: ['Deteksi LOLBin Chain'],
+        playbooks: ['LOLBin Chain Detection'],
       },
       {
         id: 'T1218.011',
         name: 'Signed Binary: Rundll32',
         count: 1,
-        playbooks: ['Deteksi LOLBin Chain'],
+        playbooks: ['LOLBin Chain Detection'],
       },
     ],
   },
@@ -123,19 +123,19 @@ const TACTICS_MATRIX: TacticColumn[] = [
         id: 'T1486',
         name: 'Data Encrypted for Impact (Ransomware)',
         count: 2,
-        playbooks: ['Deteksi Ransomware & Persistence', 'Deteksi Malware'],
+        playbooks: ['Ransomware & Persistence Detection', 'Malware Detection'],
       },
       {
         id: 'T1565.001',
         name: 'Stored Data Manipulation (FIM)',
         count: 2,
-        playbooks: ['Deteksi Malware'],
+        playbooks: ['Malware Detection'],
       },
       {
         id: 'T1490',
         name: 'Inhibit System Recovery',
         count: 2,
-        playbooks: ['Deteksi Ransomware & Persistence'],
+        playbooks: ['Ransomware & Persistence Detection'],
       },
     ],
   },
@@ -147,13 +147,13 @@ const TACTICS_MATRIX: TacticColumn[] = [
         id: 'T1547.001',
         name: 'Registry Run Keys / Startup',
         count: 2,
-        playbooks: ['Deteksi Ransomware & Persistence'],
+        playbooks: ['Ransomware & Persistence Detection'],
       },
       {
         id: 'T1053.005',
         name: 'Scheduled Task Creation',
         count: 2,
-        playbooks: ['Deteksi Ransomware & Persistence'],
+        playbooks: ['Ransomware & Persistence Detection'],
       },
     ],
   },
@@ -169,7 +169,7 @@ const PLAYBOOK_MAP: Array<{
   techniques: Array<{ id: string; name: string; count: number }>;
 }> = [
   {
-    playbook: 'Deteksi Malware (FIM + VT)',
+    playbook: 'Malware Detection (FIM + VT)',
     phase: 'Execution, Defense Evasion, Impact',
     techniques: [
       { id: 'T1204.002', name: 'User Execution: Malicious File', count: 2 },
@@ -178,11 +178,11 @@ const PLAYBOOK_MAP: Array<{
       { id: 'T1036', name: 'Masquerading', count: 2 },
       { id: 'T1036.007', name: 'Double File Extension (100003, 100005)', count: 2 },
       { id: 'T1565.001', name: 'Stored Data Manipulation / FIM (550, 554)', count: 2 },
-      { id: 'T1070.004', name: 'File Deletion / FIM mode Wazuh (553)', count: 1 },
+      { id: 'T1070.004', name: 'File Deletion / FIM in Wazuh mode (553)', count: 1 },
     ],
   },
   {
-    playbook: 'Deteksi Phishing (URL + GSB/URLScan)',
+    playbook: 'Phishing Detection (URL + GSB/URLScan)',
     phase: 'Initial Access',
     techniques: [
       { id: 'T1566.002', name: 'Spearphishing Link', count: 2 },
@@ -190,12 +190,12 @@ const PLAYBOOK_MAP: Array<{
     ],
   },
   {
-    playbook: 'Proaktif Phishing (URLhaus feed)',
-    phase: 'Initial Access (preventif)',
+    playbook: 'Proactive Phishing (URLhaus feed)',
+    phase: 'Initial Access (preventive)',
     techniques: [{ id: 'T1566.002', name: 'Spearphishing Link', count: 3 }],
   },
   {
-    playbook: 'Deteksi LOLBin Chain (Sysmon)',
+    playbook: 'LOLBin Chain Detection (Sysmon)',
     phase: 'Execution, Defense Evasion',
     techniques: [
       { id: 'T1059.001', name: 'PowerShell (110001-110003)', count: 3 },
@@ -204,11 +204,11 @@ const PLAYBOOK_MAP: Array<{
       { id: 'T1218.010', name: 'Regsvr32 (110007)', count: 1 },
       { id: 'T1218.011', name: 'Rundll32 (110007)', count: 1 },
       { id: 'T1036', name: 'Masquerading (110005)', count: 1 },
-      { id: 'T1566', name: 'Phishing via dokumen (110006)', count: 1 },
+      { id: 'T1566', name: 'Phishing via document (110006)', count: 1 },
     ],
   },
   {
-    playbook: 'Deteksi Ransomware & Persistence (H6)',
+    playbook: 'Ransomware & Persistence Detection (H6)',
     phase: 'Impact & Persistence (Sysmon)',
     techniques: [
       { id: 'T1486', name: 'Data Encrypted for Impact / Canary (100004)', count: 2 },
@@ -222,14 +222,14 @@ const PLAYBOOK_MAP: Array<{
 // ATT&CK mengkatalogkan teknik penyerang; tindakan pertahanan sistem ini memakai D3FEND.
 // Selaras dengan docs/ilmiah/MITRE-ATTACK-MAPPING.md bagian 1.1.
 const DEFENSE_ACTIONS: Array<{ id: string; name: string; action: string }> = [
-  { id: 'D3-FIM', name: 'File Integrity Monitoring', action: 'Pemantauan file (FIM)' },
+  { id: 'D3-FIM', name: 'File Integrity Monitoring', action: 'File monitoring (FIM)' },
   { id: 'D3-FHRA', name: 'File Hash Reputation Analysis', action: 'Lookup hash VT, MalwareBazaar, MISP' },
   { id: 'D3-URA', name: 'URL Reputation Analysis', action: 'Lookup URL GSB, URLScan, URLhaus' },
   { id: 'D3-PSA', name: 'Process Spawn Analysis', action: 'Sensor process-chain' },
-  { id: 'D3-CQ', name: 'Content Quarantine', action: 'Karantina file' },
-  { id: 'D3-RF', name: 'Restore File', action: 'Pemulihan file dari karantina' },
-  { id: 'D3-DNSDL', name: 'DNS Denylisting', action: 'Sinkhole domain di hosts file' },
-  { id: 'D3-DF', name: 'Decoy File', action: 'File canary anti-ransomware' },
+  { id: 'D3-CQ', name: 'Content Quarantine', action: 'Quarantine file' },
+  { id: 'D3-RF', name: 'Restore File', action: 'Restore a file from quarantine' },
+  { id: 'D3-DNSDL', name: 'DNS Denylisting', action: 'Sinkhole domains in the hosts file' },
+  { id: 'D3-DF', name: 'Decoy File', action: 'Anti-ransomware canary file' },
   { id: 'D3-SDM', name: 'System Daemon Monitoring', action: 'Health monitor' },
 ];
 
@@ -415,7 +415,7 @@ export function MitreAttackView({
       : hitsState.source === 'client-fallback'
         ? 'Client sample (500)'
         : 'SQLite str8 fallback'
-    : 'Memuat...';
+    : 'Loading...';
 
   const totalTech = MATRIX_TECH_IDS.size;
   const activeTechCount = useMemo(() => {
@@ -439,7 +439,7 @@ export function MitreAttackView({
       {/* KPI Header Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#D3DAE6] rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-[#E9EDF3] text-center">
         <div className="p-3.5">
-          <div className="text-[12px] text-[#535966] font-medium">Deteksi live (30h)</div>
+          <div className="text-[12px] text-[#535966] font-medium">Live detections (30d)</div>
           <div
             className={`text-[26px] font-semibold font-mono tabular-nums leading-tight mt-1 ${
               matrixTotalHits > 0 ? 'text-[#BD271E]' : 'text-[#1A1C21]'
@@ -448,29 +448,29 @@ export function MitreAttackView({
             {matrixTotalHits.toLocaleString('en-US')}
           </div>
           <div className="text-[11px] text-[#69707D] mt-0.5">
-            {activeTechCount} dari {totalTech} teknik terdeteksi
+            {activeTechCount} of {totalTech} techniques detected
           </div>
         </div>
         <div className="p-3.5">
-          <div className="text-[12px] text-[#535966] font-medium">Playbook dipetakan</div>
+          <div className="text-[12px] text-[#535966] font-medium">Mapped playbooks</div>
           <div className="text-[26px] font-semibold text-[#006BB4] font-mono tabular-nums leading-tight mt-1">
             {PLAYBOOK_MAP.length}
           </div>
-          <div className="text-[11px] text-[#69707D] mt-0.5">Workflow teruji str8-flow / Orchestrator</div>
+          <div className="text-[11px] text-[#69707D] mt-0.5">Tested str8-flow / Orchestrator workflows</div>
         </div>
         <div className="p-3.5">
-          <div className="text-[12px] text-[#535966] font-medium">Teknik unik</div>
+          <div className="text-[12px] text-[#535966] font-medium">Unique techniques</div>
           <div className="text-[26px] font-semibold text-[#007871] font-mono tabular-nums leading-tight mt-1">
             {totalTech}
           </div>
           <div className="text-[11px] text-[#69707D] mt-0.5">Matrix v14.1 enterprise</div>
         </div>
         <div className="p-3.5">
-          <div className="text-[12px] text-[#535966] font-medium">Taktik tercover</div>
+          <div className="text-[12px] text-[#535966] font-medium">Tactics covered</div>
           <div className="text-[26px] font-semibold text-[#1A1C21] font-mono tabular-nums leading-tight mt-1">
             {TACTICS_MATRIX.length}
           </div>
-          <div className="text-[11px] text-[#69707D] mt-0.5">Fase rantai serangan</div>
+          <div className="text-[11px] text-[#69707D] mt-0.5">Attack chain phases</div>
         </div>
       </div>
 
@@ -483,7 +483,7 @@ export function MitreAttackView({
           </span>
           <span className="text-[#98A2B3]">·</span>
           <span className="text-[#535966] text-[11.5px]">
-            Periode 30 hari terakhir
+            Last 30 days
           </span>
         </div>
 
@@ -496,7 +496,7 @@ export function MitreAttackView({
                 onChange={(e) => setOnlyWithHits(e.target.checked)}
                 className="accent-[#006BB4] cursor-pointer"
               />
-              <span>Hanya yang ada hit ({activeTechCount})</span>
+              <span>Only with hits ({activeTechCount})</span>
             </label>
           )}
 
@@ -559,16 +559,16 @@ export function MitreAttackView({
                             ? 'font-semibold text-[#BD271E]'
                             : 'text-[#98A2B3]'
                         }`}
-                        title={`Total deteksi 30 hari pada ${tac.name}`}
+                        title={`Total 30-day detections in ${tac.name}`}
                       >
-                        {tacticHits > 0 ? `${tacticHits.toLocaleString('en-US')} hit` : '0 hit'}
+                        {tacticHits > 0 ? `${tacticHits.toLocaleString('en-US')} ${tacticHits === 1 ? 'hit' : 'hits'}` : '0 hits'}
                       </span>
                     </div>
                     <div className="text-[13px] font-semibold text-[#1A1C21] mt-0.5 truncate" title={tac.name}>
                       {tac.name}
                     </div>
                     <div className="text-[10.5px] text-[#69707D] mt-0.5">
-                      {visibleTechs.length} teknik{onlyWithHits ? ' aktif' : ''}
+                      {visibleTechs.length} techniques{onlyWithHits ? ' with hits' : ''}
                     </div>
                   </div>
 
@@ -576,7 +576,7 @@ export function MitreAttackView({
                   <div className="p-2 space-y-2 flex-1">
                     {visibleTechs.length === 0 ? (
                       <div className="py-6 px-2 text-center text-[11px] text-[#8A94A6]">
-                        Tidak ada deteksi pada periode ini.
+                        No detections in this period.
                       </div>
                     ) : (
                       visibleTechs.map((t) => {
@@ -590,7 +590,7 @@ export function MitreAttackView({
                             type="button"
                             key={t.id}
                             onClick={() => onSelectTechnique?.(t.id)}
-                            title={`Filter Security Events untuk ${t.id} (${t.name})`}
+                            title={`Filter Security Events by ${t.id} (${t.name})`}
                             className={`w-full text-left bg-white rounded-[4px] p-2.5 transition-colors cursor-pointer group border ${
                               hasHit
                                 ? 'border-[#D3DAE6] border-l-[3px] border-l-[#BD271E] hover:border-[#006BB4] hover:border-l-[#BD271E]'
@@ -608,7 +608,7 @@ export function MitreAttackView({
                                     : 'text-[#98A2B3]'
                                 }`}
                               >
-                                {hasHit ? `${hits.toLocaleString('en-US')} hit` : '0'}
+                                {hasHit ? `${hits.toLocaleString('en-US')} ${hits === 1 ? 'hit' : 'hits'}` : '0'}
                               </span>
                             </div>
 
@@ -643,11 +643,11 @@ export function MitreAttackView({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E9EDF3] mt-4 pt-3 text-[11px] text-[#535966]">
             <span>
-              Hit live 30 hari terakhir: <strong className="text-[#1A1C21] font-mono tabular-nums">{matrixTotalHits.toLocaleString('en-US')}</strong> deteksi pada matrix
+              Live hits, last 30 days: <strong className="text-[#1A1C21] font-mono tabular-nums">{matrixTotalHits.toLocaleString('en-US')}</strong> detections in the matrix
               {unmappedHits > 0
-                ? ` (+${unmappedHits.toLocaleString('en-US')} di luar matrix)`
+                ? ` (+${unmappedHits.toLocaleString('en-US')} outside the matrix)`
                 : ''}
-              {hitsState ? ` (${hitsState.totalEvents.toLocaleString('en-US')} event bermitre)` : ''} · sumber:{' '}
+              {hitsState ? ` (${hitsState.totalEvents.toLocaleString('en-US')} events with a MITRE ID)` : ''} · source:{' '}
               <span className="font-mono text-[#1A1C21]">{sourceLabel}</span>
             </span>
             <span className="text-[#69707D] font-mono">MITRE ATT&amp;CK v14.1 Enterprise Matrix</span>
@@ -691,7 +691,7 @@ export function MitreAttackView({
                         </span>
                         <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums shrink-0">
                           <span className={hits > 0 ? 'font-semibold text-[#BD271E]' : 'text-[#98A2B3]'}>
-                            {hits > 0 ? `${hits} hit` : '0 hit'}
+                            {hits > 0 ? `${hits} ${hits === 1 ? 'hit' : 'hits'}` : '0 hits'}
                           </span>
                           <span className="text-[#D3DAE6]">|</span>
                           <span className="text-[#535966]">{t.count} aturan</span>

@@ -1153,14 +1153,14 @@ export function HitlPendingQueuePanel({
           setPollingStopped(true);
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
-              `Akses antrean HITL ditolak atau sesi berakhir (HTTP ${r.status})`
+              `Access to the approval queue was denied or your session ended (HTTP ${r.status})`
           );
           return;
         }
         if (!r.ok || !d || d.ok === false) {
           setLoadError(
             (d && typeof d.error === 'string' && d.error) ||
-              `Gagal memuat antrean HITL (HTTP ${r.status})`
+              `Could not load the approval queue (HTTP ${r.status})`
           );
           return;
         }
@@ -1173,7 +1173,7 @@ export function HitlPendingQueuePanel({
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setLoadError('Tidak dapat menghubungi endpoint antrean HITL.');
+          setLoadError('Could not reach the approval queue endpoint.');
         }
       });
   }, [showHistory]);
@@ -1212,24 +1212,24 @@ export function HitlPendingQueuePanel({
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         const arMsg = data.ar_dispatched?.command_id
-          ? ` (Command AR ${data.ar_dispatched.command_id} diantrekan ke agent ${rec.agent_id})`
+          ? ` (Command AR ${data.ar_dispatched.command_id} queued for agent ${rec.agent_id})`
           : '';
         setFeedback({
           ok: true,
-          text: `Keputusan HITL '${action}' untuk ${rec.filename || rec.filepath} tercatat${arMsg}.`,
+          text: `Decision '${action}' for ${rec.filename || rec.filepath} recorded${arMsg}.`,
         });
         load(true);
         onResolved?.();
       } else {
         setFeedback({
           ok: false,
-          text: `Gagal memproses HITL: ${data.resolved?.error || data.error || res.status}`,
+          text: `Could not process the decision: ${data.resolved?.error || data.error || res.status}`,
         });
       }
     } catch {
       setFeedback({
         ok: false,
-        text: 'Gagal menghubungi endpoint HITL.',
+        text: 'Could not reach the approval endpoint.',
       });
     } finally {
       setBusyDid(null);
@@ -1242,7 +1242,7 @@ export function HitlPendingQueuePanel({
         <div className="flex items-center gap-2 text-[#535966]">
           <WuiIcon type="checkInCircleFilled" size="s" className="text-[#017D73]" />
           <span>
-            <strong className="text-[#1A1C21]">Antrean Persetujuan HITL Bersih:</strong> Tidak ada insiden HIGH yang menunggu keputusan analis saat ini.
+            <strong className="text-[#1A1C21]">Approval queue clear:</strong> No HIGH incidents are waiting for an analyst.
           </span>
         </div>
         <button
@@ -1250,7 +1250,7 @@ export function HitlPendingQueuePanel({
           onClick={() => setShowHistory(true)}
           className="text-[11.5px] text-[#006BB4] hover:underline font-medium cursor-pointer"
         >
-          Lihat Riwayat Keputusan HITL
+          View past decisions
         </button>
       </div>
     );
@@ -1268,7 +1268,7 @@ export function HitlPendingQueuePanel({
             className={pendingCount > 0 ? 'text-[#935E00]' : 'text-[#006BB4]'}
           />
           <span>
-            Human-in-the-Loop (HITL) Decision Queue ({pendingCount} menunggu persetujuan)
+            Human-in-the-Loop (HITL) Decision Queue ({pendingCount} waiting for approval)
           </span>
         </div>
         <div className="flex items-center gap-3 text-[11.5px]">
@@ -1277,7 +1277,7 @@ export function HitlPendingQueuePanel({
             onClick={() => setShowHistory((s) => !s)}
             className="text-[#006BB4] hover:underline font-medium cursor-pointer"
           >
-            {showHistory ? 'Hanya Tampilkan Pending' : 'Tampilkan Semua Riwayat'}
+            {showHistory ? 'Show pending only' : 'Show full history'}
           </button>
           <button
             type="button"
@@ -1311,19 +1311,19 @@ export function HitlPendingQueuePanel({
         <table className="w-full text-left text-[11.5px]">
           <thead>
             <tr className="border-b border-[#E9EDF3] bg-[#FAFBFD] text-[#535966] font-semibold">
-              <th className="py-2 px-3">ID / Waktu</th>
+              <th className="py-2 px-3">ID / Time</th>
               <th className="py-2 px-3">Agent</th>
-              <th className="py-2 px-3">Path Berkas / Target</th>
+              <th className="py-2 px-3">File path / Target</th>
               <th className="py-2 px-3">Severity</th>
               <th className="py-2 px-3">Status SLA</th>
-              <th className="py-2 px-3 text-right">Keputusan Analis (Dashboard HITL)</th>
+              <th className="py-2 px-3 text-right">Analyst decision</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E9EDF3]">
             {decisions.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-4 text-center text-[#8A94A6]">
-                  Tidak ada data keputusan HITL.
+                  No decisions recorded.
                 </td>
               </tr>
             ) : (
@@ -1363,7 +1363,7 @@ export function HitlPendingQueuePanel({
                             onClick={() => resolveDecision(d, d.action_kind === 'sinkhole' ? 'sinkhole' : 'quarantine')}
                             className="px-2 py-1 rounded border border-[#D3DAE6] bg-white text-[#BD271E] hover:bg-[#FAFBFD] hover:border-[#BD271E] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                           >
-                            {d.action_kind === 'sinkhole' ? 'Blokir Domain (Approve)' : 'Karantina (Approve)'}
+                            {d.action_kind === 'sinkhole' ? 'Block domain (approve)' : 'Quarantine (approve)'}
                           </button>
                           <button
                             type="button"
@@ -1384,7 +1384,7 @@ export function HitlPendingQueuePanel({
                         </div>
                       ) : (
                         <span className="text-[11px] text-[#535966] font-mono">
-                          {d.action ? `${d.action} (${d.by || 'analis'})` : '-'}
+                          {d.action ? `${d.action} (${d.by || 'analyst'})` : '-'}
                         </span>
                       )}
                     </td>

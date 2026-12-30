@@ -75,7 +75,7 @@ test('buildHistoryQuery: default limit/offset/omitempat kosong', () => {
 test('agentRiskMeta: memetakan low/medium/high dan fallback default', () => {
   assert.deepEqual(agentRiskMeta(undefined), {
     level: 'low',
-    label: 'Rendah',
+    label: 'Low',
     tone: 'success',
     activeAlerts: 0,
     resolved: 0,
@@ -92,7 +92,7 @@ test('agentRiskMeta: memetakan low/medium/high dan fallback default', () => {
       unverified: 0,
       resolved: 0,
     }),
-    { level: 'medium', label: 'Sedang', tone: 'warning', activeAlerts: 2, resolved: 0 },
+    { level: 'medium', label: 'Medium', tone: 'warning', activeAlerts: 2, resolved: 0 },
   );
   assert.deepEqual(
     agentRiskMeta({
@@ -106,7 +106,7 @@ test('agentRiskMeta: memetakan low/medium/high dan fallback default', () => {
       unverified: 0,
       resolved: 1,
     }),
-    { level: 'high', label: 'Tinggi', tone: 'danger', activeAlerts: 3, resolved: 1 },
+    { level: 'high', label: 'High', tone: 'danger', activeAlerts: 3, resolved: 1 },
   );
 });
 

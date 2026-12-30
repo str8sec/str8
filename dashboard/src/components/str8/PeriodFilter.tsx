@@ -4,17 +4,17 @@ import React from 'react';
 import type { HistorySource, PeriodPreset, PeriodValue } from '@/lib/fleet';
 
 const PRESETS: Array<{ label: string; value: PeriodPreset }> = [
-  { label: 'Semua waktu', value: 'all' },
-  { label: '24 jam terakhir', value: '24h' },
-  { label: '7 hari terakhir', value: '7d' },
-  { label: '30 hari terakhir', value: '30d' },
-  { label: '90 hari terakhir', value: '90d' },
+  { label: 'All time', value: 'all' },
+  { label: 'Last 24 hours', value: '24h' },
+  { label: 'Last 7 days', value: '7d' },
+  { label: 'Last 30 days', value: '30d' },
+  { label: 'Last 90 days', value: '90d' },
   { label: 'Custom rentang', value: 'custom' },
 ];
 
 function sourceOptions(): Array<{ label: string; value: HistorySource }> {
   return [
-    { label: 'Semua sumber', value: 'all' },
+    { label: 'All sources', value: 'all' },
     { label: 'Pipeline str8', value: 'soar' },
     { label: 'str8 Indexer (Rust)', value: 'wazuh' },
   ];
@@ -68,7 +68,7 @@ export function PeriodFilter({ value, onChange, source, onSourceChange }: Period
       <select
         value={value.preset}
         onChange={(e) => setPreset(e.target.value as PeriodPreset)}
-        title="Rentang waktu event"
+        title="Event time range"
         className="h-9 bg-white border border-[#D3DAE6] rounded px-2 text-[13px] text-[#1A1C21] outline-none cursor-pointer"
       >
         {PRESETS.map((p) => (
@@ -102,7 +102,7 @@ export function PeriodFilter({ value, onChange, source, onSourceChange }: Period
         <select
           value={source}
           onChange={(e) => onSourceChange(e.target.value as HistorySource)}
-          title="Sumber riwayat"
+          title="History source"
           className="h-9 bg-white border border-[#D3DAE6] rounded px-2 text-[13px] text-[#1A1C21] outline-none cursor-pointer"
         >
           {sourceOptions().map((s) => (

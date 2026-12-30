@@ -61,7 +61,7 @@ export const Pagination = React.memo(function Pagination({
           ))}
         </select>
         <span>
-          {from.toLocaleString('en-US')}-{to.toLocaleString('en-US')} dari {total.toLocaleString('en-US')}
+          {from.toLocaleString('en-US')}-{to.toLocaleString('en-US')} of {total.toLocaleString('en-US')}
           {isCapped ? ` (maks ${maxAllCap ?? allShown} ditampilkan)` : ''}
         </span>
       </div>
@@ -72,7 +72,7 @@ export const Pagination = React.memo(function Pagination({
           onClick={() => onPageChange(Math.max(0, safePage - 1))}
           disabled={safePage === 0}
           className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default"
-          aria-label="Halaman sebelumnya"
+          aria-label="Previous page"
         >
           ‹
         </button>
@@ -84,7 +84,7 @@ export const Pagination = React.memo(function Pagination({
           onClick={() => onPageChange(Math.min(effectivePageCount - 1, safePage + 1))}
           disabled={safePage >= effectivePageCount - 1}
           className="px-2 py-0.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default"
-          aria-label="Halaman berikut"
+          aria-label="Next page"
         >
           ›
         </button>
