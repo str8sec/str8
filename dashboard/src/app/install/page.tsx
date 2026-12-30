@@ -67,7 +67,7 @@ export default function PublicAgentInstallPage() {
             href={dashboardUrl}
             className="text-[12px] font-medium text-[#006BB4] hover:underline inline-flex items-center gap-1 shrink-0"
           >
-            <span>Dashboard Admin</span>
+            <span>Admin dashboard</span>
             <WuiIcon type="popout" size="s" />
           </a>
         )}
@@ -79,7 +79,7 @@ export default function PublicAgentInstallPage() {
             Deploy new agent
           </h1>
           <p className="text-[13px] text-[#535966] mt-1">
-            Ikuti langkah berikut untuk memasang baru atau memperbarui endpoint agent str8 (Linux, Windows, dan macOS).
+            Follow these steps to install or update the str8 agent on Linux, Windows or macOS.
           </p>
         </div>
 
