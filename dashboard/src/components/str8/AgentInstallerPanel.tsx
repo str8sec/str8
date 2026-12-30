@@ -51,7 +51,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
   > = {
     linux: {
       code: `curl -sSL "${installerOrigin}/api/enroll/script?os=linux" | sudo bash`,
-      helper: 'Jalankan sebagai root atau sudo. Mendukung x86_64 & ARM64 (aarch64), otomatis memasang unit systemd/OpenRC dan menunggu approval Admin.',
+      helper: 'Run as root or with sudo. Supports x86_64 and ARM64 (aarch64). Installs a systemd service and waits for admin approval.',
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'install-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
@@ -63,7 +63,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
     },
     windows: {
       code: `irm "${installerOrigin}/api/enroll/script?os=windows" | iex`,
-      helper: 'Buka PowerShell sebagai Administrator. Otomatis mengunduh binary, mengunci token, dan mendaftarkan Scheduled Task SYSTEM.',
+      helper: 'Open PowerShell as Administrator. Downloads the binary, protects the token and registers a scheduled task that runs as SYSTEM.',
       verify: 'Get-ScheduledTask -TaskName "SOAR Agent"',
       scriptLabel: 'install-soar-agent.ps1',
       binHref: '/api/installer/download/soar-agent.exe',
@@ -72,7 +72,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
     },
     macos: {
       code: `curl -sSL "${installerOrigin}/api/enroll/script?os=macos" | sudo bash`,
-      helper: 'Jalankan di Terminal dengan sudo. Mendukung Apple Silicon (arm64) dan Intel (x86_64) melalui LaunchDaemon launchd.',
+      helper: 'Run in Terminal with sudo. Supports Apple Silicon (arm64) and Intel (x86_64) through a launchd LaunchDaemon.',
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'install-soar-agent-macos.sh',
       binHref: '/api/installer/download/soar-agent-macos-arm64',
@@ -101,7 +101,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
   > = {
     linux: {
       code: `curl -sSL "${installerOrigin}/api/enroll/script?os=linux&action=update" | sudo bash`,
-      helper: 'Jalankan sebagai root atau sudo. Mendukung x86_64 & ARM64 (aarch64), memperbarui biner soar-agent di /usr/local/bin/soar-agent dan me-restart service tanpa mengubah token.',
+      helper: 'Run as root or with sudo. Supports x86_64 and ARM64 (aarch64). Updates /usr/local/bin/soar-agent and restarts the service without changing the token.',
       verify: 'sudo systemctl status soar-agent',
       scriptLabel: 'update-soar-agent.sh',
       binHref: '/api/installer/download/soar-agent',
@@ -113,7 +113,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
     },
     windows: {
       code: `irm "${installerOrigin}/api/enroll/script?os=windows&action=update" | iex`,
-      helper: 'Buka PowerShell sebagai Administrator. Menghentikan sementara Scheduled Task, mengganti soar-agent.exe di Program Files, dan menjalankan kembali task tanpa menyentuh token.',
+      helper: 'Open PowerShell as Administrator. Stops the scheduled task, replaces soar-agent.exe in Program Files and starts the task again without changing the token.',
       verify: 'Get-ScheduledTask -TaskName "SOAR Agent"',
       scriptLabel: 'update-soar-agent.ps1',
       binHref: '/api/installer/download/soar-agent.exe',
@@ -122,7 +122,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
     },
     macos: {
       code: `curl -sSL "${installerOrigin}/api/enroll/script?os=macos&action=update" | sudo bash`,
-      helper: 'Jalankan di Terminal dengan sudo. Memperbarui biner LaunchDaemon dan memuat ulang service tanpa mengubah token pendaftaran.',
+      helper: 'Run in Terminal with sudo. Updates the LaunchDaemon binary and reloads the service without changing the enrollment token.',
       verify: 'sudo launchctl print system/io.soar.agent',
       scriptLabel: 'update-soar-agent-macos.sh',
       binHref: '/api/installer/download/soar-agent-macos-arm64',
@@ -152,7 +152,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                 : 'text-[#535966] hover:text-[#1A1C21] hover:bg-white/60'
             }`}
           >
-            <span>Instalasi Baru (New Agent)</span>
+            <span>New agent</span>
           </button>
           <button
             type="button"
@@ -164,13 +164,13 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             }`}
           >
             <WuiIcon type="refresh" size="s" />
-            <span>Pembaruan Agen (Update Agent)</span>
+            <span>Update agent</span>
           </button>
         </div>
         <div className="text-[12px] text-[#535966]">
           {mode === 'install'
-            ? 'Mendaftarkan endpoint baru ke cluster str8'
-            : 'Perbarui biner endpoint aktif tanpa menghapus token atau approval ulang'}
+            ? 'Enroll a new endpoint with str8'
+            : 'Update an enrolled endpoint, keeping its token and approval'}
         </div>
       </div>
 
@@ -178,9 +178,9 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
         <div className="p-3.5 bg-[#F4F9FD] border border-[#006BB4]/30 rounded-[4px] text-[12px] text-[#1A1C21] flex items-start gap-2.5">
           <WuiIcon type="check" size="m" className="text-[#006BB4] mt-0.5 shrink-0" />
           <div className="space-y-0.5">
-            <div className="font-semibold text-[#006BB4]">Pembaruan In-Place Cepat (One-Line Command)</div>
+            <div className="font-semibold text-[#006BB4]">In-place update with one command</div>
             <div className="text-[#535966] leading-relaxed">
-              Perintah pembaruan akan mengunduh biner <span className="font-mono text-[#1A1C21]">soar-agent</span> versi terbaru, memvalidasi integritas checksum SHA-256, dan me-restart background service. Konfigurasi token pendaftaran (<span className="font-mono text-[#1A1C21]">fleet.token</span>) dan Agent ID di endpoint tetap terjaga aman tanpa memerlukan persetujuan (approval) ulang dari Admin.
+              The command downloads the latest <span className="font-mono text-[#1A1C21]">soar-agent</span> binary, checks its SHA-256 checksum and restarts the background service. The enrollment token (<span className="font-mono text-[#1A1C21]">fleet.token</span>) and agent ID stay the same, so no new admin approval is needed.
             </div>
           </div>
         </div>
@@ -196,16 +196,16 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
           <div className="flex-1 min-w-0 pb-2 space-y-3">
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
-                Pilih sistem operasi target
+                Choose the operating system
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
-                  ? 'Pilih platform target endpoint yang akan dihubungkan ke str8 Control Plane.'
-                  : 'Pilih sistem operasi endpoint yang ingin diperbarui biner agent-nya.'}
+                  ? 'The platform of the endpoint you want to connect to str8.'
+                  : 'The platform of the endpoint you want to update.'}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Sistem operasi target">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Operating system">
               {OS_CARDS.map((card) => {
                 const selected = targetOs === card.id;
                 return (
@@ -251,30 +251,30 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
                 {mode === 'install'
-                  ? 'Alamat server & kebijakan enrollment'
-                  : 'Alamat server & kebijakan token'}
+                  ? 'Server address and enrollment policy'
+                  : 'Server address and token policy'}
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
-                  ? 'Alamat server tujuan yang disisipkan ke skrip instalasi.'
-                  : 'Alamat server tujuan untuk pengunduhan biner dan verifikasi checksum.'}
+                  ? 'The install script connects to this server.'
+                  : 'The binary and its checksum come from this server.'}
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl text-[12px]">
               <div>
-                <div className="text-[#535966] font-medium mb-1">Alamat Server</div>
+                <div className="text-[#535966] font-medium mb-1">Server address</div>
                 <div className="h-8 px-3 bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px] flex items-center font-mono text-[#1A1C21]">
                   {serverDisplay}
                 </div>
               </div>
               <div>
                 <div className="text-[#535966] font-medium mb-1">
-                  {mode === 'install' ? 'Otorisasi pendaftaran' : 'Kebijakan pendaftaran'}
+                  {mode === 'install' ? 'Authorization' : 'Enrollment policy'}
                 </div>
                 <div className="h-8 px-3 bg-[#FAFBFD] border border-[#D3DAE6] rounded-[4px] flex items-center text-[#1A1C21]">
                   {mode === 'install'
-                    ? 'Persetujuan Admin (Pending Approvals)'
-                    : 'Pertahankan Token & ID Lama (Tanpa Approval)'}
+                    ? 'Admin approval required'
+                    : 'Keeps the current token and ID (no approval)'}
                 </div>
               </div>
             </div>
@@ -291,13 +291,13 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
                 {mode === 'install'
-                  ? 'Jalankan perintah instalasi sebagai administrator'
-                  : 'Jalankan perintah pembaruan sebagai administrator'}
+                  ? 'Run the install command as administrator'
+                  : 'Run the update command as administrator'}
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
-                  ? 'Salin dan jalankan perintah berikut pada perangkat target untuk memasang dan mendaftarkan agent.'
-                  : 'Salin dan jalankan perintah berikut pada perangkat target untuk memperbarui biner dan me-restart service.'}
+                  ? 'Copy this command and run it on the endpoint to install and enroll the agent.'
+                  : 'Copy this command and run it on the endpoint to update the binary and restart the service.'}
               </p>
             </div>
 
@@ -307,7 +307,7 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
                 helperText={activeCommandsByOs[targetOs].helper}
               />
               <div className="flex flex-wrap items-center gap-4 text-[12px] pt-1">
-                <span className="text-[#535966]">Unduhan langsung:</span>
+                <span className="text-[#535966]">Direct downloads:</span>
                 <a
                   href={
                     mode === 'update'
@@ -352,13 +352,13 @@ export function AgentInstallerPanel({ installerOrigin }: AgentInstallerPanelProp
             <div>
               <h2 className="text-[14px] font-semibold text-[#1A1C21]">
                 {mode === 'install'
-                  ? 'Setujui (Approve) dan verifikasi koneksi agent'
-                  : 'Verifikasi koneksi agent setelah pembaruan'}
+                  ? 'Approve the agent and check its connection'
+                  : 'Check the agent connection after the update'}
               </h2>
               <p className="text-[12px] text-[#535966] mt-0.5">
                 {mode === 'install'
-                  ? `Saat skrip menunggu persetujuan, buka menu Deploy agent -> Pending approvals di dashboard admin (${serverDisplay}) lalu klik Approve. Setelah disetujui, cek status service dengan perintah:`
-                  : 'Pembaruan biner diterapkan langsung pada background service. Pastikan service agent berjalan aktif dengan perintah berikut (endpoint akan otomatis mengirim heartbeat versi baru ke server):'}
+                  ? `While the script waits for approval, open Deploy agent -> Pending agent approvals in the admin dashboard (${serverDisplay}) and click Approve. Then check the service status with this command:`
+                  : 'Check that the agent service is running with this command. The endpoint reports its new version to the server automatically:'}
               </p>
             </div>
             <div className="max-w-xl">
