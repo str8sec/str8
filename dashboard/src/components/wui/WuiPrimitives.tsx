@@ -81,13 +81,13 @@ export function HostRiskBadge({
 }) {
   const meta = agentRiskMeta(risk);
   const titleParts = [
-    `Kerentanan ${meta.label} (${risk?.window_days ?? 7} hari terakhir)`,
-    `Alert aktif: ${meta.activeAlerts}`,
+    `${meta.label} risk (last ${risk?.window_days ?? 7} days)`,
+    `Active alerts: ${meta.activeAlerts}`,
   ];
   if (risk?.critical) titleParts.push(`Critical: ${risk.critical}`);
   if (risk?.high) titleParts.push(`High: ${risk.high}`);
   if (risk?.medium) titleParts.push(`Medium: ${risk.medium}`);
-  if (meta.resolved) titleParts.push(`Tertangani: ${meta.resolved}`);
+  if (meta.resolved) titleParts.push(`Resolved: ${meta.resolved}`);
 
   return (
     <span
@@ -259,7 +259,7 @@ export function WuiCodeBlock({
           type="button"
           onClick={handleCopy}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-white border border-[#D3DAE6] text-[11px] font-medium text-[#343741] hover:border-[#006BB4] hover:text-[#006BB4] transition-colors shrink-0 cursor-pointer"
-          title="Salin"
+          title="Copy"
         >
           {copied ? (
             <>
@@ -269,7 +269,7 @@ export function WuiCodeBlock({
           ) : (
             <>
               <WuiIcon type="copy" size="s" />
-              <span>Salin</span>
+              <span>Copy</span>
             </>
           )}
         </button>
@@ -328,7 +328,7 @@ export function WuiModal({
             type="button"
             onClick={onClose}
             className="p-1 rounded-[4px] text-[#69707D] hover:bg-[#F5F7FA] hover:text-[#1A1C21] transition-colors cursor-pointer"
-            aria-label="Tutup"
+            aria-label="Close"
           >
             <WuiIcon type="cross" size="m" />
           </button>
