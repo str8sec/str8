@@ -24,6 +24,13 @@ clap = { version = "4", features = ["derive"] }
 # Resource metrics (CPU%, RAM, disk) dikirim via heartbeat ke fleet dashboard
 sysinfo = "0.30"
 
+[features]
+default = []
+ebpf = ["dep:aya"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+aya = { version = "0.13", optional = true }
+
 # ponytail: musl static untuk footprint 1-3 MB, deploy ke 100 workstation tanpa deps
 # build: cargo build --release --target x86_64-unknown-linux-musl
 

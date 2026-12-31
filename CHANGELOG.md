@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Unified Rust control plane (`control-plane-rs/`, `str8-control-plane`)**: consolidates `alert-log.py` HITL decision registry endpoints (`/log`, `/stats`, `/decision/pending`, `/decision/resolve`, `/decision/escalate`, `/decision/audit`, `/decision/stats`) and core `fleet-monitor.py` hot-path endpoints (`/api/fleet`, `/api/heartbeat`, `/api/commands`, `/api/agents/commands`, `/api/agents/ack`, `/api/events`, `/api/audit`, `/api/audit/verify`, `/metrics`) with pluggable SQLite (WAL default) and PostgreSQL (`--features postgres`) storage backends, SHA-256 hash-chained audit verification, Docker Compose profile (`--profile rust-control-plane`), and optional strangler-fig fallback proxy (`STR8_CP_LEGACY_UPSTREAM`).
+- **Optional Linux eBPF kernel telemetry sensor (`aya`) in `soar-agent`** (`agent-rs/src/ebpf_sensor.rs`, `agent-rs/ebpf-probes/`): feature-gated `--features ebpf` and runtime opt-in `--ebpf` / `SOAR_EBPF_ENABLED=1` detecting fileless `memfd_create` / `/proc/self/fd/*` execution (`110060`, `T1620`), short-lived process-chain execution (`110061`, `T1059`), and high-entropy egress DNS tunneling (`110062`, `T1071.004`), with graceful automatic fallback to zero-dependency user-space mode.
+
+### Changed
+- **Legacy stack separation (`legacy/`)**: moved frozen `n8n-workflows/`, `config/wazuh/`, `scripts/custom-n8n.py`, `scripts/sync-wazuh-config.sh`, `scripts/patch-n8n-*.py`, and `scripts/apply-*.py` (plus legacy regression suites) into `legacy/` with updated CI checks and `deploy/n8n-setup.py` path resolution per `docs/en/LEGACY-DEPRECATION.md`.
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

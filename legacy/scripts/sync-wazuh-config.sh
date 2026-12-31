@@ -11,8 +11,8 @@
 # Usage: bash scripts/sync-wazuh-config.sh
 
 set -e
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$REPO_ROOT/config/wazuh/wazuh_manager.conf"
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SRC="$REPO_ROOT/legacy/config/wazuh/wazuh_manager.conf"
 DST="$REPO_ROOT/wazuh-docker/single-node/config/wazuh_cluster/wazuh_manager.conf"
 
 if [[ ! -f "$SRC" ]]; then echo "ERROR: sumber tidak ada: $SRC"; exit 1; fi

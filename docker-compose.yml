@@ -373,8 +373,42 @@ services:
       timeout: 5s
       retries: 3
 
+  str8-control-plane:
+    profiles: ["rust-control-plane"]
+    build:
+      context: ./control-plane-rs
+      dockerfile: Dockerfile
+    image: str8-control-plane:latest
+    container_name: str8-control-plane
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      - STR8_CP_BIND=${STR8_CP_BIND:-127.0.0.1:8085}
+      - STR8_CP_DATABASE_URL=${STR8_CP_DATABASE_URL:-sqlite:///data/control-plane.db}
+      - STR8_CP_TOKEN=${STR8_CP_TOKEN:-}
+      - FLEET_COMMAND_TOKEN=${FLEET_COMMAND_TOKEN:-}
+      - ALERT_LOG_TOKEN=${ALERT_LOG_TOKEN:-}
+      - FLEET_AGENT_POLL_TOKENS_JSON=${FLEET_AGENT_POLL_TOKENS_JSON:-}
+      - STR8_CP_LEGACY_UPSTREAM=${STR8_CP_LEGACY_UPSTREAM:-http://127.0.0.1:8080}
+    volumes:
+      - str8_control_plane_data:/data:rw
+    healthcheck:
+      test: ["CMD-SHELL", "port=\"$${STR8_CP_BIND##*:}\"; wget -qO- \"http://127.0.0.1:$${port:-8085}/healthz\" >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 volumes:
   n8n_data:
   health_state:
   soar_indexer_data:
   soar_flow_data:
+  str8_control_plane_data:

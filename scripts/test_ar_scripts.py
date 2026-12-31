@@ -13,7 +13,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 QUARANTINE_SCRIPT = REPO_ROOT / "scripts" / "quarantine-file"
 BLOCK_DOMAIN_SCRIPT = REPO_ROOT / "scripts" / "block-domain"
-CUSTOM_N8N_PATH = REPO_ROOT / "scripts" / "custom-n8n.py"
+CUSTOM_N8N_PATH = REPO_ROOT / "legacy" / "scripts" / "custom-n8n.py"
 
 
 def _load_custom_n8n():
