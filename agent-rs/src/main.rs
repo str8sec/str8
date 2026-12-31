@@ -17,6 +17,7 @@ mod process_chain;
 mod quarantine;
 mod scanner;
 mod sinkhole;
+mod static_detect;
 
 #[allow(unused_imports)]
 use canary::{build_canary_ransomware_payload, init_canaries, CANARY_BYTES, CANARY_NAME};
@@ -109,6 +110,10 @@ pub(crate) struct Args {
     /// File log phishing/proxy eksternal yang di-tail realtime (JSON event_type=phishing_url atau Squid access.log), dipisah koma.
     #[arg(long, value_delimiter = ',')]
     phishing_log: Option<Vec<String>>,
+
+    /// Path file JSON aturan deteksi statis lokal (opsional; fallback env SOAR_STATIC_RULES).
+    #[arg(long, default_value = "")]
+    static_rules: String,
 }
 
 #[tokio::main]
@@ -120,6 +125,19 @@ async fn main() -> Result<()> {
         .init();
 
     let mut args = Args::parse();
+    if args.static_rules.trim().is_empty() {
+        if let Ok(env_rules) = std::env::var("SOAR_STATIC_RULES") {
+            if !env_rules.trim().is_empty() {
+                args.static_rules = env_rules.trim().to_string();
+            }
+        }
+    }
+    if !args.static_rules.trim().is_empty() {
+        match static_detect::init_global_rules(&args.static_rules) {
+            Ok(n) => info!(path = %args.static_rules, rules = n, "aturan deteksi statis lokal dimuat"),
+            Err(e) => warn!(path = %args.static_rules, error = %e, "gagal memuat aturan deteksi statis lokal; lanjut dengan aturan bawaan"),
+        }
+    }
     if args.webhook_secret.is_empty() {
         args.webhook_secret = std::env::var("N8N_WEBHOOK_SECRET").unwrap_or_default();
     }
@@ -1015,6 +1033,7 @@ mod tests {
             scan_roots: None,
             process_chain_poll_secs: 5,
             phishing_log: None,
+            static_rules: "".to_string(),
         };
 
         let normal_payload = build_payload(&args, Path::new("/tmp/test.exe"), "abc123hash");
@@ -1097,6 +1116,7 @@ mod tests {
             scan_roots: None,
             process_chain_poll_secs: 5,
             phishing_log: None,
+            static_rules: "".to_string(),
         };
 
         let canary_payload = build_canary_ransomware_payload(&args, &canary_path, &tampered_hash);

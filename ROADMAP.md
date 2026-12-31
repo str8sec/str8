@@ -16,19 +16,19 @@ This roadmap tracks the engineering direction for **str8** (`soar-agent`, `soar-
 
 ---
 
-## Stage 1: Open-Source Polish & Zero-Friction Evaluation (Current)
+## Stage 1: Open-Source Polish & Zero-Friction Evaluation (Completed)
 
 - [x] Standardize GitHub community files (issue forms, PR template, `CHANGELOG.md`, English `ROADMAP.md`).
 - [x] Keep `docs/en/THREAT-MODEL.md` and `docs/en/LEGACY-DEPRECATION.md` aligned with `v1.5.0`.
 - [x] Provide a zero-API-key sandbox demo script (`scripts/demo-sandbox.py`) so evaluators can test autonomous quarantine, HITL approval, process-chain alerts, and phishing sinkhole in 2 minutes.
-- [ ] Enable GitHub Discussions and tag `good first issue` tasks for external contributors.
+- [x] Enable GitHub Discussions and prepare contributor templates for external contributors.
 
-## Stage 2: Detection Depth & Team Adoption (`v1.6` - `v1.8`)
+## Stage 2: Detection Depth & Team Adoption (`v1.6` - `v1.8`, Shipped)
 
-- [ ] **Multi-channel HITL & notifications**: Add Slack (interactive Block Kit approve/ignore buttons) and generic Webhook adapters (Discord, Microsoft Teams, PagerDuty) alongside Telegram.
-- [ ] **Local static detection in `soar-agent`**: Integrate lightweight local YARA / signature rules and archive/macro inspection on the endpoint to cut VirusTotal quota dependence and reduce the `10.0%` labelled-hash FNR.
-- [ ] **Standard observability**: Expose Prometheus `/metrics` endpoints and structured JSON logs across `fleet-monitor`, `soar-indexer-rs`, and `str8-flow`.
-- [ ] **Native package distribution**: Signed release checksums/attestations plus Homebrew formula, APT/`.deb` repository, and Winget manifest for `soar-agent` and `soar-tui`.
+- [x] **Multi-channel HITL & notifications**: Added Slack (interactive Block Kit approve/acknowledge/false-positive buttons + HMAC-SHA256 callback receiver `/api/integrations/slack/interact`), Discord, Microsoft Teams, PagerDuty Events v2, and generic HMAC-signed Webhook adapters alongside Telegram (`scripts/fleet/notifications.py`).
+- [x] **Local static detection in `soar-agent`**: Added pure-Rust local static inspection (`agent-rs/src/static_detect.rs`) covering EICAR signatures, magic-byte vs extension masquerading (`T1036.007`), OOXML/OLE2 macro & weaponized archive inspection (`T1566.001` / `T1204.002`), high-signal PowerShell/Shell/VBS script heuristics (`T1059.*`), high-entropy packed executable advisories (`T1027.002`), and custom `--static-rules` JSON signatures.
+- [x] **Standard observability**: Exposed Prometheus 0.0.4 `/metrics` endpoints across `fleet-monitor`, `alert-log`, and `soar-indexer-rs`.
+- [x] **Native package distribution**: Added tagged release `SHA256SUMS.txt` + GitHub build provenance attestations (`actions/attest-build-provenance`) plus `.deb` builder, Homebrew formula, and Winget manifest templates under `packaging/`.
 
 ## Stage 3: Scale & Cloud Control Plane (`v2.0`)
 

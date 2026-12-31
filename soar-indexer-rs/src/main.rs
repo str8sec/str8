@@ -65,11 +65,27 @@ struct Args {
     query_timeout_ms: u64,
 }
 
+#[derive(Default)]
+struct IndexerMetrics {
+    search_requests_total: AtomicU64,
+    search_errors_total: AtomicU64,
+    search_timeouts_total: AtomicU64,
+    search_duration_ms_sum: AtomicU64,
+    single_index_requests_total: AtomicU64,
+    bulk_requests_total: AtomicU64,
+    bulk_docs_indexed_total: AtomicU64,
+    bulk_errors_total: AtomicU64,
+    prune_requests_total: AtomicU64,
+    prune_deleted_docs_total: AtomicU64,
+}
+
 #[derive(Clone)]
 struct AppState {
     store: AlertStore,
     seq: Arc<AtomicU64>,
     retention_days: u64,
+    metrics: Arc<IndexerMetrics>,
+    started_at: std::time::Instant,
 }
 
 impl AppState {
@@ -105,6 +121,8 @@ pub fn build_router(store: AlertStore, auth_cfg: AuthConfig, retention_days: u64
         store,
         seq: Arc::new(AtomicU64::new(1)),
         retention_days,
+        metrics: Arc::new(IndexerMetrics::default()),
+        started_at: std::time::Instant::now(),
     };
 
     let bulk_routes = Router::new()
@@ -115,6 +133,7 @@ pub fn build_router(store: AlertStore, auth_cfg: AuthConfig, retention_days: u64
     let protected = Router::new()
         .route("/", get(cluster_banner))
         .route("/_cluster/health", get(cluster_health))
+        .route("/metrics", get(prometheus_metrics))
         .route("/_search", get(search_all_get).post(search_all_post))
         .route("/{index}/_search", get(search_index_get).post(search_index_post))
         .route("/{index}/_doc", post(index_doc_auto_id))
@@ -260,26 +279,106 @@ async fn search_index_post(
     execute_search(st, Some(index), body).await
 }
 
+async fn prometheus_metrics(State(st): State<AppState>) -> impl IntoResponse {
+    let store = st.store.clone();
+    let docs = tokio::task::spawn_blocking(move || store.count_docs())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or(0);
+    let m = &st.metrics;
+    let uptime_secs = st.started_at.elapsed().as_secs_f64();
+    let body = format!(
+        concat!(
+            "# HELP soar_indexer_uptime_seconds Indexer process uptime in seconds.\n",
+            "# TYPE soar_indexer_uptime_seconds gauge\n",
+            "soar_indexer_uptime_seconds {:.3}\n",
+            "# HELP soar_indexer_docs_total Total alert documents currently stored in SQLite FTS5.\n",
+            "# TYPE soar_indexer_docs_total gauge\n",
+            "soar_indexer_docs_total {}\n",
+            "# HELP soar_indexer_search_requests_total Total OpenSearch-compatible search requests.\n",
+            "# TYPE soar_indexer_search_requests_total counter\n",
+            "soar_indexer_search_requests_total {}\n",
+            "# HELP soar_indexer_search_errors_total Total failed search requests.\n",
+            "# TYPE soar_indexer_search_errors_total counter\n",
+            "soar_indexer_search_errors_total {}\n",
+            "# HELP soar_indexer_search_timeouts_total Total timed-out search requests.\n",
+            "# TYPE soar_indexer_search_timeouts_total counter\n",
+            "soar_indexer_search_timeouts_total {}\n",
+            "# HELP soar_indexer_search_duration_ms_sum Cumulative search query execution time in milliseconds.\n",
+            "# TYPE soar_indexer_search_duration_ms_sum counter\n",
+            "soar_indexer_search_duration_ms_sum {}\n",
+            "# HELP soar_indexer_single_index_requests_total Total single-document index requests.\n",
+            "# TYPE soar_indexer_single_index_requests_total counter\n",
+            "soar_indexer_single_index_requests_total {}\n",
+            "# HELP soar_indexer_bulk_requests_total Total NDJSON _bulk ingestion requests.\n",
+            "# TYPE soar_indexer_bulk_requests_total counter\n",
+            "soar_indexer_bulk_requests_total {}\n",
+            "# HELP soar_indexer_bulk_docs_indexed_total Total documents indexed via _bulk.\n",
+            "# TYPE soar_indexer_bulk_docs_indexed_total counter\n",
+            "soar_indexer_bulk_docs_indexed_total {}\n",
+            "# HELP soar_indexer_bulk_errors_total Total per-item or request errors during _bulk ingestion.\n",
+            "# TYPE soar_indexer_bulk_errors_total counter\n",
+            "soar_indexer_bulk_errors_total {}\n",
+            "# HELP soar_indexer_prune_requests_total Total retention prune invocations.\n",
+            "# TYPE soar_indexer_prune_requests_total counter\n",
+            "soar_indexer_prune_requests_total {}\n",
+            "# HELP soar_indexer_prune_deleted_docs_total Total historical documents deleted by retention pruning.\n",
+            "# TYPE soar_indexer_prune_deleted_docs_total counter\n",
+            "soar_indexer_prune_deleted_docs_total {}\n"
+        ),
+        uptime_secs,
+        docs,
+        m.search_requests_total.load(Ordering::Relaxed),
+        m.search_errors_total.load(Ordering::Relaxed),
+        m.search_timeouts_total.load(Ordering::Relaxed),
+        m.search_duration_ms_sum.load(Ordering::Relaxed),
+        m.single_index_requests_total.load(Ordering::Relaxed),
+        m.bulk_requests_total.load(Ordering::Relaxed),
+        m.bulk_docs_indexed_total.load(Ordering::Relaxed),
+        m.bulk_errors_total.load(Ordering::Relaxed),
+        m.prune_requests_total.load(Ordering::Relaxed),
+        m.prune_deleted_docs_total.load(Ordering::Relaxed),
+    );
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        body,
+    )
+}
+
 async fn execute_search(st: AppState, index_pat: Option<String>, body: Value) -> impl IntoResponse {
+    st.metrics.search_requests_total.fetch_add(1, Ordering::Relaxed);
+    let metrics = st.metrics.clone();
     let res = tokio::task::spawn_blocking(move || st.store.search(index_pat.as_deref(), &body)).await;
     match res {
-        Ok(Ok(outcome)) => (
-            StatusCode::OK,
-            Json(json!({
-                "took": outcome.took_ms,
-                "timed_out": false,
-                "_shards": { "total": 1, "successful": 1, "skipped": 0, "failed": 0 },
-                "hits": {
-                    "total": { "value": outcome.total_hits, "relation": "eq" },
-                    "max_score": Value::Null,
-                    "hits": outcome.hits,
-                },
-                "aggregations": outcome.aggregations,
-            })),
-        )
-            .into_response(),
+        Ok(Ok(outcome)) => {
+            metrics
+                .search_duration_ms_sum
+                .fetch_add(outcome.took_ms, Ordering::Relaxed);
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "took": outcome.took_ms,
+                    "timed_out": false,
+                    "_shards": { "total": 1, "successful": 1, "skipped": 0, "failed": 0 },
+                    "hits": {
+                        "total": { "value": outcome.total_hits, "relation": "eq" },
+                        "max_score": Value::Null,
+                        "hits": outcome.hits,
+                    },
+                    "aggregations": outcome.aggregations,
+                })),
+            )
+                .into_response()
+        }
         Ok(Err(e)) => {
+            metrics.search_errors_total.fetch_add(1, Ordering::Relaxed);
             if e.downcast_ref::<QueryTimeoutError>().is_some() {
+                metrics.search_timeouts_total.fetch_add(1, Ordering::Relaxed);
                 return (
                     StatusCode::GATEWAY_TIMEOUT,
                     Json(json!({
@@ -299,11 +398,14 @@ async fn execute_search(st: AppState, index_pat: Option<String>, body: Value) ->
             )
                 .into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string(), "status": 500 })),
-        )
-            .into_response(),
+        Err(e) => {
+            metrics.search_errors_total.fetch_add(1, Ordering::Relaxed);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string(), "status": 500 })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -325,6 +427,9 @@ async fn index_doc_with_id(
 }
 
 async fn index_doc_inner(st: AppState, index: String, doc_id: String, body: Value) -> impl IntoResponse {
+    st.metrics
+        .single_index_requests_total
+        .fetch_add(1, Ordering::Relaxed);
     let idx_clone = index.clone();
     let res = tokio::task::spawn_blocking(move || {
         st.store.index_doc(IngestDoc {
@@ -381,6 +486,7 @@ async fn bulk_with_index(
 
 async fn bulk_inner(st: AppState, default_index: Option<String>, raw: Bytes) -> impl IntoResponse {
     let started = std::time::Instant::now();
+    st.metrics.bulk_requests_total.fetch_add(1, Ordering::Relaxed);
     let text = match std::str::from_utf8(&raw) {
         Ok(t) => t,
         Err(e) => {
@@ -475,10 +581,13 @@ async fn bulk_inner(st: AppState, default_index: Option<String>, raw: Bytes) -> 
     }
 
     let store = st.store.clone();
+    let metrics = st.metrics.clone();
     let res = tokio::task::spawn_blocking(move || store.bulk_index(ops)).await;
     match res {
         Ok(Ok(outcomes)) => {
             let mut has_errors = false;
+            let mut indexed_ok: u64 = 0;
+            let mut item_errs: u64 = 0;
             let items: Vec<Value> = outcomes
                 .into_iter()
                 .map(|(act, result)| {
@@ -488,6 +597,7 @@ async fn bulk_inner(st: AppState, default_index: Option<String>, raw: Bytes) -> 
                     };
                     match result {
                         Ok((kind, idx, id)) => {
+                            indexed_ok += 1;
                             let st_code = match kind {
                                 WriteResultKind::Updated => 200,
                                 _ => 201,
@@ -502,6 +612,7 @@ async fn bulk_inner(st: AppState, default_index: Option<String>, raw: Bytes) -> 
                         }
                         Err((st_code, err)) => {
                             has_errors = true;
+                            item_errs += 1;
                             json!({
                                 act_key: { "status": st_code, "error": err }
                             })
@@ -509,6 +620,14 @@ async fn bulk_inner(st: AppState, default_index: Option<String>, raw: Bytes) -> 
                     }
                 })
                 .collect();
+            metrics
+                .bulk_docs_indexed_total
+                .fetch_add(indexed_ok, Ordering::Relaxed);
+            if item_errs > 0 {
+                metrics
+                    .bulk_errors_total
+                    .fetch_add(item_errs, Ordering::Relaxed);
+            }
             (
                 StatusCode::OK,
                 Json(json!({
@@ -519,16 +638,22 @@ async fn bulk_inner(st: AppState, default_index: Option<String>, raw: Bytes) -> 
             )
                 .into_response()
         }
-        Ok(Err(e)) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
-        )
-            .into_response(),
+        Ok(Err(e)) => {
+            metrics.bulk_errors_total.fetch_add(1, Ordering::Relaxed);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response()
+        }
+        Err(e) => {
+            metrics.bulk_errors_total.fetch_add(1, Ordering::Relaxed);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -565,14 +690,23 @@ async fn get_mitre_hits(State(st): State<AppState>, Query(q): Query<MitreQuery>)
 }
 
 async fn post_prune(State(st): State<AppState>) -> impl IntoResponse {
+    st.metrics
+        .prune_requests_total
+        .fetch_add(1, Ordering::Relaxed);
+    let metrics = st.metrics.clone();
     let days = st.retention_days;
     let res = tokio::task::spawn_blocking(move || st.store.prune_older_than_days(days)).await;
     match res {
-        Ok(Ok(deleted)) => (
-            StatusCode::OK,
-            Json(json!({ "deleted": deleted, "retention_days": days })),
-        )
-            .into_response(),
+        Ok(Ok(deleted)) => {
+            metrics
+                .prune_deleted_docs_total
+                .fetch_add(deleted as u64, Ordering::Relaxed);
+            (
+                StatusCode::OK,
+                Json(json!({ "deleted": deleted, "retention_days": days })),
+            )
+                .into_response()
+        }
         Ok(Err(e)) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": e.to_string() })),
@@ -1124,5 +1258,20 @@ mod tests {
         .await;
         assert_eq!(st_get_q, 200);
         assert_eq!(serde_json::from_str::<Value>(&body_get_q).unwrap()["hits"]["total"]["value"], 0);
+
+        let (st_metrics, body_metrics) = raw_http_request(
+            &addr,
+            "GET",
+            "/metrics",
+            Some(&tok),
+            "text/plain",
+            "",
+        )
+        .await;
+        assert_eq!(st_metrics, 200);
+        assert!(body_metrics.contains("soar_indexer_docs_total 1"));
+        assert!(body_metrics.contains("soar_indexer_search_requests_total 2"));
+        assert!(body_metrics.contains("soar_indexer_bulk_docs_indexed_total 1"));
+        assert!(body_metrics.contains("soar_indexer_bulk_errors_total 1"));
     }
 }
