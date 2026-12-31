@@ -82,6 +82,54 @@ export interface TelegramConfig {
   allowed_user_ids: string;
 }
 
+export type NotificationSeverity = 'INFO' | 'UNVERIFIED' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface SlackChannelConfig {
+  enabled: boolean;
+  webhook_url?: string;
+  has_webhook_url?: boolean;
+  clear_webhook_url?: boolean;
+  signing_secret?: string;
+  has_signing_secret?: boolean;
+  clear_signing_secret?: boolean;
+  min_severity: NotificationSeverity | string;
+  interactive_hitl: boolean;
+}
+
+export interface WebhookUrlChannelConfig {
+  enabled: boolean;
+  webhook_url?: string;
+  has_webhook_url?: boolean;
+  clear_webhook_url?: boolean;
+  min_severity: NotificationSeverity | string;
+}
+
+export interface PagerDutyChannelConfig {
+  enabled: boolean;
+  routing_key?: string;
+  has_routing_key?: boolean;
+  clear_routing_key?: boolean;
+  api_url: string;
+  min_severity: NotificationSeverity | string;
+}
+
+export interface GenericWebhookChannelConfig {
+  enabled: boolean;
+  url: string;
+  hmac_secret?: string;
+  has_hmac_secret?: boolean;
+  clear_hmac_secret?: boolean;
+  min_severity: NotificationSeverity | string;
+}
+
+export interface NotificationChannelsConfig {
+  slack: SlackChannelConfig;
+  discord: WebhookUrlChannelConfig;
+  teams: WebhookUrlChannelConfig;
+  pagerduty: PagerDutyChannelConfig;
+  webhook: GenericWebhookChannelConfig;
+}
+
 export interface AiProviderMeta {
   id: AiProviderId;
   label: string;
@@ -235,4 +283,36 @@ export const DEFAULT_TELEGRAM_CONFIG: TelegramConfig = {
   chat_id: '',
   allowed_chat_ids: '',
   allowed_user_ids: '',
+};
+
+export const DEFAULT_NOTIFICATIONS_CONFIG: NotificationChannelsConfig = {
+  slack: {
+    enabled: false,
+    webhook_url: '',
+    signing_secret: '',
+    min_severity: 'MEDIUM',
+    interactive_hitl: true,
+  },
+  discord: {
+    enabled: false,
+    webhook_url: '',
+    min_severity: 'MEDIUM',
+  },
+  teams: {
+    enabled: false,
+    webhook_url: '',
+    min_severity: 'MEDIUM',
+  },
+  pagerduty: {
+    enabled: false,
+    routing_key: '',
+    api_url: 'https://events.pagerduty.com/v2/enqueue',
+    min_severity: 'HIGH',
+  },
+  webhook: {
+    enabled: false,
+    url: '',
+    hmac_secret: '',
+    min_severity: 'MEDIUM',
+  },
 };
