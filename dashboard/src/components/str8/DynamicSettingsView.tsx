@@ -5,21 +5,24 @@ import { WuiIcon } from '../wui/WuiIcon';
 import {
   AI_PROVIDERS,
   DEFAULT_AI_CONFIG,
+  DEFAULT_NOTIFICATIONS_CONFIG,
   DEFAULT_TELEGRAM_CONFIG,
   DEFAULT_THREAT_INTEL_CONFIG,
   getProviderMeta,
   type AiConfig,
   type DiscoveredAiModel,
+  type NotificationChannelsConfig,
   type SavedAiKey,
   type TelegramConfig,
   type ThreatIntelConfig,
 } from '@/lib/aiConfig';
 import { WuiCallOut, WuiModal, WuiPageHeader, WuiPanel } from '../wui/WuiPrimitives';
 import { ProviderConfigFields } from './AiProviderFields';
+import { NotificationChannelsTab } from './NotificationChannelsTab';
 import { TelegramSettingsTab } from './TelegramSettingsTab';
 import { ThreatIntelSettingsTab } from './ThreatIntelSettingsTab';
 
-type DynamicSubTab = 'llm' | 'threat-intel' | 'telegram';
+type DynamicSubTab = 'llm' | 'threat-intel' | 'telegram' | 'channels';
 type SavedAiKeyPayload = SavedAiKey & { copy_from_slot?: 'primary' | 'fallback' };
 
 interface DynamicSettingsViewProps {
@@ -57,6 +60,18 @@ function mergeThreatIntelConfig(raw?: Partial<ThreatIntelConfig> | null): Threat
       ...DEFAULT_THREAT_INTEL_CONFIG.cache_ttl,
       ...(raw?.cache_ttl || {}),
     },
+  };
+}
+
+function mergeNotificationsConfig(
+  raw?: Partial<NotificationChannelsConfig> | null
+): NotificationChannelsConfig {
+  return {
+    slack: { ...DEFAULT_NOTIFICATIONS_CONFIG.slack, ...(raw?.slack || {}) },
+    discord: { ...DEFAULT_NOTIFICATIONS_CONFIG.discord, ...(raw?.discord || {}) },
+    teams: { ...DEFAULT_NOTIFICATIONS_CONFIG.teams, ...(raw?.teams || {}) },
+    pagerduty: { ...DEFAULT_NOTIFICATIONS_CONFIG.pagerduty, ...(raw?.pagerduty || {}) },
+    webhook: { ...DEFAULT_NOTIFICATIONS_CONFIG.webhook, ...(raw?.webhook || {}) },
   };
 }
 
@@ -106,6 +121,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
   const [aiConfig, setAiConfig] = useState<AiConfig>(DEFAULT_AI_CONFIG);
   const [tiConfig, setTiConfig] = useState<ThreatIntelConfig>(DEFAULT_THREAT_INTEL_CONFIG);
   const [tgConfig, setTgConfig] = useState<TelegramConfig>(DEFAULT_TELEGRAM_CONFIG);
+  const [notifConfig, setNotifConfig] = useState<NotificationChannelsConfig>(DEFAULT_NOTIFICATIONS_CONFIG);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [maxTokensDraft, setMaxTokensDraft] = useState<string | null>(null);
   const [deleteTargetSavedKey, setDeleteTargetSavedKey] = useState<SavedAiKey | null>(null);
@@ -196,6 +212,9 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           if (data.ai_config) setAiConfig({ ...DEFAULT_AI_CONFIG, ...data.ai_config });
           if (data.threat_intel_config) setTiConfig(mergeThreatIntelConfig(data.threat_intel_config));
           if (data.telegram_config) setTgConfig({ ...DEFAULT_TELEGRAM_CONFIG, ...data.telegram_config });
+          if (data.notification_channels_config) {
+            setNotifConfig(mergeNotificationsConfig(data.notification_channels_config));
+          }
         }
       } catch (err) {
         if (!ignore) {
@@ -718,6 +737,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           ai_config: normalizedAiConfig,
           threat_intel_config: tiConfig,
           telegram_config: tgConfig,
+          notification_channels_config: notifConfig,
         }),
       });
       const data = await res.json();
@@ -726,12 +746,15 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
         setSaving(false);
         return;
       }
-      setSuccessMsg('AI, threat intel and Telegram settings saved.');
+      setSuccessMsg('AI, threat intel, Telegram, and alert channel settings saved.');
       setHasUnsavedChanges(false);
       setTimeout(() => setSuccessMsg(null), 5000);
       if (data.settings?.ai_config) setAiConfig({ ...DEFAULT_AI_CONFIG, ...data.settings.ai_config });
       if (data.settings?.threat_intel_config) setTiConfig(mergeThreatIntelConfig(data.settings.threat_intel_config));
       if (data.settings?.telegram_config) setTgConfig({ ...DEFAULT_TELEGRAM_CONFIG, ...data.settings.telegram_config });
+      if (data.settings?.notification_channels_config) {
+        setNotifConfig(mergeNotificationsConfig(data.settings.notification_channels_config));
+      }
       onSaved?.();
     } catch (err) {
       setError(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
@@ -830,6 +853,7 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
             { id: 'llm', label: 'LLM Engine', icon: 'machineLearningApp' },
             { id: 'threat-intel', label: 'Threat Intel Feeds', icon: 'globe' },
             { id: 'telegram', label: 'Telegram HITL', icon: 'bell' },
+            { id: 'channels', label: 'Alert Channels', icon: 'securitySignalDetected' },
           ] as const
         ).map((tab) => {
           const active = activeSubTab === tab.id;
@@ -1585,6 +1609,18 @@ export function DynamicSettingsView({ userRole = 'viewer', onSaved }: DynamicSet
           onChange={(nextTg) => {
             if (readOnly) return;
             setTgConfig(nextTg);
+            setHasUnsavedChanges(true);
+          }}
+        />
+      )}
+
+      {activeSubTab === 'channels' && (
+        <NotificationChannelsTab
+          config={notifConfig}
+          readOnly={readOnly}
+          onChange={(nextNotif) => {
+            if (readOnly) return;
+            setNotifConfig(nextNotif);
             setHasUnsavedChanges(true);
           }}
         />
