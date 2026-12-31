@@ -192,26 +192,35 @@ pub(crate) async fn do_scan(
     let scan_path = path.to_string();
     let cursor_file = scan_cursor_path();
     let cursor = load_cursors(&cursor_file).remove(path);
-    let (files, total_bytes, truncated, next_cursor) = tokio::task::spawn_blocking(move || {
+    let (files, total_bytes, static_hits, truncated, next_cursor) = tokio::task::spawn_blocking(move || {
         let window = next_scan_window(Path::new(&scan_path), cursor.as_deref(), MAX_SCAN_FILES);
         let targets = window.targets;
         let mut files = Vec::with_capacity(targets.len());
         let mut total_bytes: u64 = 0;
+        let mut static_hits: usize = 0;
         for p in &targets {
             let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
             match sha256_cached(p) {
                 Ok(h) => {
                     total_bytes += size;
-                    files.push(serde_json::json!({
+                    let analysis = crate::static_detect::inspect_file_with_global_rules(p);
+                    let mut entry = serde_json::json!({
                         "path": p.to_string_lossy(),
                         "size": size,
                         "sha256": h,
-                    }));
+                    });
+                    if !analysis.is_clean() {
+                        static_hits += 1;
+                        entry["static_verdict"] = serde_json::json!(analysis.verdict);
+                        entry["static_score"] = serde_json::json!(analysis.score);
+                        entry["static_findings"] = serde_json::json!(analysis.findings);
+                    }
+                    files.push(entry);
                 }
                 Err(e) => warn!(path = %p.display(), error = %e, "scan: gagal hash, skip"),
             }
         }
-        (files, total_bytes, window.partial, window.next_cursor)
+        (files, total_bytes, static_hits, window.partial, window.next_cursor)
     })
     .await
     .map_err(|e| anyhow::anyhow!("scan task panic: {}", e))?;
@@ -224,6 +233,7 @@ pub(crate) async fn do_scan(
         "started": chrono::Utc::now().to_rfc3339(),
         "elapsed_ms": started.elapsed().as_millis() as u64,
         "scanned": n,
+        "static_hits": static_hits,
         "truncated": truncated,
         "total_bytes": total_bytes,
         "files": files,

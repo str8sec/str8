@@ -487,6 +487,51 @@ def stats():
     }
 
 
+def render_prometheus_metrics():
+    """Render alert-log and HITL decision metrics in Prometheus 0.0.4 text format."""
+    st = stats()
+    dec = st.get("decisions") or {}
+
+    def _esc(val):
+        return str(val or "").replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+    lines = [
+        "# HELP str8_alert_log_records_total Total outbound alert records stored in alert-log.",
+        "# TYPE str8_alert_log_records_total gauge",
+        f"str8_alert_log_records_total {int(st.get('total') or 0)}",
+        "# HELP str8_alert_log_records_by_severity Outbound alert records grouped by severity.",
+        "# TYPE str8_alert_log_records_by_severity gauge",
+    ]
+    for sev, cnt in sorted((st.get("by_severity") or {}).items()):
+        lines.append(f'str8_alert_log_records_by_severity{{severity="{_esc(sev)}"}} {int(cnt or 0)}')
+
+    lines.extend([
+        "# HELP str8_hitl_decisions_total Registered HITL decisions grouped by status.",
+        "# TYPE str8_hitl_decisions_total gauge",
+    ])
+    by_status = dec.get("by_status") or {}
+    for status_name in ("pending", "escalated", "resolved", "expired", "observed"):
+        lines.append(f'str8_hitl_decisions_total{{status="{status_name}"}} {int(by_status.get(status_name, 0) or 0)}')
+
+    lines.extend([
+        "# HELP str8_hitl_decisions_by_action Resolved HITL decisions grouped by analyst action.",
+        "# TYPE str8_hitl_decisions_by_action gauge",
+    ])
+    by_action = dec.get("by_action") or {}
+    for act in DECISION_ACTIONS:
+        lines.append(f'str8_hitl_decisions_by_action{{action="{act}"}} {int(by_action.get(act, 0) or 0)}')
+
+    mean_resp = dec.get("hitl_response_secs")
+    if mean_resp is not None:
+        lines.extend([
+            "# HELP str8_hitl_response_seconds_mean Mean HITL analyst response latency in seconds.",
+            "# TYPE str8_hitl_response_seconds_mean gauge",
+            f"str8_hitl_response_seconds_mean {float(mean_resp)}",
+        ])
+
+    return "\n".join(lines) + "\n"
+
+
 def _authorized(headers):
     if not LOG_TOKEN:
         return DEV_INSECURE
@@ -556,6 +601,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"count": len(items), "items": items})
         if u.path == "/stats":
             return self._json(stats())
+        if u.path == "/metrics":
+            body = render_prometheus_metrics().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if u.path == "/decision/pending":
             overdue = (q.get("overdue") or q.get("overdue_only") or ["0"])[0] in ("1", "true", "yes")
             include_all = (q.get("all") or ["0"])[0] in ("1", "true", "yes")
