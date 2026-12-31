@@ -25,7 +25,7 @@ Deleting or moving [`n8n-workflows/`](../../n8n-workflows/) out of the root tree
 
 ## Planned Separation & Sunset Phases
 
-1. **Phase 1 (Current, v1.2.x - v1.5.x)**:
+1. **Phase 1 (Current, v1.2.x - v1.6.x)**:
    - Default compose and self-host deployments (`docker-compose.yml`, `docker-compose.selfhost.yml`) run purely on the native Rust core (`str8-flow`, `soar-indexer`, `soar-tui`, `fleet-monitor`, `dashboard`).
    - Wazuh and n8n setup helpers (`deploy/n8n-setup.py`, `wazuh-docker/single-node/`) remain isolated behind manual invocation or opt-in profiles.
 2. **Phase 2 (Post-Evaluation / v2.0.0)**:

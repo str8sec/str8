@@ -7,7 +7,7 @@
 **Autonomous AI-Driven Security Orchestration, Automation, and Response Platform Built on Native Rust Core (`soar-agent` + `soar-indexer-rs` + `soar-flow`), Legacy Compatibility, and Human-in-the-Loop Governance**
 
 [![Status](https://img.shields.io/badge/status-active-success)](#)
-[![Release](https://img.shields.io/badge/release-v1.5.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v1.5.0)
+[![Release](https://img.shields.io/badge/release-v1.6.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v1.6.0)
 [![CI](https://github.com/str8sec/str8/actions/workflows/ci.yml/badge.svg)](https://github.com/str8sec/str8/actions/workflows/ci.yml)
 [![Architecture](https://img.shields.io/badge/architecture-Rust_Native_SOAR-006BB4)](#architecture)
 [![Orchestrator](https://img.shields.io/badge/str8--flow-Rust-000000?logo=rust&logoColor=white)](https://github.com/str8sec/str8-flow)
@@ -176,7 +176,7 @@ curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/i
 curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | sudo bash -s -- --domain str8.yourcompany.com
 ```
 
-To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. To pin a specific SemVer release instead of `latest`, pass `--version 1.5.0` (multi-arch `linux/amd64` and `linux/arm64`, with bundled Linux, Windows, and macOS endpoint binaries). Day-2 updates run with:
+To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` (or configure Slack Block Kit HITL, Discord, Microsoft Teams, PagerDuty, and signed webhooks in Dashboard **Settings -> Alert Channels**). To pin a specific SemVer release instead of `latest`, pass `--version 1.6.0` (multi-arch `linux/amd64` and `linux/arm64`, with bundled Linux, Windows, and macOS endpoint binaries, `SHA256SUMS.txt`, and GitHub build provenance attestations). Day-2 updates run with:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -276,7 +276,7 @@ English guides live in [`docs/en/`](docs/en/), while extended evaluation and eng
 | [`docs/en/DEPLOYMENT.md`](docs/en/DEPLOYMENT.md) | English | Server bootstrap, `.env` configuration, endpoint enrollment, and verification |
 | [`docs/en/THREAT-MODEL.md`](docs/en/THREAT-MODEL.md) | English | Threat model, user-space endpoint boundaries, and control plane trust model |
 | [`docs/en/LEGACY-DEPRECATION.md`](docs/en/LEGACY-DEPRECATION.md) | English | Deprecation timeline and separation policy for legacy n8n and Wazuh paths |
-| [`CHANGELOG.md`](CHANGELOG.md) | English | Release history from `v0.2.0` through `v1.5.0` |
+| [`CHANGELOG.md`](CHANGELOG.md) | English | Release history from `v0.2.0` through `v1.6.0` |
 | [`ROADMAP.md`](ROADMAP.md) | English | Shipped milestones and upcoming product roadmap (Stages 1-3) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | English | Contribution guidelines, GPL-2.0 terms, and local test suite commands |
 | [`docs/evaluasi/EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) | Indonesian | Quantitative evaluation methodology, MTTR, FP/FN, throughput, and LLM tests |

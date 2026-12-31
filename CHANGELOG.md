@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.6.0] - 2027-01-01
+
 ### Added
 - **Local static detection engine in `soar-agent`** (`agent-rs/src/static_detect.rs`): zero-dependency Rust endpoint inspection for EICAR signatures (`100020`), magic-byte vs extension masquerading (`100021`, `T1036.007`), OOXML/OLE2 macro and weaponized ZIP archive inspection (`100022`, `T1566.001`/`T1204.002`), PowerShell/Shell/VBS dropper heuristics (`100023`, `T1059.*`), packed executable entropy advisories (`100024`, `T1027.002`), and custom `--static-rules` (`SOAR_STATIC_RULES`) JSON signature rules (`docs/examples/static-rules.example.json`). Enriches both real-time FIM alerts and on-demand/scheduled scan reports.
 - **Multi-channel HITL and alert notifications** (`scripts/fleet/notifications.py`, `dashboard/src/components/str8/NotificationChannelsTab.tsx`): added Slack (Incoming Webhook + interactive Block Kit buttons + fail-closed HMAC-SHA256 `/api/integrations/slack/interact` callback receiver), Discord Embeds, Microsoft Teams Adaptive Cards, PagerDuty Events v2, and generic HMAC-signed Webhooks with SSRF protection, encrypted settings storage (`/api/settings/notifications`), test delivery (`/api/notifications/test`), fan-out dispatch (`/api/notifications/dispatch`), and an **Alert Channels** configuration tab in the Next.js WUI.
