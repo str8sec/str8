@@ -1574,11 +1574,12 @@ def _run_scan_enrichment_and_ai(aid, run_active_intel=True, run_ai=True, expecte
                     "prioritized_files_sample": top_candidates,
                 }
                 prompt = (
-                    "Analisis hasil On-demand File Scan endpoint SOAR berikut dan kembalikan HANYA JSON valid dengan schema:\n"
+                    "Analyze the on-demand file scan of this endpoint and return ONLY valid JSON with this schema. "
+                    "Write in English, unless the system instruction names another language:\n"
                     '{"verdict":"CLEAN|REVIEW|THREAT","risk_level":"LOW|MEDIUM|HIGH|CRITICAL",'
-                    '"summary":"ringkasan singkat 2-3 kalimat Bahasa Indonesia tanpa emoji atau em-dash",'
-                    '"highlights":["maks 4 poin temuan spesifik"],'
-                    '"recommendations":["maks 4 langkah mitigasi konkret untuk analis SOC"]}\n\n'
+                    '"summary":"short summary of 2-3 sentences without emoji or em dashes",'
+                    '"highlights":["at most 4 specific findings"],'
+                    '"recommendations":["at most 4 concrete response steps for the SOC analyst"]}\n\n'
                     f"DATA_SCAN:\n{json.dumps(prompt_payload, ensure_ascii=False)}"
                 )
                 prov = str(ai_cfg.get("provider") or "google").strip().lower()
@@ -1603,7 +1604,7 @@ def _run_scan_enrichment_and_ai(aid, run_active_intel=True, run_ai=True, expecte
                     temperature=ai_cfg.get("temperature", 0.3),
                     max_tokens=tok_limit,
                     system_instruction=ai_cfg.get("system_instruction")
-                    or "Kamu adalah analis SOC senior. Jawab hanya dalam format JSON valid berbahasa Indonesia yang ringkas dan akurat.",
+                    or "You are a senior SOC analyst. Reply only with valid, brief and accurate JSON.",
                     target="auto",
                     saved_key_id=ai_cfg.get("primary_saved_key_id"),
                 )

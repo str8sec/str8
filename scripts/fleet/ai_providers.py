@@ -17,7 +17,7 @@ DEFAULT_AI_CONFIG = {
     "temperature": 0.3,
     "max_tokens": 1500,
     "system_instruction": (
-        "You are a senior SOC analyst. Respond in formal Bahasa Indonesia. "
+        "You are a senior SOC analyst. Respond in clear, formal English. "
         "Write 2-3 concise sentences. Focus on immediate containment and severity."
     ),
     "api_key": "",
@@ -222,7 +222,7 @@ def invoke_ai_provider(
     cb = circuit_breaker
     prov = str(provider or "google").strip().lower()
     model_id = str(model_name or "").strip()
-    clean_prompt = prompt or "Uji inferensi model untuk triage keamanan SOAR"
+    clean_prompt = prompt or "Test prompt for SOC security triage"
     effective_key = (api_key or "").strip()
     if "•" in effective_key:
         effective_key = ""

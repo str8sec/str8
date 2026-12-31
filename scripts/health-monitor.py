@@ -265,14 +265,14 @@ def _fmt(transitions):
     up = [c for c, k, _ in transitions if k == "up"]
     lines = []
     if down:
-        lines.append("[ALERT] SOAR TERDEGRADASI (komponen berhenti sehat):")
+        lines.append("[ALERT] str8 DEGRADED (these components are no longer healthy):")
         lines += [f"- {c}" for c in down]
     if up:
         if lines:
             lines.append("")
-        lines.append("[OK] SOAR PULIH (komponen kembali sehat):")
+        lines.append("[OK] str8 RECOVERED (these components are healthy again):")
         lines += [f"- {c}" for c in up]
-    lines.append(f"\nWaktu: {now}")
+    lines.append(f"\nTime: {now}")
     return "\n".join(lines)
 
 
