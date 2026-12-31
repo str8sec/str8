@@ -11,6 +11,7 @@ use tracing::{error, info, warn};
 
 mod canary;
 mod comms;
+mod ebpf_sensor;
 mod fim;
 mod phishing;
 mod process_chain;
@@ -114,6 +115,14 @@ pub(crate) struct Args {
     /// Path file JSON aturan deteksi statis lokal (opsional; fallback env SOAR_STATIC_RULES).
     #[arg(long, default_value = "")]
     static_rules: String,
+
+    /// Aktifkan sensor Linux eBPF (aya) opsional untuk proses singkat, memfd_create, dan egress DNS (fallback env SOAR_EBPF_ENABLED=1).
+    #[arg(long, default_value_t = false)]
+    ebpf: bool,
+
+    /// Path object ELF eBPF terkompilasi (fallback env SOAR_EBPF_OBJECT).
+    #[arg(long, default_value = "")]
+    ebpf_object: String,
 }
 
 #[tokio::main]
@@ -137,6 +146,20 @@ async fn main() -> Result<()> {
             Ok(n) => info!(path = %args.static_rules, rules = n, "aturan deteksi statis lokal dimuat"),
             Err(e) => warn!(path = %args.static_rules, error = %e, "gagal memuat aturan deteksi statis lokal; lanjut dengan aturan bawaan"),
         }
+    }
+    if !args.ebpf {
+        if let Ok(raw) = std::env::var("SOAR_EBPF_ENABLED") {
+            let v = raw.trim().to_ascii_lowercase();
+            if matches!(v.as_str(), "1" | "true" | "yes") {
+                args.ebpf = true;
+            }
+        }
+    }
+    if args.ebpf_object.trim().is_empty() {
+        args.ebpf_object = std::env::var("SOAR_EBPF_OBJECT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| ebpf_sensor::DEFAULT_EBPF_OBJECT_PATH.to_string());
     }
     if args.webhook_secret.is_empty() {
         args.webhook_secret = std::env::var("N8N_WEBHOOK_SECRET").unwrap_or_default();
@@ -316,6 +339,8 @@ async fn main() -> Result<()> {
         .collect();
     let hb_os_detail = detect_os_detail();
     let hb_arch = std::env::consts::ARCH.to_string();
+    let ebpf_active = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hb_ebpf_active = ebpf_active.clone();
     tokio::spawn(async move {
         let poll_token = hb_poll_token;
         let client = reqwest::Client::builder()
@@ -357,6 +382,7 @@ async fn main() -> Result<()> {
                 "arch": hb_arch,
                 "ip": "",
                 "watch_paths": hb_watch_paths,
+                "ebpf_active": hb_ebpf_active.load(std::sync::atomic::Ordering::Relaxed),
                 "quarantined_files": quarantined_files,
                 "cpu_pct": (cpu_pct * 100.0).round() / 100.0,
                 "ram_gb": {
@@ -480,6 +506,19 @@ async fn main() -> Result<()> {
         args.agent_id.clone(),
         args.agent_name.clone(),
         args.process_chain_poll_secs,
+    );
+
+    // Sensor Linux eBPF opsional (aya, rule 110060..110062) dengan graceful fallback ke user-space.
+    ebpf_sensor::spawn_ebpf_sensor(
+        args.ebpf,
+        args.ebpf_object.clone(),
+        http.clone(),
+        args.webhook.clone(),
+        args.webhook_secret.clone(),
+        fleet_poll_token.clone(),
+        args.agent_id.clone(),
+        args.agent_name.clone(),
+        ebpf_active.clone(),
     );
 
     if let Some(ref raw_logs) = args.phishing_log {
@@ -1034,6 +1073,8 @@ mod tests {
             process_chain_poll_secs: 5,
             phishing_log: None,
             static_rules: "".to_string(),
+            ebpf: false,
+            ebpf_object: "".to_string(),
         };
 
         let normal_payload = build_payload(&args, Path::new("/tmp/test.exe"), "abc123hash");
@@ -1117,6 +1158,8 @@ mod tests {
             process_chain_poll_secs: 5,
             phishing_log: None,
             static_rules: "".to_string(),
+            ebpf: false,
+            ebpf_object: "".to_string(),
         };
 
         let canary_payload = build_canary_ransomware_payload(&args, &canary_path, &tampered_hash);
