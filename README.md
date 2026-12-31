@@ -276,6 +276,8 @@ English guides live in [`docs/en/`](docs/en/), while extended evaluation and eng
 | [`docs/en/DEPLOYMENT.md`](docs/en/DEPLOYMENT.md) | English | Server bootstrap, `.env` configuration, endpoint enrollment, and verification |
 | [`docs/en/THREAT-MODEL.md`](docs/en/THREAT-MODEL.md) | English | Threat model, user-space endpoint boundaries, and control plane trust model |
 | [`docs/en/LEGACY-DEPRECATION.md`](docs/en/LEGACY-DEPRECATION.md) | English | Deprecation timeline and separation policy for legacy n8n and Wazuh paths |
+| [`CHANGELOG.md`](CHANGELOG.md) | English | Release history from `v0.2.0` through `v1.5.0` |
+| [`ROADMAP.md`](ROADMAP.md) | English | Shipped milestones and upcoming product roadmap (Stages 1-3) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | English | Contribution guidelines, GPL-2.0 terms, and local test suite commands |
 | [`docs/evaluasi/EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) | Indonesian | Quantitative evaluation methodology, MTTR, FP/FN, throughput, and LLM tests |
 | [`docs/ilmiah/N8N-VS-SHUFFLE.md`](docs/ilmiah/N8N-VS-SHUFFLE.md) | Indonesian | Empirical scoring and trade-off analysis between n8n and Shuffle |
@@ -316,6 +318,20 @@ str8/
 ---
 
 ## Local Verification & Tests
+
+### Zero-Key Sandbox Demo (2-Minute Evaluation)
+
+Test the Web UI, Quarantine Vault, MITRE ATT&CK matrix, and HITL approval queue immediately on a fresh self-host stack without configuring VirusTotal, Telegram, or LLM API keys:
+
+```bash
+# Preview the synthetic payloads offline
+python3 scripts/demo-sandbox.py --dry-run
+
+# Seed 2 sandbox endpoints + 4 scenarios (EICAR quarantine, unknown .elf HITL, LOLBin chain, phishing sinkhole)
+python3 scripts/demo-sandbox.py --env-file .env
+```
+
+### Automated Test Suites
 
 ```bash
 # Dashboard unit tests (49/49), ESLint, TypeScript check, and Next.js production build
