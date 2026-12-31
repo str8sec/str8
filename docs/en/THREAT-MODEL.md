@@ -64,8 +64,8 @@ This document defines the security model, trust boundaries, adversary assumption
 - **Mechanism**: On Linux/macOS, `soar-agent` runs as a system service (`systemd` / `launchd`) with token files mode `0600` and quarantine directories mode `0700` (`chmod 0000` on quarantined files). On Windows, it runs as `SYSTEM` Scheduled Task with NTFS ACL restrictions (`icacls`).
 - **Limitations**:
   - **Local Root / SYSTEM Adversary**: An attacker who already holds `root` (Linux/macOS) or `SYSTEM` / local Administrator (Windows) can stop the service, modify the binary, clear `event-spool.jsonl`, or reverse quarantine permissions.
-  - **Memory-Only / Fileless Execution**: `soar-agent` monitors filesystem events (`notify`), canary decoy files (`.soar-canary.docx`), USB mounts, and Sysmon Event ID 1 (`process_chain.rs` on Windows). Purely in-memory shellcode injection (`CreateRemoteThread` / `ptrace`) without process creation or disk staging is outside user-space FIM visibility.
-  - **Linux Process-Chain Coverage**: Native Sysmon Event ID 1 parsing in `process_chain.rs` targets Windows Sysmon (`Microsoft-Windows-Sysmon/Operational`); Linux process-chain telemetry requires external Sysmon for Linux or `auditd` forwarding.
+  - **Memory-Only / Fileless Execution**: `soar-agent` monitors filesystem events (`notify`), canary decoy files (`.soar-canary.docx`), USB mounts, Windows Sysmon Event ID 1 (`process_chain.rs`), and Linux `/proc` process deltas (`110051..110055`). Purely in-memory shellcode injection (`CreateRemoteThread` / `ptrace`) without process creation or disk staging is outside user-space FIM visibility.
+  - **Linux Process-Chain Coverage**: Native Linux `/proc` delta scanning in `process_chain.rs` detects reverse shells, pipe-to-shell chains, cron staging, and `/dev/shm` execution (`110051..110055`) without kernel modules. Very short-lived processes that spawn and exit between polling intervals can be missed; pair with `auditd` or Sysmon for Linux when sub-second process auditing is required.
 - **Mitigations**:
   - Canary decoy files provide rapid early warning (`rule 100004`, CRITICAL) on mass file encryption or deletion (`EventKind::Remove`).
   - Failed webhook transmissions are spooled locally (`event-spool.jsonl`, bounded to 200 items) and replayed automatically once connectivity returns.
@@ -79,6 +79,7 @@ This document defines the security model, trust boundaries, adversary assumption
 - **Two Auth Modes**:
   1. **Local Account + TOTP MFA**: PBKDF2-SHA256 (`600,000` iterations) password hashing, RFC 6238 TOTP MFA with encrypted secrets and one-time recovery codes, HMAC-SHA256 session cookies bound to `token_version` and `active=1` revalidation.
   2. **Cloudflare Access SSO**: Verifies RS256 JWT signatures against the team JWKS endpoint and audience (`CF_ACCESS_AUD`), rejecting spoofed `cf-access-authenticated-user-email` headers when unverified.
+  3. **Optional Cloud SSO Handoff (`/api/auth/cloud-handoff`)**: Fail-closed (returns HTTP `404` when `STR8_CLOUD_HANDOFF_SECRET` is unset). When enabled for managed tenants (`str8-cloud`), validates short-lived HMAC-SHA256 handoff tokens (`<= 120 s` TTL), host binding, clock skew, and single-use `jti` replay protection before issuing a standard session cookie.
 - **First-Run Web Setup (`/api/auth/setup`)**:
   - Enabled only when `FLEET_WEB_FIRST_RUN_SETUP=true` AND `SELECT count(*) FROM users == 0`.
   - Uses SQLite `BEGIN IMMEDIATE` to prevent race conditions during initial admin creation; permanently returns `409 Conflict` as soon as the first admin exists.
