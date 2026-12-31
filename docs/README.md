@@ -24,6 +24,7 @@ docs/
 | `FLOW.md` | Alur (sequence) deteksi → respons |
 | `KONSEP-MITIGASI.md` | Konsep mitigasi / Active Response |
 | `VS-ANTIVIRUS.md` | Bedanya SOAR ini vs antivirus |
+| `ROADMAP-HISTORIS-TA.md` | Arsip log rekayasa & riset historis (2026-07 s.d. 2026-12) |
 
 ## evaluasi/
 | Dokumen | Isi |
