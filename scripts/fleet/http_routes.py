@@ -13,6 +13,8 @@ import uuid
 
 from . import enrollment as _fleet_enroll
 from . import locks as _fleet_locks
+from . import metrics as _fleet_metrics
+from . import notifications as _fleet_notif
 from . import scan_enrichment as _fleet_scan
 from . import security as _fleet_sec
 from . import soc_ops as _fleet_soc
@@ -68,6 +70,23 @@ def handle_get(h, parsed, fm):
         return
     if path == "/healthz":
         h._json(200, {"status": "ok"})
+        return
+    if path == "/metrics":
+        public_loopback = (
+            os.environ.get("FLEET_METRICS_PUBLIC", "").strip().lower() in ("1", "true", "yes")
+            and h.client_address[0] in ("127.0.0.1", "::1")
+        )
+        if not public_loopback:
+            ok, _ = h._require_command_or_scope("read:fleet")
+            if not ok:
+                return
+        body = _fleet_metrics.render_prometheus_metrics(fm).encode("utf-8")
+        h.send_response(200)
+        h.send_header("Content-Type", _fleet_metrics.PROMETHEUS_CONTENT_TYPE)
+        h.send_header("Cache-Control", "no-store")
+        h.send_header("Content-Length", str(len(body)))
+        h.end_headers()
+        h.wfile.write(body)
         return
     if path == "/api/fleet":
         ok, _ = h._require_command_or_scope("read:fleet")
@@ -531,13 +550,18 @@ def handle_post(h, parsed, fm):
         _post_enroll(h, parsed, fm)
     elif path in (
         "/api/settings/threat-intel",
+        "/api/settings/notifications",
         "/api/settings/ai/test",
         "/api/settings/ai/models",
         "/api/settings/telegram/test",
+        "/api/notifications/test",
+        "/api/notifications/dispatch",
         "/api/investigations",
         "/api/investigations/delete",
     ):
         _post_settings_and_investigations(h, path, fm)
+    elif path == "/api/integrations/slack/interact":
+        _post_slack_interact(h, fm)
     elif path == "/api/commands":
         _post_commands_queue(h, fm)
     elif path == "/api/commands/ack":
@@ -1585,8 +1609,82 @@ def _post_settings_and_investigations(h, path, fm):
             h._json(400, {"error": str(e)})
         return
 
+    if path == "/api/notifications/dispatch":
+        valid_key, key_info = fm._verify_api_key(h.headers, "write:actions")
+        if not valid_key and not fm._bearer_matches(h.headers, fm.FLEET_COMMAND_TOKEN):
+            h._unauthorized()
+            return
+        data, err = h._read_json(max_bytes=65536)
+        if err:
+            return
+        try:
+            alert = data.get("alert") if isinstance(data.get("alert"), dict) else data
+            channels = data.get("channels") if isinstance(data.get("channels"), list) else None
+            cfg = fm._resolve_runtime_notifications_config()
+            res = _fleet_notif.dispatch_alert(cfg, alert, channels=channels)
+            h._json(200, res)
+        except Exception as e:
+            h._json(400, {"error": str(e)})
+        return
+
     if not fm._bearer_matches(h.headers, fm.FLEET_COMMAND_TOKEN):
         h._unauthorized()
+        return
+
+    if path == "/api/settings/notifications":
+        data, err = h._read_json(max_bytes=65536)
+        if err:
+            return
+        try:
+            updated_by = str(data.get("updated_by", "admin")).strip()
+            wrapped = (
+                data
+                if "notification_channels_config" in data or "notifications" in data
+                else {"notification_channels_config": data}
+            )
+            res = fm._update_system_settings(wrapped, updated_by)
+            fm._record_audit(
+                "settings.update",
+                target="notification_channels",
+                detail={"channels": [c for c in _fleet_notif.SUPPORTED_CHANNELS if c in (wrapped.get("notification_channels_config") or wrapped.get("notifications") or {})]},
+                actor=updated_by,
+                role="admin",
+                ip=h.client_address[0],
+            )
+            h._json(200, {"success": True, "notification_channels_config": res.get("notification_channels_config")})
+        except Exception as e:
+            h._json(400, {"error": str(e)})
+        return
+
+    if path == "/api/notifications/test":
+        data, err = h._read_json(max_bytes=32768)
+        if err:
+            return
+        try:
+            ch = str(data.get("channel") or "").strip().lower()
+            runtime_cfg = fm._resolve_runtime_notifications_config()
+            ch_cfg = dict(runtime_cfg.get(ch) or {})
+            override = data.get("config")
+            if isinstance(override, dict):
+                for k, v in override.items():
+                    if isinstance(v, str) and "•" in v:
+                        continue
+                    if v is not None:
+                        ch_cfg[k] = v
+            sample_alert = data.get("alert") if isinstance(data.get("alert"), dict) else {
+                "title": "str8 Notification Channel Verification",
+                "severity": "MEDIUM",
+                "agent_id": "000",
+                "agent_name": "str8-control-plane",
+                "target": "/verification/test-alert",
+                "status": "test",
+                "summary": "Connectivity test triggered from str8 control plane.",
+                "hitl": False,
+            }
+            res = _fleet_notif.send_channel_alert(ch, ch_cfg, sample_alert)
+            h._json(200, {"success": bool(res.get("ok")), **res})
+        except Exception as e:
+            h._json(400, {"error": str(e)})
         return
 
     if path == "/api/settings/threat-intel":
@@ -1838,6 +1936,73 @@ def _post_triage(h, fm):
         h._json(500, {"error": str(e)})
 
 
+def _execute_hitl_resolution(fm, payload, client_ip, audit_action="hitl.resolve"):
+    actor = str(payload.get("by") or "dashboard-analyst").strip() or "dashboard-analyst"
+    code, resolved = _fleet_soc.resolve_hitl_decision(payload)
+    ar_dispatched = None
+    if code == 200 and isinstance(resolved, dict) and resolved.get("ok") and not resolved.get("duplicate"):
+        r_action = str(resolved.get("action") or payload["action"]).lower()
+        raw_aid = str(resolved.get("agent_id") or payload["agent_id"]).strip()
+        r_aid = raw_aid.zfill(3) if raw_aid.isdigit() else raw_aid
+        r_path = str(resolved.get("filepath") or "").strip()
+        r_hash = str(resolved.get("hash") or payload["hash"]).strip().lower()
+        if r_action in ("quarantine", "sinkhole") and r_aid and r_path:
+            cmd_target = _extract_sinkhole_domain(r_path) if r_action == "sinkhole" else r_path
+            with _fleet_locks.STATE_LOCK:
+                is_rust = r_aid in fm.FLEET_AGENT_POLL_TOKENS
+            if is_rust and cmd_target:
+                try:
+                    cmd_obj = fm._validate_command(
+                        {"agent_id": r_aid, "action": r_action, "target": cmd_target, "by": f"hitl:{actor}"}
+                    )
+                    now_iso = datetime.now(fm.WITA).isoformat()
+                    with _fleet_locks.COMMANDS_LOCK:
+                        persisted = _fleet_soc.persist_queued_command(
+                            fm._db, {**cmd_obj, "ts": now_iso}, now_iso=now_iso
+                        )
+                        q = fm.COMMANDS.setdefault(r_aid, [])
+                        q.append(persisted)
+                        del q[:-fm.COMMANDS_MAX]
+                    ar_dispatched = {
+                        "channel": "rust_command_queue",
+                        "command_id": persisted["id"],
+                        "agent_id": r_aid,
+                        "action": r_action,
+                        "target": cmd_target,
+                    }
+                except Exception as cmd_exc:
+                    ar_dispatched = {"channel": "rust_command_queue", "error": str(cmd_exc)}
+        triage_st = (
+            "contained"
+            if r_action in ("quarantine", "sinkhole")
+            else "false_positive"
+            if r_action == "false_positive"
+            else "investigating"
+        )
+        if r_aid or r_hash:
+            try:
+                _fleet_soc.sync_decision_triage(
+                    fm._db,
+                    agent_id=r_aid,
+                    event_hash=r_hash,
+                    target=r_path,
+                    triage_status=triage_st,
+                    note=payload.get("note") or f"HITL resolved: {r_action}",
+                    updated_by=actor,
+                    force_upsert=True,
+                )
+            except Exception as triage_exc:
+                print(f"hitl resolve triage sync error: {triage_exc}", flush=True)
+        fm._record_audit(
+            audit_action,
+            target=f"{r_aid}:{r_hash[:16]}",
+            detail={"action": r_action, "filepath": r_path, "ar_dispatched": ar_dispatched},
+            actor=actor,
+            ip=client_ip,
+        )
+    return code, resolved, ar_dispatched
+
+
 def _post_hitl_resolve(h, fm):
     valid_key, key_info = fm._verify_api_key(h.headers, "write:actions")
     if not valid_key and not fm._bearer_matches(h.headers, fm.FLEET_COMMAND_TOKEN):
@@ -1861,71 +2026,78 @@ def _post_hitl_resolve(h, fm):
             "note": str(data.get("note") or "").strip()[:512],
             "dst": True,
         }
-        code, resolved = _fleet_soc.resolve_hitl_decision(payload)
-        ar_dispatched = None
-        if code == 200 and isinstance(resolved, dict) and resolved.get("ok") and not resolved.get("duplicate"):
-            r_action = str(resolved.get("action") or payload["action"]).lower()
-            raw_aid = str(resolved.get("agent_id") or payload["agent_id"]).strip()
-            r_aid = raw_aid.zfill(3) if raw_aid.isdigit() else raw_aid
-            r_path = str(resolved.get("filepath") or "").strip()
-            r_hash = str(resolved.get("hash") or payload["hash"]).strip().lower()
-            if r_action in ("quarantine", "sinkhole") and r_aid and r_path:
-                cmd_target = _extract_sinkhole_domain(r_path) if r_action == "sinkhole" else r_path
-                with _fleet_locks.STATE_LOCK:
-                    is_rust = r_aid in fm.FLEET_AGENT_POLL_TOKENS
-                if is_rust and cmd_target:
-                    try:
-                        cmd_obj = fm._validate_command(
-                            {"agent_id": r_aid, "action": r_action, "target": cmd_target, "by": f"hitl:{actor}"}
-                        )
-                        now_iso = datetime.now(fm.WITA).isoformat()
-                        with _fleet_locks.COMMANDS_LOCK:
-                            persisted = _fleet_soc.persist_queued_command(
-                                fm._db, {**cmd_obj, "ts": now_iso}, now_iso=now_iso
-                            )
-                            q = fm.COMMANDS.setdefault(r_aid, [])
-                            q.append(persisted)
-                            del q[:-fm.COMMANDS_MAX]
-                        ar_dispatched = {
-                            "channel": "rust_command_queue",
-                            "command_id": persisted["id"],
-                            "agent_id": r_aid,
-                            "action": r_action,
-                            "target": cmd_target,
-                        }
-                    except Exception as cmd_exc:
-                        ar_dispatched = {"channel": "rust_command_queue", "error": str(cmd_exc)}
-            triage_st = (
-                "contained"
-                if r_action in ("quarantine", "sinkhole")
-                else "false_positive"
-                if r_action == "false_positive"
-                else "investigating"
-            )
-            if r_aid or r_hash:
-                try:
-                    _fleet_soc.sync_decision_triage(
-                        fm._db,
-                        agent_id=r_aid,
-                        event_hash=r_hash,
-                        target=r_path,
-                        triage_status=triage_st,
-                        note=payload["note"] or f"HITL resolved: {r_action}",
-                        updated_by=actor,
-                        force_upsert=True,
-                    )
-                except Exception as triage_exc:
-                    print(f"hitl resolve triage sync error: {triage_exc}", flush=True)
-            fm._record_audit(
-                "hitl.resolve",
-                target=f"{r_aid}:{r_hash[:16]}",
-                detail={"action": r_action, "filepath": r_path, "ar_dispatched": ar_dispatched},
-                actor=actor,
-                ip=h.client_address[0],
-            )
+        code, resolved, ar_dispatched = _execute_hitl_resolution(
+            fm, payload, h.client_address[0], audit_action="hitl.resolve"
+        )
         h._json(code, {"ok": code == 200, "resolved": resolved, "ar_dispatched": ar_dispatched})
     except Exception as e:
         h._json(400, {"error": str(e)})
+
+
+def _post_slack_interact(h, fm):
+    """Receive Slack interactive Block Kit HITL callbacks with fail-closed HMAC-SHA256 verification."""
+    try:
+        raw_len = int(h.headers.get("Content-Length", "0"))
+    except ValueError:
+        h._json(400, {"error": "invalid Content-Length"})
+        return
+    if raw_len < 0:
+        h._json(400, {"error": "invalid Content-Length"})
+        return
+    if raw_len > 65536:
+        h._json(413, {"error": "payload too large"})
+        return
+    raw_body = h.rfile.read(raw_len) if raw_len else b""
+
+    notif_cfg = fm._resolve_runtime_notifications_config()
+    signing_secret = str((notif_cfg.get("slack") or {}).get("signing_secret") or "").strip()
+    ok_sig, sig_err = _fleet_notif.verify_slack_signature(
+        raw_body,
+        h.headers.get("X-Slack-Request-Timestamp", ""),
+        h.headers.get("X-Slack-Signature", ""),
+        signing_secret,
+    )
+    if not ok_sig:
+        h._json(401, {"error": sig_err or "unauthorized"})
+        return
+
+    try:
+        interaction = _fleet_notif.parse_slack_interaction(raw_body)
+        payload = {
+            "did": interaction["did"],
+            "hash": interaction["hash"],
+            "agent_id": interaction["agent_id"],
+            "action": interaction["action"],
+            "by": interaction["by"],
+            "note": f"Resolved via Slack interactive HITL ({interaction['by']})",
+            "dst": True,
+        }
+        code, resolved, ar_dispatched = _execute_hitl_resolution(
+            fm, payload, h.client_address[0], audit_action="hitl.resolve.slack"
+        )
+        if code != 200 or not isinstance(resolved, dict) or not resolved.get("ok"):
+            err_msg = (resolved or {}).get("error") if isinstance(resolved, dict) else "HITL resolution failed"
+            h._json(
+                200,
+                {
+                    "response_type": "ephemeral",
+                    "replace_original": False,
+                    "text": f"str8 HITL error: {err_msg}",
+                },
+            )
+            return
+        resp_body = _fleet_notif.build_slack_resolution_response(
+            action=str(resolved.get("action") or interaction["action"]),
+            actor=interaction["by"],
+            target=str(resolved.get("filepath") or ""),
+            duplicate=bool(resolved.get("duplicate")),
+            ar_dispatched=ar_dispatched,
+        )
+        h._json(200, resp_body)
+    except ValueError as ve:
+        h._json(400, {"error": str(ve)})
+    except Exception as e:
+        h._json(500, {"error": str(e)})
 
 
 def _post_agent_webhook_relay(h, path, fm):

@@ -51,6 +51,7 @@ from fleet import http_routes as _fleet_routes  # noqa: E402
 from fleet import indexer as _fleet_indexer  # noqa: E402
 from fleet import installers as _fleet_installers  # noqa: E402
 from fleet import locks as _fleet_locks  # noqa: E402
+from fleet import notifications as _fleet_notif  # noqa: E402
 from fleet import scan_enrichment as _fleet_scan  # noqa: E402
 from fleet import security as _fleet_sec  # noqa: E402
 from fleet import settings_store as _fleet_settings  # noqa: E402
@@ -59,6 +60,7 @@ from fleet import totp as _fleet_totp  # noqa: E402
 from fleet import users_cf as _fleet_users  # noqa: E402
 
 AI_CIRCUIT_BREAKER = _fleet_sec.AiCircuitBreaker()
+SERVER_START_TIME = time.time()
 _STATE_LAST_SAVE = 0.0
 _STATE_SAVE_MIN_INTERVAL = 5.0
 _API_KEY_LAST_TOUCH = {}
@@ -2044,6 +2046,10 @@ def _mask_secret(val):
 
 def _resolve_runtime_telegram_config():
     return _fleet_settings.resolve_runtime_telegram_config(_db)
+
+
+def _resolve_runtime_notifications_config():
+    return _fleet_settings.resolve_runtime_notifications_config(_db)
 
 
 def _test_telegram_connection(bot_token="", chat_id="", send_test_message=True):

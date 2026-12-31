@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 
 from . import ai_providers as _fleet_ai
+from . import notifications as _fleet_notif
 from . import security as _fleet_sec
 
 WITA = timezone(timedelta(hours=8))
@@ -82,6 +83,12 @@ def init_default_settings(conn, default_ai_config=_fleet_ai.DEFAULT_AI_CONFIG, d
                 "INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
                 ("telegram_config", json.dumps(DEFAULT_TELEGRAM_CONFIG), now_iso, "system_init"),
             )
+        row_notif = conn.execute("SELECT key FROM system_settings WHERE key = 'notification_channels_config'").fetchone()
+        if not row_notif:
+            conn.execute(
+                "INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+                ("notification_channels_config", json.dumps(_fleet_notif.DEFAULT_NOTIFICATIONS_CONFIG), now_iso, "system_init"),
+            )
     except Exception as e:
         print(f"init_default_settings error: {e}", flush=True)
 
@@ -106,6 +113,19 @@ def transform_settings_secrets(key, value, fn):
     elif key == "telegram_config":
         if copied.get("bot_token"):
             copied["bot_token"] = fn(copied["bot_token"])
+    elif key == "notification_channels_config":
+        for ch, secret_fields in (
+            ("slack", ("webhook_url", "signing_secret")),
+            ("discord", ("webhook_url",)),
+            ("teams", ("webhook_url",)),
+            ("pagerduty", ("routing_key",)),
+            ("webhook", ("hmac_secret",)),
+        ):
+            ch_obj = copied.get(ch)
+            if isinstance(ch_obj, dict):
+                for sf in secret_fields:
+                    if ch_obj.get(sf):
+                        ch_obj[sf] = fn(ch_obj[sf])
     return copied
 
 
@@ -212,11 +232,40 @@ def get_masked_settings(db_fn, default_ai_config=_fleet_ai.DEFAULT_AI_CONFIG, de
         "allowed_user_ids": tg.get("allowed_user_ids") or "",
     }
 
+    notif_safe = mask_notifications_config(resolve_runtime_notifications_config(db_fn))
+
     return {
         "ai_config": ai_safe,
         "threat_intel_config": ti_safe,
         "telegram_config": tg_safe,
+        "notification_channels_config": notif_safe,
     }
+
+
+def resolve_runtime_notifications_config(db_fn):
+    stored = get_system_setting(db_fn, "notification_channels_config", _fleet_notif.DEFAULT_NOTIFICATIONS_CONFIG)
+    return _fleet_notif.resolve_runtime_notifications_config(stored)
+
+
+def mask_notifications_config(cfg):
+    safe = _fleet_notif.merge_notifications_defaults(cfg)
+    for ch, secret_fields in (
+        ("slack", ("webhook_url", "signing_secret")),
+        ("discord", ("webhook_url",)),
+        ("teams", ("webhook_url",)),
+        ("pagerduty", ("routing_key",)),
+        ("webhook", ("hmac_secret",)),
+    ):
+        ch_obj = safe.get(ch)
+        if not isinstance(ch_obj, dict):
+            continue
+        for sf in secret_fields:
+            raw_val = str(ch_obj.get(sf) or "").strip()
+            masked = mask_secret(raw_val)
+            ch_obj[f"has_{sf}"] = bool(raw_val)
+            ch_obj[f"{sf}_masked"] = masked
+            ch_obj[sf] = masked
+    return safe
 
 
 def resolve_runtime_telegram_config(db_fn):
@@ -417,6 +466,40 @@ def update_system_settings(
             if fld in new_tg:
                 curr_tg[fld] = str(new_tg[fld] or "").strip()[:300]
         set_system_setting(db_fn, "telegram_config", curr_tg, updated_by)
+
+    raw_notif = payload.get("notification_channels_config") or payload.get("notifications")
+    if isinstance(raw_notif, dict):
+        curr_notif = _fleet_notif.merge_notifications_defaults(
+            get_system_setting(db_fn, "notification_channels_config", _fleet_notif.DEFAULT_NOTIFICATIONS_CONFIG)
+        )
+        secret_map = {
+            "slack": ("webhook_url", "signing_secret"),
+            "discord": ("webhook_url",),
+            "teams": ("webhook_url",),
+            "pagerduty": ("routing_key",),
+            "webhook": ("hmac_secret",),
+        }
+        for ch in _fleet_notif.SUPPORTED_CHANNELS:
+            new_ch = raw_notif.get(ch)
+            if not isinstance(new_ch, dict):
+                continue
+            dst = curr_notif[ch]
+            if "enabled" in new_ch:
+                dst["enabled"] = bool(new_ch["enabled"])
+            if "min_severity" in new_ch:
+                dst["min_severity"] = _fleet_notif.normalize_severity(new_ch["min_severity"], dst["min_severity"])
+            if ch == "slack" and "interactive_hitl" in new_ch:
+                dst["interactive_hitl"] = bool(new_ch["interactive_hitl"])
+            if ch == "pagerduty" and "api_url" in new_ch and new_ch["api_url"]:
+                dst["api_url"] = str(new_ch["api_url"]).strip()[:512]
+            if ch == "webhook" and "url" in new_ch:
+                dst["url"] = str(new_ch["url"] or "").strip()[:512]
+            for sf in secret_map.get(ch, ()):
+                if new_ch.get(f"clear_{sf}"):
+                    dst[sf] = ""
+                elif sf in new_ch and new_ch[sf] and "•" not in str(new_ch[sf]):
+                    dst[sf] = str(new_ch[sf]).strip()[:1024]
+        set_system_setting(db_fn, "notification_channels_config", curr_notif, updated_by)
 
     return get_masked_settings(
         db_fn,
