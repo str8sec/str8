@@ -234,8 +234,15 @@ def workflow_fingerprint(workflow):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def resolve_workflows_dir(repo_dir):
+    legacy_dir = os.path.join(repo_dir, "legacy", "n8n-workflows")
+    if os.path.isdir(legacy_dir):
+        return legacy_dir
+    return os.path.join(repo_dir, "n8n-workflows")
+
+
 def load_workflow_plan(wf, name_to_id):
-    path = os.path.join(REPO, "n8n-workflows", wf + ".json")
+    path = os.path.join(resolve_workflows_dir(REPO), wf + ".json")
     with open(path) as f:
         raw = json.load(f)
     if isinstance(raw, list):

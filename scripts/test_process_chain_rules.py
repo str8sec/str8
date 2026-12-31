@@ -141,7 +141,7 @@ class TestProcessChainRules(unittest.TestCase):
         import shutil
         import subprocess
 
-        wf_path = os.path.join(HERE, "..", "n8n-workflows", "deteksi-malware.json")
+        wf_path = os.path.join(HERE, "..", "legacy", "n8n-workflows", "deteksi-malware.json")
         with open(wf_path, encoding="utf-8") as f:
             wf = json.load(f)
         nodes = {n["name"]: n for n in wf.get("nodes", [])}

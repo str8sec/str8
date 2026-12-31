@@ -1,0 +1,36 @@
+[package]
+name = "str8-control-plane"
+version = "0.1.0"
+edition = "2021"
+description = "Unified Rust control plane for str8 SOAR (consolidating fleet-monitor and alert-log with pluggable SQLite/PostgreSQL storage)"
+license = "GPL-2.0"
+authors = ["Ravi Arnan <raviarnankeren@gmail.com>"]
+
+[features]
+default = []
+postgres = ["dep:tokio-postgres"]
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+hex = "0.4"
+reqwest = { version = "0.12", features = ["json", "rustls-tls-webpki-roots-no-provider"], default-features = false }
+rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
+rustls = { version = "0.23", features = ["aws_lc_rs", "prefer-post-quantum"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+subtle = "2.6"
+tokio = { version = "1", features = ["full"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"], optional = true }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

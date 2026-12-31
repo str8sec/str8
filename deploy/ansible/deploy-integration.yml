@@ -16,6 +16,7 @@
   vars:
     manager: single-node-wazuh.manager-1        # nama container Wazuh manager
     repo_scripts: "{{ playbook_dir }}/../../scripts"
+    legacy_scripts: "{{ playbook_dir }}/../../legacy/scripts"
     # gateway docker network single-node_default -> tempat n8n dijangkau manager
     n8n_gw: "172.20.0.1:5678"
     malware_rules: "554,550,553,552,551"
@@ -32,7 +33,7 @@
     # --- Integration bridge script ---
     - name: Copy custom-n8n.py ke integrations/
       ansible.builtin.command: >
-        docker cp {{ repo_scripts }}/custom-n8n.py
+        docker cp {{ legacy_scripts }}/custom-n8n.py
         {{ manager }}:/var/ossec/integrations/custom-n8n
       changed_when: true
 

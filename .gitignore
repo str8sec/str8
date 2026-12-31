@@ -40,8 +40,10 @@ scripts/.fleet-vt-cache.json.tmp
 scripts/.fleet-events.db*
 state/
 
-# Rust build artifacts (agent-rs & soar-indexer-rs)
+# Rust build artifacts
 agent-rs/target/
+agent-rs/ebpf-probes/target/
+control-plane-rs/target/
 soar-indexer-rs/target/
 soar-tui/target/
 soar-tui/vendor/

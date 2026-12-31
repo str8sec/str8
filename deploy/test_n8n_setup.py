@@ -132,14 +132,14 @@ class WorkflowSetupTests(unittest.TestCase):
     def test_sla_workflow_skips_info_and_escalates_overdue_hitl_via_node(self):
         import subprocess
         n8n_setup.REPO = self.original_repo
-        sla_path = Path(self.original_repo) / "n8n-workflows" / "sla-eskalasi-hitl.json"
+        sla_path = Path(self.original_repo) / "legacy" / "n8n-workflows" / "sla-eskalasi-hitl.json"
         sla = json.loads(sla_path.read_text())
         check_node = next(n for n in sla["nodes"] if n["name"] == "Cek Keputusan Lewat SLA")
         tg_node = next(n for n in sla["nodes"] if n["name"] == "Kirim Eskalasi Telegram")
         self.assertFalse(tg_node["parameters"]["additionalFields"].get("appendAttribution", True))
         self.assertIn("overdue=1", check_node["parameters"]["jsCode"])
 
-        malware_path = Path(self.original_repo) / "n8n-workflows" / "deteksi-malware.json"
+        malware_path = Path(self.original_repo) / "legacy" / "n8n-workflows" / "deteksi-malware.json"
         malware = json.loads(malware_path.read_text())
         reg_node = next(n for n in malware["nodes"] if n["name"] == "Catat Keputusan Tertunda")
 

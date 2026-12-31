@@ -20,11 +20,13 @@ jobs:
           python-version: "3.12"
       - name: Run scripts unit tests
         run: python3 -m unittest discover -s scripts -v
+      - name: Run legacy compatibility unit tests
+        run: python3 -m unittest discover -s legacy/scripts -v
       - name: Run deploy unit tests
         run: python3 -m unittest discover -s deploy -v
       - name: Validate XML & JSON configs
         run: |
-          python3 -c "import json, glob, xml.etree.ElementTree as ET; [json.load(open(p)) for p in glob.glob('n8n-workflows/*.json')]; [ET.parse(p) for p in ('scripts/process-chain-rules.xml', 'deploy/sysmon-minimal.xml')]; print('Configs valid')"
+          python3 -c "import json, glob, xml.etree.ElementTree as ET; [json.load(open(p)) for p in glob.glob('legacy/n8n-workflows/*.json') + glob.glob('soar-flow-workflows/*.json')]; [ET.parse(p) for p in ('scripts/process-chain-rules.xml', 'deploy/sysmon-minimal.xml')]; print('Configs valid')"
 
   dashboard-checks:
     name: Next.js Dashboard Check (Tests, Lint, Typecheck, Build)
@@ -52,6 +54,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test
+      - run: cargo check --features ebpf
 
   rust-indexer-tests:
     name: Rust soar-indexer-rs Tests
@@ -63,6 +66,18 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test
+
+  rust-control-plane-tests:
+    name: Rust str8-control-plane Tests (SQLite + Postgres Check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: control-plane-rs
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
+      - run: cargo check --features postgres
 
   rust-tui-tests:
     name: Rust soar-tui Tests
@@ -83,7 +98,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Bash syntax check
         run: |
-          for f in scripts/*.sh deploy/*.sh deploy/selfhost/*.sh deploy/nixos/*.sh agent-rs/*.sh soar-tui/*.sh scripts/quarantine-file scripts/block-domain; do
+          for f in scripts/*.sh legacy/scripts/*.sh deploy/*.sh deploy/selfhost/*.sh deploy/nixos/*.sh agent-rs/*.sh soar-tui/*.sh scripts/quarantine-file scripts/block-domain; do
             [ -f "$f" ] && bash -n "$f"
           done
       - name: Docker Compose config validation
