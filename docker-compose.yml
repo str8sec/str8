@@ -315,7 +315,7 @@ services:
       timeout: 5s
       retries: 3
 
-  # External fork repo (clone to ./soar-flow from https://github.com/str8sec/str8-flow.git and checkout 2f94b2e5dff00a3060a792e1716c73bbfa4d6bcf before building native-core)
+  # External fork repo (clone to ./soar-flow from https://github.com/str8sec/str8-flow.git and checkout c911b3d554845ee07e173fa4312ba46d2d4047f6 before building native-core)
   soar-flow:
     profiles: ["native-core"]
     build:
