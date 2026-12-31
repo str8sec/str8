@@ -1,0 +1,38 @@
+name: Feature request
+description: Propose a new detection rule, integration, or platform capability
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Detection / soar-agent
+        - Threat intelligence / enrichment
+        - Notification / HITL channel
+        - Dashboard / soar-tui
+        - Control plane / API / MCP
+        - Deployment / packaging
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What operational pain point does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or trade-offs
+      description: Note any lightweight or self-hosted constraints to keep in mind.
