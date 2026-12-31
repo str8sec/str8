@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+PackageIdentifier: str8sec.SoarAgent
+PackageVersion: 1.6.0
+PackageLocale: en-US
+Publisher: str8sec
+PublisherUrl: https://github.com/str8sec/str8
+PackageName: str8 SOAR Agent
+PackageUrl: https://github.com/str8sec/str8
+License: GPL-2.0
+ShortDescription: Lightweight Rust endpoint security agent for str8 SOAR (FIM, local static detection, process-chain telemetry, and Active Response).
+Tags:
+  - security
+  - soar
+  - edr
+  - rust
+  - soc
+Installers:
+  - Architecture: x64
+    InstallerType: portable
+    InstallerUrl: https://github.com/str8sec/str8/releases/download/v1.6.0/soar-agent.exe
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS
+    Commands:
+      - soar-agent
+ManifestType: singleton
+ManifestVersion: 1.6.0

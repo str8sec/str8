@@ -122,35 +122,93 @@ pub(crate) fn has_deceptive_double_extension(path: &Path) -> bool {
 }
 
 pub(crate) fn build_payload(args: &Args, path: &Path, hash: &str) -> serde_json::Value {
+    let analysis = crate::static_detect::inspect_file_with_global_rules(path);
+    build_payload_with_analysis(args, path, hash, &analysis)
+}
+
+pub(crate) fn build_payload_with_analysis(
+    args: &Args,
+    path: &Path,
+    hash: &str,
+    analysis: &crate::static_detect::StaticAnalysis,
+) -> serde_json::Value {
     let (size, perm, uid, gid, inode, mtime, uname, gname) = extract_file_metadata(path);
     let is_double_ext = has_deceptive_double_extension(path);
 
-    serde_json::json!({
-        "rule": {
-            "id": if is_double_ext { "100005" } else { "554" },
-            "level": if is_double_ext { 8 } else { 5 },
-            "description": if is_double_ext {
-                "Deceptive double extension detected (T1036.007)."
-            } else {
-                "File added to the system."
+    let mut rule_id = if is_double_ext {
+        "100005".to_string()
+    } else {
+        "554".to_string()
+    };
+    let mut rule_level: u32 = if is_double_ext { 8 } else { 5 };
+    let mut rule_desc = if is_double_ext {
+        "Deceptive double extension detected (T1036.007).".to_string()
+    } else {
+        "File added to the system.".to_string()
+    };
+    let mut mitre_ids: Vec<String> = if is_double_ext {
+        vec!["T1036.007".to_string()]
+    } else {
+        Vec::new()
+    };
+
+    if !analysis.is_clean() {
+        let static_level = analysis.top_rule_level.unwrap_or(6);
+        if static_level > rule_level || !is_double_ext {
+            if let Some(ref sid) = analysis.top_rule_id {
+                rule_id = sid.clone();
             }
-        },
+            rule_level = static_level.max(rule_level);
+            if let Some(ref sdesc) = analysis.top_description {
+                rule_desc = sdesc.clone();
+            }
+        }
+        for mid in &analysis.mitre_ids {
+            if !mitre_ids.contains(mid) {
+                mitre_ids.push(mid.clone());
+            }
+        }
+    }
+
+    let mut rule_obj = serde_json::json!({
+        "id": rule_id,
+        "level": rule_level,
+        "description": rule_desc
+    });
+    if !mitre_ids.is_empty() {
+        rule_obj["mitre"] = serde_json::json!({ "id": mitre_ids });
+    }
+
+    let mut data_obj = serde_json::json!({
+        "sha256_after": hash,
+        "path": path.to_string_lossy(),
+        "srcip": "0.0.0.0",
+        "is_double_extension": is_double_ext,
+        "size": size,
+        "perm": perm,
+        "uid": uid,
+        "gid": gid,
+        "uname": uname,
+        "gname": gname,
+        "inode": inode,
+        "mtime": mtime
+    });
+    if !analysis.is_clean() {
+        data_obj["static_analysis"] = serde_json::json!({
+            "verdict": analysis.verdict,
+            "score": analysis.score,
+            "file_magic": analysis.file_magic,
+            "entropy": analysis.entropy,
+            "mitre_ids": analysis.mitre_ids,
+            "findings": analysis.findings,
+        });
+    }
+
+    serde_json::json!({
+        "rule": rule_obj,
         "agent": {"id": args.agent_id, "name": args.agent_name},
         "timestamp": chrono::Utc::now().to_rfc3339(),
-        "data": {
-            "sha256_after": hash,
-            "path": path.to_string_lossy(),
-            "srcip": "0.0.0.0",
-            "is_double_extension": is_double_ext,
-            "size": size,
-            "perm": perm,
-            "uid": uid,
-            "gid": gid,
-            "uname": uname,
-            "gname": gname,
-            "inode": inode,
-            "mtime": mtime
-        },
+        "data": data_obj,
         "syscheck": {
             "path": path.to_string_lossy(),
             "sha256_after": hash,
