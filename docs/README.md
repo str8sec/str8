@@ -10,7 +10,7 @@ docs/
   ilmiah/        perbandingan penelitian, n8n vs shuffle, MITRE, relevansi 2026
   demo/          kartu demo & contekan
   panduan/       panduan diagram, deployment, MCP AI agent, runbook upgrade
-  agen-ringan/   spesifikasi & roadmap agen Rust (soar-agent v0.4.0 / str8 v1.5.0)
+  agen-ringan/   spesifikasi & roadmap agen Rust (soar-agent v0.4.0 / str8 v1.6.0)
   insiden/       laporan insiden nyata & analisis reverse engineering malware
   diagrams/      sumber & hasil diagram
   screenshots/   tangkapan layar
