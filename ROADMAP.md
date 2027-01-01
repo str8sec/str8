@@ -35,3 +35,17 @@ This roadmap tracks the engineering direction for **str8** (`soar-agent`, `soar-
 - [x] **Legacy separation**: Moved frozen `n8n-workflows/`, `config/wazuh/`, `custom-n8n.py`, `sync-wazuh-config.sh`, and `patch-n8n-*.py` baseline artifacts (plus legacy regression suites) into [`legacy/`](legacy/) with updated CI globs and [`docs/en/LEGACY-DEPRECATION.md`](docs/en/LEGACY-DEPRECATION.md).
 - [x] **Rust control-plane consolidation**: Built unified Axum crate [`control-plane-rs/`](control-plane-rs/) (`str8-control-plane`) consolidating `alert-log.py` HITL decision registry parity and core `fleet-monitor.py` agent/event/command/audit endpoints with a pluggable storage backend (SQLite WAL default for single-node self-host, PostgreSQL `--features postgres` for multi-node and `str8-cloud`), SHA-256 hash-chained audit verification, Prometheus `/metrics`, and an optional strangler-fig legacy proxy (`STR8_CP_LEGACY_UPSTREAM`).
 - [x] **Optional Linux eBPF sensor (`aya`)**: Added opt-in Linux eBPF kernel telemetry to `soar-agent` (`agent-rs/src/ebpf_sensor.rs`, `--features ebpf`, `--ebpf` / `SOAR_EBPF_ENABLED=1`) plus standalone `no_std` probe crate [`agent-rs/ebpf-probes/`](agent-rs/ebpf-probes/) detecting fileless `memfd_create`/`/proc/self/fd` execution (`110060`, `T1620`), short-lived server-to-shell/cradle process chains (`110061`, `T1059`), and high-entropy egress DNS tunneling (`110062`, `T1071.004`) with graceful automatic fallback to zero-dependency user-space mode.
+
+## Stage 3.5: Community Detection Standards & Network Containment (`v2.1`, Shipped)
+
+- [x] **Pure-Rust YARA & Sigma YAML rule loaders**: Extended `soar-agent` with zero-dependency `.yar`/`.yara` static rule evaluation (`--static-rules`) and Sigma `process_creation` YAML rule evaluation (`--sigma-rules`, rule `110100`) across Windows Sysmon and Linux `/proc` telemetry loops.
+- [x] **Reversible network IP Active Response (`block_ip` / `unblock_ip`)**: Added cross-platform OS firewall containment (`iptables`/`ip6tables`, Windows `netsh advfirewall`, macOS `pfctl`) with strict `IpAddr` validation, protected infrastructure IP allowlist, and manifest tracking across the Rust agent, control plane, Web UI, and MCP server.
+- [x] **Universal external alert ingestion (`POST /api/ingest/{falco,suricata,generic}`)**: Added fail-closed normalized ingestion for Falco, Suricata EVE JSON, and generic SIEM/IDS webhooks in both `fleet-monitor` and `control-plane-rs`, plus full documentation at [docs.str8sec.id](https://docs.str8sec.id).
+
+## Stage 4: Ecosystem & Cloud-Native Scale (`v2.2+`, Upcoming)
+
+- [ ] **Curated SigmaHQ / YARA rule-pack sync**: CLI and dashboard workflow to fetch, verify checksums, and reload community YARA and Sigma detection packs without restarting agents.
+- [ ] **Kubernetes Helm chart & DaemonSet**: Production Helm chart for deploying `control-plane-rs` (PostgreSQL), `soar-indexer-rs`, and `soar-agent` (with eBPF probes) across Kubernetes clusters.
+- [ ] **Native Windows ETW & macOS Endpoint Security telemetry**: Low-overhead kernel/OS telemetry parity alongside Linux `aya` eBPF probes.
+- [ ] **STIX/TAXII 2.1 threat-feed connector & OpenTelemetry export**: Standard threat-intel feed ingestion and OTLP trace/metric export for enterprise observability pipelines.
+- [ ] **Multi-tenant RBAC & isolated workspaces**: Organization-scoped API keys, agent fleets, and audit chains for MSSPs and multi-team deployments.

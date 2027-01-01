@@ -57,76 +57,84 @@ use sinkhole::{
 };
 
 #[derive(Parser, Debug, Clone)]
-#[command(name = "soar-agent", about = "Agen ringan SOAR Rust - alternatif Wazuh Agent")]
+#[command(
+    name = "soar-agent",
+    about = "Lightweight cross-platform Rust SOAR endpoint agent (FIM, YARA/Sigma, process chains, optional eBPF, active response)"
+)]
 pub(crate) struct Args {
+    /// Primary alert webhook URL (str8-flow or legacy n8n endpoint).
     #[arg(long, default_value = "http://127.0.0.1:5678/webhook/wazuh-alert")]
     webhook: String,
 
-    /// Webhook n8n Deteksi Phishing (kosong = diturunkan otomatis dari --webhook).
+    /// Phishing detection webhook URL (empty = auto-derived from --webhook).
     #[arg(long, default_value = "")]
     phishing_webhook: String,
 
-    /// Shared secret opsional untuk header X-SOAR-Webhook-Secret ke n8n (fallback env N8N_WEBHOOK_SECRET).
+    /// Optional shared secret for X-SOAR-Webhook-Secret header (fallback env N8N_WEBHOOK_SECRET).
     #[arg(long, default_value = "")]
     webhook_secret: String,
 
+    /// Unique endpoint agent ID.
     #[arg(long, default_value = "003")]
     agent_id: String,
 
+    /// Human-readable endpoint agent name.
     #[arg(long, default_value = "soar-agent")]
     agent_name: String,
 
+    /// Comma-separated directories to monitor with real-time FIM.
     #[arg(long, value_delimiter = ',')]
     watch: Option<Vec<String>>,
 
+    /// Local HTTP listener port for direct agent endpoints.
     #[arg(long, default_value = "8787")]
     listen_port: u16,
 
+    /// Control plane heartbeat endpoint URL.
     #[arg(long, default_value = "http://127.0.0.1:8080/api/heartbeat")]
     fleet_url: String,
 
+    /// Path to file storing the per-agent Bearer poll token.
     #[arg(long, default_value = "")]
     fleet_poll_token_file: String,
 
+    /// Heartbeat interval in seconds.
     #[arg(long, default_value = "60")]
     heartbeat_secs: u64,
 
-    /// Interval polling command queue (detik). Dipisah dari heartbeat agar
-    /// perintah karantina cepat dieksekusi (memangkas race window user klik).
+    /// Active Response command-queue poll interval in seconds (decoupled from heartbeat for low-latency containment).
     #[arg(long, default_value = "5")]
     command_poll_secs: u64,
 
-    /// Interval scan terjadwal (detik). 0 = mati. FIM hanya melihat event
-    /// baru, jadi file lama / file yang masuk saat agent mati tidak pernah
-    /// ter-scan. Task ini memindai `--scan-roots` tiap interval.
+    /// Scheduled full-scan interval in seconds (0 = disabled). Scans --scan-roots for pre-existing files missed while offline.
     #[arg(long, default_value = "0")]
     scan_interval_secs: u64,
 
-    /// Root scan terjadwal, dipisah koma. Default = daftar `--watch`.
+    /// Comma-separated roots for scheduled scans (defaults to --watch paths).
     #[arg(long, value_delimiter = ',')]
     scan_roots: Option<Vec<String>>,
 
-    /// Interval polling sensor Process-Chain Sysmon Event ID 1 pada Windows (detik, 0 = mati).
+    /// Process-chain sensor poll interval in seconds (Windows Sysmon Event ID 1 / Linux /proc; 0 = disabled).
     #[arg(long, default_value = "5")]
     process_chain_poll_secs: u64,
 
-    /// File log phishing/proxy eksternal yang di-tail realtime (JSON event_type=phishing_url atau Squid access.log), dipisah koma.
+    /// Comma-separated external phishing/proxy log files to tail in real time (JSON event_type=phishing_url or Squid access.log).
     #[arg(long, value_delimiter = ',')]
     phishing_log: Option<Vec<String>>,
 
-    /// Path file JSON/YARA (.json/.yar/.yara) atau direktori aturan deteksi statis lokal (opsional; fallback env SOAR_STATIC_RULES).
+    /// Path to JSON/YARA (.json/.yar/.yara) file or directory of local static detection rules (fallback env SOAR_STATIC_RULES).
     #[arg(long, default_value = "")]
     static_rules: String,
 
-    /// Path file atau direktori aturan Sigma YAML (.yml/.yaml) untuk deteksi process_creation (opsional; fallback env SOAR_SIGMA_RULES).
+    /// Path to Sigma YAML (.yml/.yaml) file or directory for process_creation rules (fallback env SOAR_SIGMA_RULES).
     #[arg(long, default_value = "")]
     sigma_rules: String,
 
-    /// Aktifkan sensor Linux eBPF (aya) opsional untuk proses singkat, memfd_create, dan egress DNS (fallback env SOAR_EBPF_ENABLED=1).
+    /// Enable optional Linux aya eBPF sensor for short-lived shells, memfd_create, and DNS tunneling (fallback env SOAR_EBPF_ENABLED=1).
     #[arg(long, default_value_t = false)]
     ebpf: bool,
 
-    /// Path object ELF eBPF terkompilasi (fallback env SOAR_EBPF_OBJECT).
+    /// Path to compiled eBPF ELF object (fallback env SOAR_EBPF_OBJECT).
     #[arg(long, default_value = "")]
     ebpf_object: String,
 }

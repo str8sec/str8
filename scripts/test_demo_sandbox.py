@@ -32,18 +32,22 @@ class TestDemoSandbox(unittest.TestCase):
             self.assertEqual(parsed["ALERT_LOG_TOKEN"], "alert-456")
             self.assertEqual(parsed["PLAIN"], "abc")
 
-    def test_build_sandbox_payloads_cover_all_four_scenarios(self):
+    def test_build_sandbox_payloads_cover_all_five_scenarios(self):
         fixed_now = datetime.datetime(2027, 1, 1, 0, 0, 0, tzinfo=datetime.timezone.utc)
         agents = demo.build_sandbox_agents(now=fixed_now)
         events, decisions = demo.build_sandbox_scenarios(now=fixed_now)
+        ingests = demo.build_sandbox_ingests(now=fixed_now)
 
         self.assertEqual(len(agents), 2)
-        self.assertEqual(len(events), 4)
+        self.assertEqual(len(events), 5)
+        self.assertEqual(len(ingests), 1)
         self.assertEqual(len(decisions), 2)
         self.assertEqual(events[0]["hash"], demo.EICAR_SHA256)
         self.assertEqual(events[0]["status"], "quarantined")
         self.assertEqual(events[2]["rule_id"], "110002")
         self.assertIn("example.invalid", events[3]["url"])
+        self.assertEqual(events[4]["action"], "block_ip")
+        self.assertEqual(ingests[0][0], "suricata")
         self.assertTrue(all(d["hitl"] is True for d in decisions))
 
     def test_resolve_scenarios_rejects_unknown_name(self):
@@ -108,9 +112,10 @@ class TestDemoSandbox(unittest.TestCase):
 
         paths = [p for p, _, _ in received]
         self.assertEqual(paths.count("/api/heartbeat"), 2)
-        self.assertEqual(paths.count("/webhook-log"), 4)
+        self.assertEqual(paths.count("/webhook-log"), 5)
+        self.assertEqual(paths.count("/api/ingest/suricata"), 1)
         self.assertEqual(paths.count("/decision/pending"), 2)
-        fleet_auths = {a for p, a, _ in received if p in ("/api/heartbeat", "/webhook-log")}
+        fleet_auths = {a for p, a, _ in received if p in ("/api/heartbeat", "/webhook-log", "/api/ingest/suricata")}
         alert_auths = {a for p, a, _ in received if p == "/decision/pending"}
         self.assertEqual(fleet_auths, {"Bearer secret-fleet"})
         self.assertEqual(alert_auths, {"Bearer secret-alert"})

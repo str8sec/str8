@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "str8 Fleet Monitor dashboard (Security Threat Response, data live dari scripts/fleet-monitor.py)",
+  "description": "str8 Web User Interface (Security Threat Response console backed by fleet-monitor / control-plane-rs)",
   "engines": {
     "node": ">=22.6"
   },

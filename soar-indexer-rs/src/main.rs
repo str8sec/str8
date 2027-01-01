@@ -33,34 +33,34 @@ use store::{
 #[derive(Parser, Debug, Clone)]
 #[command(
     name = "soar-indexer-rs",
-    about = "Indexer log & alert ringan SOAR (Axum + SQLite FTS5, pengganti OpenSearch :9200)"
+    about = "Lightweight OpenSearch-compatible SOAR log and alert indexer (Axum + SQLite WAL/FTS5, :9200)"
 )]
 struct Args {
-    /// Alamat bind HTTP server.
+    /// HTTP server bind address.
     #[arg(long, env = "SOAR_INDEXER_BIND", default_value = "127.0.0.1:9200")]
     bind: String,
 
-    /// Path file SQLite database.
+    /// Path to SQLite database file.
     #[arg(long, env = "SOAR_INDEXER_DB", default_value = "./state/soar-indexer.db")]
     db: String,
 
-    /// Username Basic Auth (kompatibel WAZUH_INDEXER_USER).
+    /// Basic Auth username (compatible with WAZUH_INDEXER_USER).
     #[arg(long, env = "SOAR_INDEXER_USER", default_value = "admin")]
     username: String,
 
-    /// Password Basic Auth (kompatibel WAZUH_INDEXER_PASS). Wajib diisi bila bind non-loopback.
+    /// Basic Auth password (compatible with WAZUH_INDEXER_PASS; required on non-loopback binds).
     #[arg(long, env = "SOAR_INDEXER_PASS", default_value = "")]
     password: String,
 
-    /// Izinkan bind non-loopback tanpa password Basic Auth (hanya untuk test lokal).
+    /// Allow binding to a non-loopback address without Basic Auth (local testing only).
     #[arg(long, default_value_t = false)]
     allow_insecure_no_auth: bool,
 
-    /// Retensi data historis (hari, 0 = tanpa prune otomatis).
+    /// Historical event retention in days (0 = disable automatic pruning).
     #[arg(long, env = "SOAR_INDEXER_RETENTION_DAYS", default_value = "90")]
     retention_days: u64,
 
-    /// Batas waktu eksekusi per query SQLite (milidetik, 0 = tanpa batas).
+    /// Per-query SQLite execution timeout in milliseconds (0 = unlimited).
     #[arg(long, env = "SOAR_INDEXER_QUERY_TIMEOUT_MS", default_value = "15000")]
     query_timeout_ms: u64,
 }

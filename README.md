@@ -334,7 +334,7 @@ Test the Web UI, Quarantine Vault, MITRE ATT&CK matrix, and HITL approval queue 
 # Preview the synthetic payloads offline
 python3 scripts/demo-sandbox.py --dry-run
 
-# Seed 2 sandbox endpoints + 4 scenarios (EICAR quarantine, unknown .elf HITL, LOLBin chain, phishing sinkhole)
+# Seed 2 sandbox endpoints + 5 scenarios (EICAR quarantine, unknown .elf HITL, LOLBin chain, phishing sinkhole, Suricata ingest + block_ip)
 python3 scripts/demo-sandbox.py --env-file .env
 ```
 

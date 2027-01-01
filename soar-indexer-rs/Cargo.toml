@@ -2,7 +2,7 @@
 name = "soar-indexer-rs"
 version = "0.1.0"
 edition = "2021"
-description = "Indexer log & alert ringan berbasis Axum + SQLite FTS5 (pengganti OpenSearch/Wazuh Indexer :9200)"
+description = "Lightweight OpenSearch-compatible log and alert indexer built on Axum + SQLite WAL/FTS5 (:9200)"
 license = "GPL-2.0"
 authors = ["Ravi Arnan <raviarnankeren@gmail.com>"]
 

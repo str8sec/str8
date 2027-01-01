@@ -2,7 +2,8 @@
 """Zero-API-key sandbox demo seeder for str8.
 
 Populates a running str8 control plane (fleet-monitor + optional alert-log)
-with two synthetic endpoints and four safe, realistic threat scenarios so new
+with two synthetic endpoints and five safe, realistic threat scenarios (including
+v2.1.0 Suricata external alert ingest and reversible block_ip containment) so new
 evaluators can explore the Web UI, Quarantine Vault, MITRE ATT&CK matrix, and
 HITL approval queue in under two minutes without configuring VirusTotal,
 Telegram, or LLM API keys.
@@ -27,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 EICAR_SHA256 = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
-ALL_SCENARIOS = ("eicar", "unknown-exec", "process-chain", "phishing")
+ALL_SCENARIOS = ("eicar", "unknown-exec", "process-chain", "phishing", "suricata-block")
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -246,7 +247,62 @@ def build_sandbox_scenarios(
             }
         )
 
+    if "suricata-block" in selected:
+        events.append(
+            {
+                "ts": ts,
+                "agent": "sandbox-linux-01",
+                "agent_id": "991",
+                "path": "203.0.113.77",
+                "severity": "HIGH",
+                "status": "blocked",
+                "action": "block_ip",
+                "by": "str8-sandbox",
+                "rule_id": "120002",
+                "rule_level": 11,
+                "rule_desc": "Sandbox Active Response: Blocked C2 IP 203.0.113.77 via STR8_BLOCK firewall chain",
+                "verdict": "block_ip (Suricata C2 beacon alert -> reversible iptables rule)",
+                "ai": (
+                    "[Sandbox Demo] External Suricata EVE alert detected outbound C2 beaconing "
+                    "to RFC 5737 test IP 203.0.113.77 (MITRE ATT&CK T1071.001). Reversible "
+                    "block_ip containment applied on sandbox-linux-01."
+                ),
+            }
+        )
+
     return events, decisions
+
+
+def build_sandbox_ingests(
+    selected: tuple[str, ...] = ALL_SCENARIOS,
+    now: datetime.datetime | None = None,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Return list of (source_name, payload) for POST /api/ingest/{source}."""
+    ts = _utc_now_iso(now)
+    ingests: list[tuple[str, dict[str, Any]]] = []
+    if "suricata-block" in selected:
+        ingests.append(
+            (
+                "suricata",
+                {
+                    "timestamp": ts,
+                    "event_type": "alert",
+                    "host": "sandbox-linux-01",
+                    "src_ip": "198.51.100.11",
+                    "src_port": 51822,
+                    "dest_ip": "203.0.113.77",
+                    "dest_port": 443,
+                    "proto": "TCP",
+                    "alert": {
+                        "signature_id": 2034101,
+                        "signature": "ET MALWARE Sandbox C2 Beacon Activity (T1071.001)",
+                        "category": "A Network Trojan was detected",
+                        "severity": 1,
+                    },
+                },
+            )
+        )
+    return ingests
 
 
 def post_json(url: str, payload: dict[str, Any], token: str = "", timeout: int = 10) -> tuple[int, dict[str, Any]]:
@@ -341,6 +397,7 @@ def main(argv: list[str] | None = None) -> int:
 
     agents = build_sandbox_agents()
     events, decisions = build_sandbox_scenarios(selected=selected)
+    ingests = build_sandbox_ingests(selected=selected)
 
     if args.dry_run:
         print(
@@ -350,6 +407,7 @@ def main(argv: list[str] | None = None) -> int:
                     "scenarios": list(selected),
                     "agents": agents,
                     "events": events,
+                    "external_ingests": [{"source": src, "payload": pl} for src, pl in ingests],
                     "hitl_decisions": [] if args.skip_hitl else decisions,
                 },
                 indent=2,
@@ -392,6 +450,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[event] {ev['agent']} failed: {exc}", file=sys.stderr)
             failures += 1
 
+    for src, pl in ingests:
+        try:
+            code, body = post_json(f"{fleet_base}/api/ingest/{src}", pl, token=fleet_token)
+            ok = 200 <= code < 300
+            print(f"[ingest] {src:8s} -> HTTP {code}")
+            if not ok:
+                print(f"  detail: {body}", file=sys.stderr)
+                failures += 1
+        except urllib.error.URLError as exc:
+            print(f"[ingest] {src} failed: {exc}", file=sys.stderr)
+            failures += 1
+
     if not args.skip_hitl and decisions:
         for dec in decisions:
             try:
@@ -413,6 +483,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"Sandbox seeded: {len(agents)} agents, {len(events)} events, "
+        f"{len(ingests)} external ingests, "
         f"{0 if args.skip_hitl else len(decisions)} HITL queue items."
     )
     return 0
