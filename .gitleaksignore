@@ -12,3 +12,4 @@ fe5a9cec4666499adbc6816e2140a2a21d281129:scripts/test_dynamic_settings.py:generi
 37c1d6e985b8ff81e237552d372701ceeac1faa7:scripts/test_dynamic_settings.py:generic-api-key:743
 37c1d6e985b8ff81e237552d372701ceeac1faa7:scripts/test_dynamic_settings.py:generic-api-key:744
 37c1d6e985b8ff81e237552d372701ceeac1faa7:scripts/test_dynamic_settings.py:generic-api-key:745
+11addacebab87d21375cbfece5fd20aefa93545f:agent-rs/src/sigma_rules.rs:curl-auth-header:824
