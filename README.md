@@ -8,7 +8,7 @@
 
 [![Status](https://img.shields.io/badge/status-active-success)](#)
 [![Docs](https://img.shields.io/badge/docs-docs.str8sec.id-1D6FEA)](https://docs.str8sec.id)
-[![Release](https://img.shields.io/badge/release-v2.0.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v2.0.0)
+[![Release](https://img.shields.io/badge/release-v2.1.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v2.1.0)
 [![CI](https://github.com/str8sec/str8/actions/workflows/ci.yml/badge.svg)](https://github.com/str8sec/str8/actions/workflows/ci.yml)
 [![Architecture](https://img.shields.io/badge/architecture-Rust_Native_SOAR-006BB4)](#architecture)
 [![Orchestrator](https://img.shields.io/badge/str8--flow-Rust-000000?logo=rust&logoColor=white)](https://github.com/str8sec/str8-flow)
@@ -20,7 +20,7 @@
 
 Autonomous threat reasoning, multi-source threat intelligence consensus, external AI agent integration over MCP, and tiered containment (Autonomous + Human-in-the-Loop).
 
-**Documentation:** [docs.str8sec.id](https://docs.str8sec.id) | **Website:** [str8sec.id](https://str8sec.id) | **Quick Start:** [1-Command Self-Host](https://docs.str8sec.id/getting-started/quickstart/) | **Sandbox:** [2-Minute Zero-Key Demo](https://docs.str8sec.id/getting-started/sandbox-demo/)
+**Documentation:** [docs.str8sec.id](https://docs.str8sec.id) | **Website:** [str8sec.id](https://str8sec.id) | **Quick Start:** [1-Command Self-Host](https://docs.str8sec.id/getting-started/quickstart/) | **Sandbox:** [2-Minute Zero-Key Demo](https://docs.str8sec.id/getting-started/sandbox-demo/) | **Compare:** [How str8 Compares](https://docs.str8sec.id/getting-started/comparison/)
 
 </div>
 
@@ -38,9 +38,9 @@ A brief overview of the core security and orchestration capabilities built into 
 
 Every incident passing noise pre-filters is analyzed by an AI agent to produce structured reasoning, **MITRE ATT&CK** technique mapping, and containment recommendations. Primary and fallback providers (`Google Gemini`, `OpenAI GPT`, `Anthropic Claude`, `Pollinations`, `Experiential Labs`, and OpenAI-compatible custom endpoints such as `Ollama`, `Groq`, or `vLLM`), along with **Saved API Keys** and live model discovery, are configurable at runtime through the Dashboard Settings UI without restarting services.
 
-**Endpoint detection & process-chain telemetry**
+**Endpoint detection, YARA/Sigma rules & process-chain telemetry**
 
-Endpoints run the lightweight cross-platform Rust agent ([`agent-rs/`](agent-rs/)) supporting Linux, Windows, and macOS with built-in Sysmon & Linux `/proc` `process_chain.rs` behavioral detection (`110001-110055`), LOLBin/ransomware/reverse-shell rules, and `14-20 ms` ACK reporting. Only file metadata and SHA-256 hashes leave the endpoint; raw file contents are never uploaded.
+Endpoints run the lightweight cross-platform Rust agent ([`agent-rs/`](agent-rs/)) supporting Linux, Windows, and macOS with pure-Rust local static inspection (`--static-rules` supporting `.json` and `.yar`/`.yara` YARA rules), Sigma YAML `process_creation` rules (`--sigma-rules`, rule `110100`), built-in Sysmon & Linux `/proc` `process_chain.rs` behavioral detection (`110001-110055`), optional Linux `aya` eBPF probes (`110060-110062`), and `14-20 ms` ACK reporting. Only file metadata and SHA-256 hashes leave the endpoint; raw file contents are never uploaded.
 
 **File integrity monitoring (FIM)**
 
@@ -50,9 +50,13 @@ str8 monitors designated directories (`~/Downloads`, `~/Desktop`, USB mounts, an
 
 Suspicious hashes and URLs are checked against a differential-TTL SQLite verdict cache (7 days malicious, 24 hours clean, 6 hours unknown), then evaluated via multi-source consensus across VirusTotal, MalwareBazaar, local MISP OSINT feeds, AlienVault OTX, Google Safe Browsing, and URLScan.io. Routine OS and baseline artifacts are suppressed cleanly to eliminate alert fatigue.
 
-**Active response & Quarantine Vault**
+**Active response, Quarantine Vault & Firewall Blocking**
 
-Autonomous and analyst-approved countermeasures isolate malicious files into a locked **Quarantine Vault** (`chmod 0000` / Windows ACLs) and sinkhole phishing domains at the host level. Endpoint quarantine state stays synchronized with `agent_quarantine_manifest` for reversible one-click restoration and full auditability.
+Autonomous and analyst-approved countermeasures isolate malicious files into a locked **Quarantine Vault** (`chmod 0000` / Windows ACLs), sinkhole phishing domains at the host level, and block malicious remote IPs via native OS firewalls (`block_ip` / `unblock_ip` over Linux `iptables`/`ip6tables`, Windows `netsh advfirewall`, and macOS `pfctl`, protected by an infrastructure IP allowlist). Endpoint state stays synchronized for reversible one-click restoration and full auditability.
+
+**Universal external alert ingestion**
+
+Ingest external detections directly into str8's SQLite event store and SHA-256 audit chain via `POST /api/ingest/{falco,suricata,generic}` (supported in both `fleet-monitor` and `control-plane-rs`, gated by Bearer/M2M `write:investigations` auth).
 
 **Human-in-the-Loop (HITL) governance**
 
@@ -179,7 +183,7 @@ curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/i
 curl -fsSL https://raw.githubusercontent.com/str8sec/str8/main/deploy/selfhost/install.sh | sudo bash -s -- --domain str8.yourcompany.com
 ```
 
-To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` (or configure Slack Block Kit HITL, Discord, Microsoft Teams, PagerDuty, and signed webhooks in Dashboard **Settings -> Alert Channels**). To pin a specific SemVer release instead of `latest`, pass `--version 2.0.0` (multi-arch `linux/amd64` and `linux/arm64`, with bundled Linux, Windows, and macOS endpoint binaries, `SHA256SUMS.txt`, and GitHub build provenance attestations). Day-2 updates run with:
+To enable Telegram HITL alerts and health monitoring, append `--with-telegram` and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` (or configure Slack Block Kit HITL, Discord, Microsoft Teams, PagerDuty, and signed webhooks in Dashboard **Settings -> Alert Channels**). To pin a specific SemVer release instead of `latest`, pass `--version 2.1.0` (multi-arch `linux/amd64` and `linux/arm64`, with bundled Linux, Windows, and macOS endpoint binaries, `SHA256SUMS.txt`, and GitHub build provenance attestations). Day-2 updates run with:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -215,7 +219,7 @@ Newly enrolled hosts enter **Pending Approvals** and activate immediately once a
 ## Security & Governance
 
 - **Cryptographic Zero-Trust & RBAC**: Verifies **Cloudflare Access** JWTs (`cf-access-jwt-assertion`) cryptographically via RS256 JWKS (`CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD`) and rejects unverified raw identity headers. Supports signed HMAC session cookies (`soar_session`), PBKDF2-HMAC-SHA256 (600,000 iterations), CSRF Origin validation, and strict HTTP security headers (CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) across `admin`, `analyst`, and `viewer` roles.
-- **Persistent Command Queue & Execution ACK**: Active Response commands (`quarantine`, `restore`, `sinkhole`, `unsinkhole`, `scan`) persist in SQLite (`commands` table) across restarts and track end-to-end execution status (`queued -> delivered -> succeeded / failed / expired`) via authenticated agent ACKs (`POST /api/commands/ack`).
+- **Persistent Command Queue & Execution ACK**: Active Response commands (`quarantine`, `restore`, `sinkhole`, `unsinkhole`, `block_ip`, `unblock_ip`, `scan`) persist in SQLite (`commands` table) across restarts and track end-to-end execution status (`queued -> delivered -> succeeded / failed / expired`) via authenticated agent ACKs (`POST /api/commands/ack`).
 - **Tamper-Evident SHA-256 Audit Trail**: Every sensitive control-plane action (logins, RBAC user changes, API key creation/revocation, agent enrollment/rotation/revocation, command dispatch/ACK, triage updates, HITL resolution, and AI/TI settings changes) is recorded in a SHA-256 hash-chained `audit_logs` table with live chain verification (`GET /api/audit?verify=1`).
 - **Active Response Safety & Cross-Platform Parity**: Symlink rejection, canonicalized OS path denylists, protected infrastructure domain denylists, manifest-bound file restoration, Windows cross-drive (`ERROR_NOT_SAME_DEVICE=17`) and `icacls` ACL hardening, and ransomware decoy canary monitoring (`EventKind::Modify` & `EventKind::Remove`, rule `100004`).
 - **Credential Hygiene & At-Rest Encryption**: Runtime secrets remain strictly in `.env` (gitignored), stored AI/TI provider keys are encrypted at rest (`SOAR_SETTINGS_ENCRYPTION_KEY`), and endpoint file contents never leave the host.
@@ -279,7 +283,7 @@ English guides live in [`docs/en/`](docs/en/), while extended evaluation and eng
 | [`docs/en/DEPLOYMENT.md`](docs/en/DEPLOYMENT.md) | English | Server bootstrap, `.env` configuration, endpoint enrollment, and verification |
 | [`docs/en/THREAT-MODEL.md`](docs/en/THREAT-MODEL.md) | English | Threat model, user-space endpoint boundaries, and control plane trust model |
 | [`docs/en/LEGACY-DEPRECATION.md`](docs/en/LEGACY-DEPRECATION.md) | English | Deprecation timeline and separation policy for legacy n8n and Wazuh paths |
-| [`CHANGELOG.md`](CHANGELOG.md) | English | Release history from `v0.2.0` through `v2.0.0` |
+| [`CHANGELOG.md`](CHANGELOG.md) | English | Release history from `v0.2.0` through `v2.1.0` |
 | [`ROADMAP.md`](ROADMAP.md) | English | Shipped milestones and upcoming product roadmap (Stages 1-3) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | English | Contribution guidelines, GPL-2.0 terms, and local test suite commands |
 | [`docs/evaluasi/EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) | Indonesian | Quantitative evaluation methodology, MTTR, FP/FN, throughput, and LLM tests |
@@ -298,8 +302,8 @@ str8/
 ├── LICENSE                         # GNU GPL v2.0 license
 ├── docker-compose.yml              # str8-flow, fleet-monitor, control-plane-rs profile, dashboard, soar-indexer, health-monitor, poller, misp-index
 ├── docker-compose.selfhost.yml     # 1-command GHCR self-host stack with optional Caddy HTTPS and Telegram profiles
-├── agent-rs/                       # soar-agent (Rust): FIM, canary, local static detect, process_chain.rs, optional aya eBPF probes, quarantine, sinkhole
-├── control-plane-rs/               # Unified Rust Axum control plane (str8-control-plane, SQLite WAL + optional PostgreSQL)
+├── agent-rs/                       # soar-agent (Rust): FIM, canary, YARA/JSON static detect, Sigma + process_chain.rs, optional aya eBPF probes, quarantine, sinkhole, block_ip firewall
+├── control-plane-rs/               # Unified Rust Axum control plane (str8-control-plane, SQLite WAL + optional PostgreSQL, /api/ingest/{falco,suricata,generic})
 ├── soar-indexer-rs/                # Native Rust OpenSearch-compatible indexer (Axum + SQLite WAL/FTS5, 39.57 MiB RAM)
 ├── soar-tui/                       # Read-only terminal dashboard (Rust + OpenTUI): fleet, events, HITL queue, quarantine, cases
 ├── soar-flow-workflows/            # Declarative playbooks for str8-flow (native Rust orchestrator)
@@ -337,15 +341,16 @@ python3 scripts/demo-sandbox.py --env-file .env
 ### Automated Test Suites
 
 ```bash
-# Dashboard unit tests (49/49), ESLint, TypeScript check, and Next.js production build
+# Dashboard unit tests (51/51), ESLint, TypeScript check, and Next.js production build
 npm --prefix dashboard run check
 
-# Full Python Backend, SOC Ops, MCP, AR & Setup test suites (306/306 in scripts, 20/20 in deploy)
+# Full Python Backend, SOC Ops, MCP, Ingest, AR & Setup test suites
 python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 -m unittest discover -s deploy -p 'test_*.py'
 
-# Rust soar-agent & soar-indexer-rs unit tests
+# Rust soar-agent, control-plane-rs & soar-indexer-rs unit tests
 cargo test --manifest-path agent-rs/Cargo.toml
+cargo test --manifest-path control-plane-rs/Cargo.toml
 cargo test --manifest-path soar-indexer-rs/Cargo.toml
 ```
 
