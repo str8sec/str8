@@ -426,8 +426,13 @@ def _validate_command(value):
             raise ValueError(f"target {action} must be a valid domain")
         if action == "sinkhole" and _fleet_sec.is_protected_domain(target):
             raise ValueError("the sinkhole target cannot be a critical or infrastructure domain")
+    elif action in ("block_ip", "unblock_ip"):
+        if not _fleet_sec.valid_ip_target(target):
+            raise ValueError(f"target {action} must be a valid IPv4 or IPv6 address")
+        if _fleet_sec.is_protected_ip(target):
+            raise ValueError("the block_ip target cannot be a protected or infrastructure IP")
     else:
-        raise ValueError("action must be quarantine|sinkhole|unsinkhole|scan|restore")
+        raise ValueError("action must be quarantine|sinkhole|unsinkhole|block_ip|unblock_ip|scan|restore")
     if len(actor) > 64 or any(ord(char) < 32 for char in actor):
         raise ValueError("invalid by")
     return {"agent_id": agent_id, "action": action, "target": target, "by": actor}

@@ -1605,6 +1605,35 @@ pub fn spawn_sysmon_monitor(
                                 dedup_c.lock().unwrap().record_sent(rid, &ev_c, Instant::now());
                             }
                         });
+                    } else if let Some(sm) = crate::sigma_rules::evaluate_global_sigma(&ev) {
+                        if dedup.lock().unwrap().is_duplicate(&sm.sigma_id, &ev, Instant::now()) {
+                            continue;
+                        }
+                        let Ok(permit) = post_sem.clone().try_acquire_owned() else {
+                            continue;
+                        };
+                        warn!(
+                            sigma_id = %sm.sigma_id,
+                            title = %sm.title,
+                            level = sm.level,
+                            image = %ev.image,
+                            "SIGMA PROCESS RULE TERDETEKSI!"
+                        );
+                        let payload = crate::sigma_rules::build_sigma_payload(&agent_id, &agent_name, &ev, &sm);
+                        let c = client.clone();
+                        let wh = webhook.clone();
+                        let sec = webhook_secret.clone();
+                        let tok = poll_token.clone();
+                        let label = format!("sigma:{}:{}", sm.sigma_id, ev.image);
+                        let dedup_c = dedup.clone();
+                        let ev_c = ev.clone();
+                        let sid = sm.sigma_id.clone();
+                        tokio::spawn(async move {
+                            let _permit = permit;
+                            if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
+                                dedup_c.lock().unwrap().record_sent(&sid, &ev_c, Instant::now());
+                            }
+                        });
                     }
                 }
                 cur_after = max_id;
@@ -1787,6 +1816,35 @@ pub fn spawn_sysmon_monitor(
                         let _permit = permit;
                         if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
                             dedup_c.lock().unwrap().record_sent(rid, &ev_c, Instant::now());
+                        }
+                    });
+                } else if let Some(sm) = crate::sigma_rules::evaluate_global_sigma(&ev) {
+                    if dedup.lock().unwrap().is_duplicate(&sm.sigma_id, &ev, Instant::now()) {
+                        continue;
+                    }
+                    let Ok(permit) = post_sem.clone().try_acquire_owned() else {
+                        continue;
+                    };
+                    warn!(
+                        sigma_id = %sm.sigma_id,
+                        title = %sm.title,
+                        level = sm.level,
+                        image = %ev.image,
+                        "LINUX SIGMA PROCESS RULE TERDETEKSI!"
+                    );
+                    let payload = crate::sigma_rules::build_sigma_payload(&agent_id, &agent_name, &ev, &sm);
+                    let c = client.clone();
+                    let wh = webhook.clone();
+                    let sec = webhook_secret.clone();
+                    let tok = poll_token.clone();
+                    let label = format!("sigma:{}:{}", sm.sigma_id, ev.image);
+                    let dedup_c = dedup.clone();
+                    let ev_c = ev.clone();
+                    let sid = sm.sigma_id.clone();
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
+                            dedup_c.lock().unwrap().record_sent(&sid, &ev_c, Instant::now());
                         }
                     });
                 }

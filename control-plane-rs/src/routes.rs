@@ -9,7 +9,7 @@ use crate::models::{
 use crate::store::{Store, StoreError};
 use axum::{
     body::{to_bytes, Body},
-    extract::{Query, Request, State},
+    extract::{Path, Query, Request, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -85,6 +85,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/agents/commands", get(get_agent_commands))
         .route("/api/agents/ack", post(post_agent_ack))
         .route("/api/events", get(get_events).post(post_event))
+        .route("/api/ingest/{source}", post(post_external_ingest))
         .route("/api/audit", get(get_audit))
         .route("/api/audit/verify", post(post_verify_audit))
         // Strangler-fig fallback proxy to legacy fleet-monitor.py (when configured)
@@ -554,6 +555,150 @@ async fn post_event(
     }
 }
 
+fn normalize_external_ingest(source: &str, payload: &Value) -> Result<IngestEventReq, String> {
+    let obj = payload
+        .as_object()
+        .ok_or_else(|| "ingest payload must be a JSON object".to_string())?;
+    let src = source.trim().to_ascii_lowercase();
+    match src.as_str() {
+        "falco" => {
+            let rule = clean_str(obj.get("rule").and_then(Value::as_str), 256);
+            let output = clean_str(obj.get("output").and_then(Value::as_str), 1024);
+            if rule.is_empty() && output.is_empty() {
+                return Err("Falco payload requires 'rule' or 'output'".into());
+            }
+            let prio = clean_str(obj.get("priority").and_then(Value::as_str), 32).to_ascii_lowercase();
+            let severity = match prio.as_str() {
+                "emergency" | "alert" | "critical" => "CRITICAL",
+                "error" | "warning" | "" => "HIGH",
+                "notice" => "MEDIUM",
+                _ => "INFO",
+            };
+            let host = clean_str(obj.get("hostname").and_then(Value::as_str), 64);
+            let host_or_default = if host.is_empty() { "falco-host".to_string() } else { host };
+            Ok(IngestEventReq {
+                event_id: None,
+                agent_id: format!("ext-falco-{}", host_or_default),
+                agent_name: host_or_default,
+                severity: severity.to_string(),
+                rule_id: "falco-alert".to_string(),
+                title: if rule.is_empty() { output } else { format!("Falco: {rule}") },
+                payload: json!({"source": "falco", "raw": payload}),
+            })
+        }
+        "suricata" => {
+            let alert = obj
+                .get("alert")
+                .and_then(Value::as_object)
+                .ok_or_else(|| "Suricata EVE payload requires an 'alert' object".to_string())?;
+            let sig = clean_str(alert.get("signature").and_then(Value::as_str), 256);
+            if sig.is_empty() {
+                return Err("Suricata alert requires 'alert.signature'".into());
+            }
+            let sev_num = alert.get("severity").and_then(Value::as_i64).unwrap_or(2);
+            let severity = match sev_num {
+                1 => "CRITICAL",
+                2 => "HIGH",
+                _ => "MEDIUM",
+            };
+            let sig_id = alert
+                .get("signature_id")
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "0".to_string());
+            let sensor = clean_str(
+                obj.get("host")
+                    .or_else(|| obj.get("sensor"))
+                    .and_then(Value::as_str),
+                64,
+            );
+            let sensor_name = if sensor.is_empty() { "suricata-sensor".to_string() } else { sensor };
+            Ok(IngestEventReq {
+                event_id: None,
+                agent_id: format!("ext-suricata-{}", sensor_name),
+                agent_name: sensor_name,
+                severity: severity.to_string(),
+                rule_id: format!("suricata-{}", sig_id),
+                title: format!("Suricata: {sig}"),
+                payload: json!({"source": "suricata", "raw": payload}),
+            })
+        }
+        "generic" => {
+            let title = clean_str(
+                obj.get("title")
+                    .or_else(|| obj.get("description"))
+                    .and_then(Value::as_str),
+                256,
+            );
+            if title.is_empty() {
+                return Err("Generic payload requires 'title' or 'description'".into());
+            }
+            let sev = clean_str(obj.get("severity").and_then(Value::as_str), 16).to_ascii_uppercase();
+            let severity = match sev.as_str() {
+                "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" => sev,
+                _ => "HIGH".to_string(),
+            };
+            let host = clean_str(
+                obj.get("host")
+                    .or_else(|| obj.get("agent"))
+                    .and_then(Value::as_str),
+                64,
+            );
+            let host_name = if host.is_empty() { "external".to_string() } else { host };
+            let rule_id = clean_str(obj.get("rule_id").and_then(Value::as_str), 64);
+            Ok(IngestEventReq {
+                event_id: None,
+                agent_id: format!("ext-generic-{}", host_name),
+                agent_name: host_name,
+                severity,
+                rule_id: if rule_id.is_empty() { "ext-generic".to_string() } else { rule_id },
+                title,
+                payload: json!({"source": "generic", "raw": payload}),
+            })
+        }
+        other => Err(format!(
+            "unsupported ingest source '{other}' (expected falco|suricata|generic)"
+        )),
+    }
+}
+
+async fn post_external_ingest(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(source): Path<String>,
+    Json(payload): Json<Value>,
+) -> Response {
+    if let Err(resp) = st.require_admin(&headers) {
+        return resp;
+    }
+    let req = match normalize_external_ingest(&source, &payload) {
+        Ok(r) => r,
+        Err(msg) => return (StatusCode::BAD_REQUEST, Json(json!({"error": msg}))).into_response(),
+    };
+    match st.store.ingest_event(&req).await {
+        Ok(event) => {
+            let _ = st
+                .store
+                .append_audit(
+                    &format!("ingest:{source}"),
+                    &format!("ingest.{source}"),
+                    &event.event_id,
+                    &json!({"severity": event.severity, "rule_id": event.rule_id}),
+                )
+                .await;
+            (
+                StatusCode::CREATED,
+                Json(json!({"ok": true, "source": source, "event": event})),
+            )
+                .into_response()
+        }
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
 async fn get_audit(
     State(st): State<AppState>,
     headers: HeaderMap,
@@ -767,5 +912,55 @@ mod tests {
         assert!(metrics_text.contains("str8_fleet_agents_ebpf_active 1"));
         assert!(metrics_text.contains("str8_hitl_decisions_by_action{action=\"quarantine\"} 1"));
         assert!(metrics_text.contains("str8_audit_chain_entries_total 1"));
+
+        // 7. Queue block_ip Active Response + universal Falco & Suricata ingestion
+        let blk = client
+            .post(format!("{base}/api/commands"))
+            .bearer_auth(&token)
+            .json(&json!({
+                "agent_id": "agent-01",
+                "action": "block_ip",
+                "target": "198.51.100.42",
+                "reason": "C2 egress"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(blk.status(), StatusCode::CREATED);
+
+        let falco = client
+            .post(format!("{base}/api/ingest/falco"))
+            .bearer_auth(&token)
+            .json(&json!({
+                "rule": "Terminal shell in container",
+                "priority": "Warning",
+                "hostname": "k8s-worker-01",
+                "output": "Shell spawned in container"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(falco.status(), StatusCode::CREATED);
+
+        let suri = client
+            .post(format!("{base}/api/ingest/suricata"))
+            .bearer_auth(&token)
+            .json(&json!({
+                "host": "edge-ids-01",
+                "src_ip": "10.0.0.5",
+                "dest_ip": "198.51.100.42",
+                "alert": {
+                    "signature": "ET MALWARE CobaltStrike Beacon",
+                    "signature_id": 2030001,
+                    "severity": 1
+                }
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(suri.status(), StatusCode::CREATED);
+        let suri_body: Value = suri.json().await.unwrap();
+        assert_eq!(suri_body["event"]["severity"], "CRITICAL");
+        assert_eq!(suri_body["event"]["rule_id"], "suricata-2030001");
     }
 }

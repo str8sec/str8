@@ -12,6 +12,7 @@ import urllib.request
 import uuid
 
 from . import enrollment as _fleet_enroll
+from . import ingest as _fleet_ingest
 from . import locks as _fleet_locks
 from . import metrics as _fleet_metrics
 from . import notifications as _fleet_notif
@@ -572,6 +573,8 @@ def handle_post(h, parsed, fm):
         _post_hitl_resolve(h, fm)
     elif path in ("/api/agent/webhook/alert", "/api/agent/webhook/phishing"):
         _post_agent_webhook_relay(h, path, fm)
+    elif path in ("/api/ingest/falco", "/api/ingest/suricata", "/api/ingest/generic"):
+        _post_external_ingest(h, path.rsplit("/", 1)[-1], fm)
     else:
         h._json(404, {"error": "not found"})
 
@@ -1859,10 +1862,10 @@ def _post_commands_ack(h, fm):
         if updated.get("status") == "succeeded":
             ack_action = str(updated.get("action") or "").strip().lower()
             ack_target = str(updated.get("target") or "").strip()
-            if ack_action in ("quarantine", "sinkhole", "restore") and ack_target:
+            if ack_action in ("quarantine", "sinkhole", "block_ip", "restore") and ack_target:
                 matched_keys = _fleet_soc.event_ids_for_target(fm._db, aid, ack_target)
                 if matched_keys:
-                    if ack_action in ("quarantine", "sinkhole"):
+                    if ack_action in ("quarantine", "sinkhole", "block_ip"):
                         _fleet_soc.auto_sync_triage_if_unset(
                             fm._db,
                             matched_keys,
@@ -1891,6 +1894,44 @@ def _post_commands_ack(h, fm):
         h._json(200, {"ok": True, "command": updated})
     except Exception as e:
         h._json(400, {"error": str(e)})
+
+
+def _post_external_ingest(h, source, fm):
+    valid_key, key_info = fm._verify_api_key(h.headers, "write:investigations")
+    if not valid_key and not fm._bearer_matches(h.headers, fm.FLEET_COMMAND_TOKEN):
+        h._unauthorized()
+        return
+    j, err = h._read_json(max_bytes=131072)
+    if err:
+        return
+    try:
+        ev = _fleet_ingest.normalize_external_alert(source, j)
+    except ValueError as exc:
+        h._json(400, {"error": str(exc)})
+        return
+    try:
+        with _fleet_locks.EVENTS_LOCK:
+            fm.EVENTS.append(ev)
+            del fm.EVENTS[:-fm.EVENTS_MAX]
+        fm._event_store_insert(ev)
+        actor = f"apikey:{key_info.get('key_prefix', 'm2m')}" if valid_key and isinstance(key_info, dict) else f"ingest:{source}"
+        fm._record_audit(
+            f"ingest.{source}",
+            target=f"{ev.get('agent_id', '-')}:{ev.get('rule_id', '-')}",
+            status="ok",
+            detail={
+                "event_id": ev.get("id"),
+                "severity": ev.get("severity"),
+                "rule_desc": str(ev.get("rule_desc") or "")[:160],
+                "mitre_ids": ev.get("mitre_ids", []),
+            },
+            actor=actor,
+            role="integration",
+            ip=h.client_address[0],
+        )
+        h._json(201, {"ok": True, "source": source, "event": ev})
+    except Exception as exc:
+        h._json(500, {"error": str(exc)})
 
 
 def _post_triage(h, fm):

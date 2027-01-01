@@ -60,6 +60,9 @@ pub(crate) struct StaticRule {
     pub all_strings: Vec<String>,
     #[serde(default)]
     pub hex_patterns: Vec<String>,
+    /// Optional YARA-style `N of them` threshold across `any_strings` + `hex_patterns`.
+    #[serde(default)]
+    pub min_matches: Option<usize>,
 }
 
 fn default_custom_rule_id() -> String {
@@ -114,12 +117,53 @@ impl StaticAnalysis {
     }
 }
 
-/// Load custom static rules from a JSON file (either a JSON array of rules or `{"rules": [...]}`).
+/// Load custom static rules from a JSON file, a YARA (`.yar`/`.yara`) file, or a directory
+/// containing `.json`, `.yar`, and `.yara` rule files.
 pub(crate) fn load_static_rules(path: &Path) -> Result<Vec<StaticRule>> {
+    if path.is_dir() {
+        let mut files = Vec::new();
+        collect_rule_files(path, &mut files)?;
+        files.sort();
+        let mut rules = Vec::new();
+        for f in files {
+            rules.extend(load_single_rule_file(&f)?);
+        }
+        return Ok(rules);
+    }
+    load_single_rule_file(path)
+}
+
+fn collect_rule_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let p = entry.path();
+        if p.is_dir() {
+            collect_rule_files(&p, out)?;
+        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("json")
+                || ext.eq_ignore_ascii_case("yar")
+                || ext.eq_ignore_ascii_case("yara")
+            {
+                out.push(p);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn load_single_rule_file(path: &Path) -> Result<Vec<StaticRule>> {
     let raw = std::fs::read_to_string(path)?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(Vec::new());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext == "yar" || ext == "yara" || trimmed.starts_with("rule ") || trimmed.starts_with("/*") {
+        return parse_yara_rules(&raw);
     }
     let val: serde_json::Value = serde_json::from_str(trimmed)?;
     if val.is_array() {
@@ -131,6 +175,273 @@ pub(crate) fn load_static_rules(path: &Path) -> Result<Vec<StaticRule>> {
         return Ok(rules);
     }
     anyhow::bail!("static rules JSON must be an array or an object with a 'rules' array");
+}
+
+fn strip_yara_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let chars: Vec<char> = src.chars().collect();
+    let mut i = 0;
+    let mut in_str = false;
+    while i < chars.len() {
+        if in_str {
+            out.push(chars[i]);
+            if chars[i] == '\\' && i + 1 < chars.len() {
+                i += 1;
+                out.push(chars[i]);
+            } else if chars[i] == '"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if chars[i] == '"' {
+            in_str = true;
+            out.push(chars[i]);
+            i += 1;
+        } else if chars[i] == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+        } else if chars[i] == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(chars.len());
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn unescape_yara_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('x') => {
+                    let h1 = chars.next().unwrap_or('0');
+                    let h2 = chars.next().unwrap_or('0');
+                    let hex_s = format!("{h1}{h2}");
+                    if let Ok(b) = u8::from_str_radix(&hex_s, 16) {
+                        out.push(b as char);
+                    }
+                }
+                Some(other) => out.push(other),
+                None => break,
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Pure-Rust subset parser for standard `.yar`/`.yara` rules (`meta`, `strings`, `condition`).
+pub(crate) fn parse_yara_rules(src: &str) -> Result<Vec<StaticRule>> {
+    let cleaned = strip_yara_comments(src);
+    let mut rules = Vec::new();
+    let bytes = cleaned.as_bytes();
+    let mut pos = 0;
+
+    while let Some(rel) = cleaned[pos..].find("rule ") {
+        let start = pos + rel;
+        // Ensure word boundary before `rule `
+        if start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
+            pos = start + 5;
+            continue;
+        }
+        let after_rule = &cleaned[start + 5..];
+        let Some(brace_rel) = after_rule.find('{') else {
+            break;
+        };
+        let header = after_rule[..brace_rel].trim();
+        let rule_name = header
+            .split(|c: char| c.is_ascii_whitespace() || c == ':')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let body_start = start + 5 + brace_rel + 1;
+        // Walk balanced braces, respecting quoted strings so `{` in hex patterns `{ 4D 5A }` works.
+        let mut depth: i32 = 1;
+        let mut in_str = false;
+        let mut i = body_start;
+        while i < bytes.len() && depth > 0 {
+            let b = bytes[i];
+            if in_str {
+                if b == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if b == b'"' {
+                    in_str = false;
+                }
+            } else {
+                match b {
+                    b'"' => in_str = true,
+                    b'{' => depth += 1,
+                    b'}' => depth -= 1,
+                    _ => {}
+                }
+            }
+            i += 1;
+        }
+        if depth != 0 {
+            anyhow::bail!("unterminated YARA rule '{}'", rule_name);
+        }
+        let body = &cleaned[body_start..i - 1];
+        pos = i;
+
+        let mut description = rule_name.clone();
+        let mut severity = "high".to_string();
+        let mut mitre_id = String::new();
+        let mut rule_id = "100025".to_string();
+        let mut extensions: Vec<String> = Vec::new();
+        let mut text_strings: Vec<String> = Vec::new();
+        let mut hex_patterns: Vec<String> = Vec::new();
+        let mut condition_lines: Vec<String> = Vec::new();
+
+        #[derive(PartialEq, Eq)]
+        enum YaraSection {
+            None,
+            Meta,
+            Strings,
+            Condition,
+        }
+        let mut sec = YaraSection::None;
+
+        for line in body.lines() {
+            let t = line.trim();
+            if t.is_empty() {
+                continue;
+            }
+            if t == "meta:" {
+                sec = YaraSection::Meta;
+                continue;
+            } else if t == "strings:" {
+                sec = YaraSection::Strings;
+                continue;
+            } else if t == "condition:" {
+                sec = YaraSection::Condition;
+                continue;
+            }
+
+            match sec {
+                YaraSection::Meta => {
+                    if let Some((k, v)) = t.split_once('=') {
+                        let key = k.trim().to_ascii_lowercase();
+                        let val = v.trim().trim_matches('"').to_string();
+                        match key.as_str() {
+                            "description" => description = val,
+                            "severity" => severity = val,
+                            "mitre_id" | "mitre" | "mitre_attack" => mitre_id = val,
+                            "rule_id" => rule_id = val,
+                            "extensions" => {
+                                extensions = val
+                                    .split(',')
+                                    .map(|e| e.trim().to_string())
+                                    .filter(|e| !e.is_empty())
+                                    .collect();
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                YaraSection::Strings => {
+                    if let Some((_, rhs)) = t.split_once('=') {
+                        let rhs = rhs.trim();
+                        if rhs.starts_with('"') {
+                            // Find closing unescaped quote
+                            let rbytes = rhs.as_bytes();
+                            let mut j = 1;
+                            while j < rbytes.len() {
+                                if rbytes[j] == b'\\' {
+                                    j += 2;
+                                    continue;
+                                }
+                                if rbytes[j] == b'"' {
+                                    break;
+                                }
+                                j += 1;
+                            }
+                            let lit = unescape_yara_string(&rhs[1..j.min(rhs.len())]);
+                            let mods = rhs.get(j + 1..).unwrap_or("").to_ascii_lowercase();
+                            if !lit.is_empty() {
+                                text_strings.push(lit.clone());
+                                if mods.contains("wide") {
+                                    let wide_hex: String = lit
+                                        .encode_utf16()
+                                        .flat_map(|u| u.to_le_bytes())
+                                        .map(|b| format!("{:02x}", b))
+                                        .collect();
+                                    hex_patterns.push(wide_hex);
+                                }
+                            }
+                        } else if rhs.starts_with('{') {
+                            if let Some(end_brace) = rhs.find('}') {
+                                let hex_body = rhs[1..end_brace].trim().to_string();
+                                if !hex_body.is_empty() {
+                                    hex_patterns.push(hex_body);
+                                }
+                            }
+                        }
+                    }
+                }
+                YaraSection::Condition => condition_lines.push(t.to_string()),
+                YaraSection::None => {}
+            }
+        }
+
+        if rule_name.is_empty() || (text_strings.is_empty() && hex_patterns.is_empty()) {
+            continue;
+        }
+        let cond = condition_lines.join(" ").to_ascii_lowercase();
+        let total_patterns = text_strings.len() + hex_patterns.len();
+        let (all_strings, any_strings, min_matches) = if cond.contains("all of")
+            || (cond.contains(" and ") && !cond.contains(" or "))
+        {
+            (text_strings, Vec::new(), None)
+        } else if let Some(n) = parse_yara_n_of(&cond) {
+            (Vec::new(), text_strings, Some(n.clamp(1, total_patterns)))
+        } else {
+            (Vec::new(), text_strings, Some(1))
+        };
+
+        rules.push(StaticRule {
+            id: rule_name,
+            name: description,
+            rule_id,
+            severity,
+            mitre_id,
+            extensions,
+            any_strings,
+            all_strings,
+            hex_patterns,
+            min_matches,
+        });
+    }
+    Ok(rules)
+}
+
+fn parse_yara_n_of(cond: &str) -> Option<usize> {
+    let tokens: Vec<&str> = cond.split_whitespace().collect();
+    for w in tokens.windows(2) {
+        if w[1] == "of" {
+            if let Ok(n) = w[0].parse::<usize>() {
+                return Some(n);
+            }
+        }
+    }
+    None
 }
 
 fn read_bounded_slices(path: &Path) -> Result<(Vec<u8>, Vec<u8>, u64)> {
@@ -570,26 +881,53 @@ pub(crate) fn inspect_bytes(
         if !has_conditions {
             continue;
         }
-        let all_ok = rule.all_strings.iter().all(|s| {
-            contains_ascii_case_insensitive(head, s) || contains_ascii_case_insensitive(tail, s)
-        });
-        if !all_ok {
-            continue;
-        }
-        let any_ok = rule.any_strings.is_empty()
-            || rule.any_strings.iter().any(|s| {
-                contains_ascii_case_insensitive(head, s) || contains_ascii_case_insensitive(tail, s)
+        if let Some(min_n) = rule.min_matches {
+            let str_hits = rule
+                .any_strings
+                .iter()
+                .filter(|s| {
+                    contains_ascii_case_insensitive(head, s)
+                        || contains_ascii_case_insensitive(tail, s)
+                })
+                .count();
+            let hex_hits = rule
+                .hex_patterns
+                .iter()
+                .filter(|hp| {
+                    decode_hex_pattern(hp)
+                        .map(|bytes| {
+                            contains_subslice(head, &bytes) || contains_subslice(tail, &bytes)
+                        })
+                        .unwrap_or(false)
+                })
+                .count();
+            if str_hits + hex_hits < min_n {
+                continue;
+            }
+        } else {
+            let all_ok = rule.all_strings.iter().all(|s| {
+                contains_ascii_case_insensitive(head, s)
+                    || contains_ascii_case_insensitive(tail, s)
             });
-        if !any_ok {
-            continue;
-        }
-        let hex_ok = rule.hex_patterns.iter().all(|hp| {
-            decode_hex_pattern(hp)
-                .map(|bytes| contains_subslice(head, &bytes) || contains_subslice(tail, &bytes))
-                .unwrap_or(false)
-        });
-        if !hex_ok {
-            continue;
+            if !all_ok {
+                continue;
+            }
+            let any_ok = rule.any_strings.is_empty()
+                || rule.any_strings.iter().any(|s| {
+                    contains_ascii_case_insensitive(head, s)
+                        || contains_ascii_case_insensitive(tail, s)
+                });
+            if !any_ok {
+                continue;
+            }
+            let hex_ok = rule.hex_patterns.iter().all(|hp| {
+                decode_hex_pattern(hp)
+                    .map(|bytes| contains_subslice(head, &bytes) || contains_subslice(tail, &bytes))
+                    .unwrap_or(false)
+            });
+            if !hex_ok {
+                continue;
+            }
         }
 
         findings.push(StaticFinding {
@@ -781,6 +1119,70 @@ mod tests {
         // Wrong extension must not match
         let res_skip = inspect_bytes(Path::new("/home/user/Downloads/test.txt"), sample, &[], sample.len() as u64, &rules);
         assert!(res_skip.is_clean());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_and_evaluates_yara_rules_from_file_and_directory() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/soar-test-yara-rules");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let yar_path: PathBuf = dir.join("community.yar");
+        std::fs::write(
+            &yar_path,
+            r#"
+// Community YARA test
+rule Webshell_Eval_Test {
+    meta:
+        description = "PHP eval + base64 webshell"
+        severity = "high"
+        mitre_id = "T1505.003"
+        rule_id = "100027"
+        extensions = ".php"
+    strings:
+        $a = "eval(" nocase
+        $b = "base64_decode(" nocase
+        $c = "$_POST[" nocase
+    condition:
+        2 of them
+}
+
+rule Beacon_All_Hex {
+    meta:
+        description = "PE beacon marker"
+        severity = "critical"
+        mitre_id = "T1055"
+        rule_id = "100028"
+    strings:
+        $mz = { 4D 5A }
+        $s1 = "ReflectiveLoader" ascii
+    condition:
+        all of them
+}
+"#,
+        )
+        .unwrap();
+
+        let rules = load_static_rules(&dir).unwrap();
+        assert_eq!(rules.len(), 2);
+
+        let php_evil = b"<?php eval(base64_decode($_POST['x'])); ?>";
+        let res_php = inspect_bytes(Path::new("/var/www/shell.php"), php_evil, &[], php_evil.len() as u64, &rules);
+        assert_eq!(res_php.verdict, "suspicious");
+        assert_eq!(res_php.top_rule_id.as_deref(), Some("100027"));
+        assert!(res_php.mitre_ids.contains(&"T1505.003".to_string()));
+
+        // Only 1 string match must NOT trigger `2 of them`
+        let php_ok = b"<?php echo base64_decode('aGk='); ?>";
+        let res_ok = inspect_bytes(Path::new("/var/www/ok.php"), php_ok, &[], php_ok.len() as u64, &rules);
+        assert!(res_ok.is_clean());
+
+        // Hex + ASCII `all of them` rule
+        let pe_evil = b"MZ\x90\x00ReflectiveLoader";
+        let res_pe = inspect_bytes(Path::new("/tmp/x.dll"), pe_evil, &[], pe_evil.len() as u64, &rules);
+        assert_eq!(res_pe.verdict, "malicious");
+        assert_eq!(res_pe.top_rule_id.as_deref(), Some("100028"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -13,10 +13,12 @@ mod canary;
 mod comms;
 mod ebpf_sensor;
 mod fim;
+mod firewall;
 mod phishing;
 mod process_chain;
 mod quarantine;
 mod scanner;
+mod sigma_rules;
 mod sinkhole;
 mod static_detect;
 
@@ -112,9 +114,13 @@ pub(crate) struct Args {
     #[arg(long, value_delimiter = ',')]
     phishing_log: Option<Vec<String>>,
 
-    /// Path file JSON aturan deteksi statis lokal (opsional; fallback env SOAR_STATIC_RULES).
+    /// Path file JSON/YARA (.json/.yar/.yara) atau direktori aturan deteksi statis lokal (opsional; fallback env SOAR_STATIC_RULES).
     #[arg(long, default_value = "")]
     static_rules: String,
+
+    /// Path file atau direktori aturan Sigma YAML (.yml/.yaml) untuk deteksi process_creation (opsional; fallback env SOAR_SIGMA_RULES).
+    #[arg(long, default_value = "")]
+    sigma_rules: String,
 
     /// Aktifkan sensor Linux eBPF (aya) opsional untuk proses singkat, memfd_create, dan egress DNS (fallback env SOAR_EBPF_ENABLED=1).
     #[arg(long, default_value_t = false)]
@@ -145,6 +151,19 @@ async fn main() -> Result<()> {
         match static_detect::init_global_rules(&args.static_rules) {
             Ok(n) => info!(path = %args.static_rules, rules = n, "aturan deteksi statis lokal dimuat"),
             Err(e) => warn!(path = %args.static_rules, error = %e, "gagal memuat aturan deteksi statis lokal; lanjut dengan aturan bawaan"),
+        }
+    }
+    if args.sigma_rules.trim().is_empty() {
+        if let Ok(env_sigma) = std::env::var("SOAR_SIGMA_RULES") {
+            if !env_sigma.trim().is_empty() {
+                args.sigma_rules = env_sigma.trim().to_string();
+            }
+        }
+    }
+    if !args.sigma_rules.trim().is_empty() {
+        match sigma_rules::init_global_sigma_rules(&args.sigma_rules) {
+            Ok(n) => info!(path = %args.sigma_rules, rules = n, "aturan Sigma process_creation dimuat"),
+            Err(e) => warn!(path = %args.sigma_rules, error = %e, "gagal memuat aturan Sigma; lanjut dengan aturan bawaan"),
         }
     }
     if !args.ebpf {
@@ -1073,6 +1092,7 @@ mod tests {
             process_chain_poll_secs: 5,
             phishing_log: None,
             static_rules: "".to_string(),
+            sigma_rules: "".to_string(),
             ebpf: false,
             ebpf_object: "".to_string(),
         };
@@ -1158,6 +1178,7 @@ mod tests {
             process_chain_poll_secs: 5,
             phishing_log: None,
             static_rules: "".to_string(),
+            sigma_rules: "".to_string(),
             ebpf: false,
             ebpf_object: "".to_string(),
         };

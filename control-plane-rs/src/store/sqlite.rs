@@ -927,6 +927,8 @@ impl SqliteStore {
             "restore",
             "sinkhole",
             "unsinkhole",
+            "block_ip",
+            "unblock_ip",
             "scan",
             "isolate",
         ];
