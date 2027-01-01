@@ -3,6 +3,7 @@ import { fleetBaseUrl } from "./requestGuard.ts";
 
 export const SESSION_COOKIE_NAME = "soar_session";
 export const MFA_COOKIE_NAME = "soar_mfa";
+export const MFA_CHALLENGE_COOKIE_NAME = "soar_mfa_challenge";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const MFA_CHALLENGE_TTL_SECONDS = 5 * 60;
 
@@ -125,6 +126,7 @@ export interface MfaChallengePayload {
   role: UserRole;
   email?: string;
   name?: string;
+  tokenVersion?: number;
 }
 
 function mfaChallengeSignature(expires: string, payloadEncoded: string, secret: string): string {
@@ -202,6 +204,18 @@ export function mfaSessionCookie(value: string, secure: boolean): string {
     "HttpOnly",
     "SameSite=Strict",
     `Max-Age=${SESSION_TTL_SECONDS}`,
+  ];
+  if (secure) attributes.push("Secure");
+  return attributes.join("; ");
+}
+
+export function mfaChallengeCookie(value: string, secure: boolean): string {
+  const attributes = [
+    `${MFA_CHALLENGE_COOKIE_NAME}=${value}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Strict",
+    `Max-Age=${MFA_CHALLENGE_TTL_SECONDS}`,
   ];
   if (secure) attributes.push("Secure");
   return attributes.join("; ");
@@ -547,14 +561,38 @@ export async function resolveSessionState(
   // 2. Cookie sesi resmi SOAR (HMAC-SHA256 HttpOnly SameSite=Strict)
   if (!validLoginToken(secret)) return { user: null, mfaPending: false, authSource: null };
   const cookieValue = sessionFromRequest(request);
-  if (!cookieValue) return { user: null, mfaPending: false, authSource: null };
-  const parsed = parseSession(cookieValue, secret, now);
-  if (parsed.valid && parsed.user) {
-    const revalidated = await revalidateCookieSessionUser(parsed.user, now);
-    if (!revalidated) {
-      return { user: null, mfaPending: false, authSource: null };
+  if (cookieValue) {
+    const parsed = parseSession(cookieValue, secret, now);
+    if (parsed.valid && parsed.user) {
+      const revalidated = await revalidateCookieSessionUser(parsed.user, now);
+      if (!revalidated) {
+        return { user: null, mfaPending: false, authSource: null };
+      }
+      return { user: revalidated, mfaPending: false, authSource: "cookie" };
     }
-    return { user: revalidated, mfaPending: false, authSource: "cookie" };
+  }
+
+  // 3. Pending MFA challenge cookie (issued by cloud-handoff when local TOTP MFA is enabled)
+  const challengeValue = cookieValueFromRequest(request, MFA_CHALLENGE_COOKIE_NAME);
+  if (challengeValue) {
+    const parsedChallenge = parseMfaChallengeToken(challengeValue, secret, now);
+    if (parsedChallenge.valid && parsedChallenge.user) {
+      const revalidated = await revalidateCookieSessionUser(
+        {
+          username: parsedChallenge.user.username,
+          role: parsedChallenge.user.role,
+          email: parsedChallenge.user.email || "",
+          name: parsedChallenge.user.name || parsedChallenge.user.username,
+          totpEnabled: true,
+          tokenVersion: parsedChallenge.user.tokenVersion ?? 1,
+        },
+        now,
+      );
+      if (!revalidated) {
+        return { user: null, mfaPending: false, authSource: null };
+      }
+      return { user: revalidated, mfaPending: true, authSource: "cookie" };
+    }
   }
   return { user: null, mfaPending: false, authSource: null };
 }

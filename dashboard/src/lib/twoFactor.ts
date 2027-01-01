@@ -173,7 +173,7 @@ export async function sendResendEmail(
       <p style="margin: 6px 0 0 0; color: #94a3b8; font-size: 13px;">Two-step verification (2FA) for admin access</p>
     </div>
     <div style="padding: 30px;">
-      <p style="margin: 0 0 16px 0; font-size: 14px; color: #334155;">Halo Administrator,</p>
+      <p style="margin: 0 0 16px 0; font-size: 14px; color: #334155;">Hello Administrator,</p>
       <p style="margin: 0 0 24px 0; font-size: 14px; color: #334155;">
         A 2FA check was requested to manage <strong>API keys</strong> and <strong>Active Response</strong>.
       </p>

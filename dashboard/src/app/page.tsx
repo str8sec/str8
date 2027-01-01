@@ -9,7 +9,7 @@ import { ModulesHub } from '@/components/str8/ModulesHub';
 import type { SettingsTabId } from '@/components/str8/SettingsView';
 import type { SecurityEventsTabId } from '@/components/str8/SecurityEventsDashboard';
 import type { AgentsTabId, AgentsViewMode } from '@/components/str8/AgentsManagement';
-import { useFleet } from '@/lib/fleet';
+import { isExternalAgentId, useFleet } from '@/lib/fleet';
 import type { HistorySource, PeriodPreset } from '@/lib/fleet';
 
 function ViewSkeleton() {
@@ -358,10 +358,10 @@ function AuthenticatedDashboard({ userRole }: { userRole: 'admin' | 'analyst' | 
   const selectedAgent = useMemo(() => {
     if (!agents.length) return undefined;
     if (!selectedAgentId) return agents[0];
+    if (isExternalAgentId(selectedAgentId)) return undefined;
     return (
       agents.find((a) => a.id === selectedAgentId) ||
-      agents.find((a) => a.id === selectedAgentId.replace(/^0+/, '')) ||
-      agents[0]
+      agents.find((a) => a.id === selectedAgentId.replace(/^0+/, ''))
     );
   }, [agents, selectedAgentId]);
   const effectiveAgentId = selectedAgent?.id || selectedAgentId;

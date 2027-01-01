@@ -101,8 +101,8 @@ This document defines the security model, trust boundaries, adversary assumption
 
 | Area | Residual Risk | Recommended Mitigation |
 |------|---------------|------------------------|
-| **DoH / Direct-IP E2** | Bypasses `/etc/hosts` sinkhole | Block outbound DNS (`53/853`) and known DoH endpoints at gateway firewall |
+| **DoH / Direct-IP C2** | Bypasses `/etc/hosts` sinkhole | Block outbound DNS (`53/853`) and known DoH endpoints at gateway firewall |
 | **Compromised Root/SYSTEM** | Can disable user-space agent | Monitor missing heartbeats via `health-monitor` + forward audit logs off-host |
 | **Exposed Control Plane** | Direct port `8080`/`9200` access | Run `deploy/selfhost` (internal Docker bridge) or apply `scripts/firewall-soar.sh` |
-| **LLM Prompt Injection** | Malicious filenames/URLs in prompts | Keep untrusted fields delimited; enforce deterministic confidence policy in `Tentukan Otonomi` |
+| **LLM Prompt Injection** | Malicious filenames/URLs in prompts | Keep untrusted fields delimited; enforce the deterministic Confidence-to-Autonomy policy before any containment runs |
 | **Plaintext HTTP Self-Host** | Session cookie interception on LAN | Use `--domain <fqdn>` with Caddy HTTPS or terminate TLS behind a trusted proxy |

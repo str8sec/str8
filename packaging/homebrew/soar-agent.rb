@@ -1,7 +1,7 @@
 class SoarAgent < Formula
   desc "Lightweight Rust endpoint security agent for str8 SOAR"
   homepage "https://github.com/str8sec/str8"
-  version "1.6.0"
+  version "2.1.0"
   license "GPL-2.0-only"
 
   on_macos do

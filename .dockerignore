@@ -1,0 +1,17 @@
+.git/
+.env
+.env.*
+!.env.example
+**/.fleet-*.db*
+**/.fleet-*.json
+state/
+target/
+**/target/
+**/node_modules/
+dashboard/.next/
+**/__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tracing::info;
 
-use crate::fim::command_target_allowed;
+use crate::fim::{command_target_allowed, has_symlink_ancestor, is_protected_restore_path};
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub(crate) struct QuarantineRecord {
@@ -184,6 +184,43 @@ pub(crate) fn do_quarantine(path: &str) -> Result<String> {
     do_quarantine_inner(path)
 }
 
+fn lock_quarantined_file(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000));
+    }
+    #[cfg(windows)]
+    {
+        // Kunci ACL file karantina pada Windows agar tidak dapat dieksekusi oleh user standar
+        let _ = std::process::Command::new("icacls")
+            .arg(path)
+            .args([
+                "/inheritance:r",
+                "/grant:r",
+                "SYSTEM:(R,W)",
+                "/deny",
+                "*S-1-1-0:(X)",
+            ])
+            .output();
+    }
+}
+
+fn unlock_quarantined_file(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644));
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("icacls")
+            .arg(path)
+            .args(["/reset"])
+            .output();
+    }
+}
+
 pub(crate) fn do_quarantine_inner(path: &str) -> Result<String> {
     let src = Path::new(path);
     let meta = std::fs::symlink_metadata(src)
@@ -198,25 +235,7 @@ pub(crate) fn do_quarantine_inner(path: &str) -> Result<String> {
     let nanos = chrono::Utc::now().timestamp_subsec_nanos();
     let dest = quarantine_dir.join(format!("{}.{}.{}.quarantined", filename, ts, nanos));
     move_file_cross_device(src, &dest)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o000));
-    }
-    #[cfg(windows)]
-    {
-        // Kunci ACL file karantina pada Windows agar tidak dapat dieksekusi oleh user standar
-        let _ = std::process::Command::new("icacls")
-            .arg(&dest)
-            .args([
-                "/inheritance:r",
-                "/grant:r",
-                "SYSTEM:(R,W)",
-                "/deny",
-                "*S-1-1-0:(X)",
-            ])
-            .output();
-    }
+    lock_quarantined_file(&dest);
 
     // Catat ke manifest untuk mendukung pemulihan (unquarantine / restore)
     let mut records = read_quarantine_manifest(&quarantine_dir);
@@ -280,30 +299,63 @@ pub(crate) fn do_restore_from_dir(target: &str, quarantine_dir: &Path) -> Result
         );
     }
 
-    #[cfg(unix)]
+    if !is_safe_absolute_path(orig_path)
+        || orig_path
+            .components()
+            .any(|c| matches!(c, std::path::Component::CurDir))
+        || is_protected_restore_path(orig_path)
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(qpath, std::fs::Permissions::from_mode(0o644));
-    }
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("icacls")
-            .arg(qpath)
-            .args(["/reset"])
-            .output();
-    }
-
-    if let Some(parent) = orig_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    if std::fs::symlink_metadata(orig_path).is_ok() {
         anyhow::bail!(
-            "berkas tujuan sudah ada, restore dibatalkan agar tidak menimpa: {}",
+            "jalur tujuan restore tidak aman atau dilindungi: {}",
             record.original
         );
     }
 
-    move_file_cross_device(qpath, orig_path)?;
+    // Validasi tujuan & direktori induk (termasuk symlink/dangling symlink) SEBELUM membuka izin file karantina.
+    if orig_path.exists() || std::fs::symlink_metadata(orig_path).is_ok() {
+        anyhow::bail!(
+            "berkas tujuan sudah ada atau berupa symlink, restore dibatalkan agar tidak menimpa: {}",
+            record.original
+        );
+    }
+
+    if let Some(parent) = orig_path.parent() {
+        if has_symlink_ancestor(parent) {
+            anyhow::bail!(
+                "direktori tujuan mengandung symlink, restore dibatalkan: {}",
+                parent.display()
+            );
+        }
+        std::fs::create_dir_all(parent)?;
+        let parent_meta = std::fs::symlink_metadata(parent)?;
+        if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+            anyhow::bail!(
+                "direktori tujuan tidak valid atau berupa symlink: {}",
+                parent.display()
+            );
+        }
+        let canon_parent = std::fs::canonicalize(parent)?;
+        if is_protected_restore_path(&canon_parent) {
+            anyhow::bail!(
+                "direktori tujuan mengarah ke path sistem dilindungi: {}",
+                canon_parent.display()
+            );
+        }
+    }
+
+    if orig_path.exists() || std::fs::symlink_metadata(orig_path).is_ok() {
+        anyhow::bail!(
+            "berkas tujuan sudah ada atau berupa symlink, restore dibatalkan agar tidak menimpa: {}",
+            record.original
+        );
+    }
+
+    unlock_quarantined_file(qpath);
+
+    if let Err(e) = move_file_cross_device(qpath, orig_path) {
+        lock_quarantined_file(qpath);
+        return Err(e.into());
+    }
     let _ = write_quarantine_manifest(quarantine_dir, &records);
     info!(quarantined = %record.quarantined, original = %record.original, "restored");
     Ok(format!(
@@ -493,5 +545,122 @@ pub(crate) async fn quarantine_server(
             );
             let _ = socket.write_all(resp.as_bytes()).await;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_refuses_existing_destination_and_keeps_quarantined_locked() {
+        let dir = std::env::temp_dir().join(format!(
+            "soar-quar-locked-existing-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let qdir = dir.join("quarantine");
+        let work = dir.join("work");
+        std::fs::create_dir_all(&qdir).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+
+        let orig = work.join("payload.bin");
+        let qfile = qdir.join("payload.bin.1700000000.1.quarantined");
+        std::fs::write(&orig, b"existing-data").unwrap();
+        std::fs::write(&qfile, b"malware-data").unwrap();
+        lock_quarantined_file(&qfile);
+
+        let rec = QuarantineRecord {
+            quarantined: qfile.to_string_lossy().to_string(),
+            original: orig.to_string_lossy().to_string(),
+            timestamp: 1700000000,
+        };
+        write_quarantine_manifest(&qdir, &[rec]).unwrap();
+
+        let res = do_restore_from_dir(&orig.to_string_lossy(), &qdir);
+        assert!(res.is_err(), "restore must fail when destination exists");
+        assert!(qfile.exists(), "quarantined file must remain in vault");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&qfile).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                mode, 0o000,
+                "quarantined file must stay chmod 000 when restore is rejected"
+            );
+        }
+
+        unlock_quarantined_file(&qfile);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_refuses_dangling_symlink_and_symlink_parent_keeping_locked() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = std::env::temp_dir().join(format!(
+            "soar-quar-symlink-reject-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let qdir = dir.join("quarantine");
+        let work = dir.join("work");
+        let real_sub = dir.join("real_sub");
+        std::fs::create_dir_all(&qdir).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&real_sub).unwrap();
+
+        // Case 1: Dangling symlink at exact destination path
+        let dangling_orig = work.join("dangling.bin");
+        symlink("/nonexistent/target/overwrite", &dangling_orig).unwrap();
+        let qfile1 = qdir.join("dangling.bin.1700000001.1.quarantined");
+        std::fs::write(&qfile1, b"malware-1").unwrap();
+        lock_quarantined_file(&qfile1);
+
+        // Case 2: Symlink parent directory in destination path
+        let sym_parent = work.join("linked_dir");
+        symlink(&real_sub, &sym_parent).unwrap();
+        let sym_parent_orig = sym_parent.join("restored.bin");
+        let qfile2 = qdir.join("restored.bin.1700000002.1.quarantined");
+        std::fs::write(&qfile2, b"malware-2").unwrap();
+        lock_quarantined_file(&qfile2);
+
+        write_quarantine_manifest(
+            &qdir,
+            &[
+                QuarantineRecord {
+                    quarantined: qfile1.to_string_lossy().to_string(),
+                    original: dangling_orig.to_string_lossy().to_string(),
+                    timestamp: 1700000001,
+                },
+                QuarantineRecord {
+                    quarantined: qfile2.to_string_lossy().to_string(),
+                    original: sym_parent_orig.to_string_lossy().to_string(),
+                    timestamp: 1700000002,
+                },
+            ],
+        )
+        .unwrap();
+
+        assert!(
+            do_restore_from_dir(&dangling_orig.to_string_lossy(), &qdir).is_err(),
+            "restore must reject dangling symlink destination"
+        );
+        let mode1 = std::fs::metadata(&qfile1).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode1, 0o000, "qfile1 must stay locked 0o000");
+
+        assert!(
+            do_restore_from_dir(&sym_parent_orig.to_string_lossy(), &qdir).is_err(),
+            "restore must reject symlink parent directory"
+        );
+        let mode2 = std::fs::metadata(&qfile2).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode2, 0o000, "qfile2 must stay locked 0o000");
+        assert!(!real_sub.join("restored.bin").exists());
+
+        unlock_quarantined_file(&qfile1);
+        unlock_quarantined_file(&qfile2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

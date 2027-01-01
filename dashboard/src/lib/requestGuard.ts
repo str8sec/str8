@@ -40,6 +40,58 @@ export function isHttpsRequest(request: Request): boolean {
   return request.headers.get("origin")?.startsWith("https://") === true;
 }
 
+const SAFE_HOST_RE = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5})?$/;
+
+function isValidHostHeader(host: string): boolean {
+  if (!host || !SAFE_HOST_RE.test(host) || host.includes("..")) return false;
+  const colonIdx = host.lastIndexOf(":");
+  if (colonIdx !== -1) {
+    const port = Number(host.slice(colonIdx + 1));
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+  }
+  return true;
+}
+
+export function resolveForwardedOrigin(request: Request): { host: string; proto: "http" | "https" } {
+  for (const configured of [process.env.PUBLIC_ENROLL_URL, process.env.PUBLIC_SOAR_URL]) {
+    const trimmed = (configured ?? "").trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && isValidHostHeader(parsed.host)) {
+        return {
+          host: parsed.host,
+          proto: parsed.protocol === "https:" ? "https" : "http",
+        };
+      }
+    } catch {
+      // Ignore malformed configured URL and fall through.
+    }
+  }
+
+  const reqUrl = new URL(request.url);
+  const trustProxy = process.env.TRUST_PROXY_IP_HEADERS === "true";
+  const rawHost =
+    (
+      (trustProxy ? request.headers.get("x-forwarded-host") : null) ||
+      request.headers.get("host") ||
+      reqUrl.host ||
+      ""
+    )
+      .split(",")[0]
+      ?.trim() || "";
+  const host = isValidHostHeader(rawHost) ? rawHost : "";
+
+  let proto: "http" | "https" = reqUrl.protocol === "https:" ? "https" : "http";
+  if (trustProxy) {
+    const rawProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
+    if (rawProto === "https" || rawProto === "http") {
+      proto = rawProto;
+    }
+  }
+  return { host, proto };
+}
+
 export function clientIpFromCf(request: Request): string {
   const trustCf =
     Boolean((process.env.CF_ACCESS_AUD ?? "").trim()) ||

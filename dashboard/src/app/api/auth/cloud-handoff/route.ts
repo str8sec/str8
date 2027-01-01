@@ -1,11 +1,23 @@
 import { createHmac } from "node:crypto";
-import { isHttpsRequest } from "../../../../lib/requestGuard.ts";
 import {
+  fleetBaseUrl,
+  isHttpsRequest,
+  readUpstreamJsonSafe,
+} from "../../../../lib/requestGuard.ts";
+import {
+  clearCookieHeader,
+  createMfaChallengeToken,
   createSessionToken,
+  MFA_CHALLENGE_COOKIE_NAME,
+  MFA_COOKIE_NAME,
+  mfaChallengeCookie,
   secretMatches,
+  SESSION_COOKIE_NAME,
   sessionCookie,
+  touchUserLastLogin,
   validLoginToken,
   type SessionUser,
+  type UserRole,
 } from "../../../../lib/session.ts";
 
 export const runtime = "nodejs";
@@ -157,6 +169,14 @@ export async function GET(request: Request): Promise<Response> {
     );
   }
 
+  const commandToken = process.env.FLEET_COMMAND_TOKEN ?? "";
+  if (!commandToken) {
+    return Response.json(
+      { error: "FLEET_COMMAND_TOKEN is not configured" },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const url = new URL(request.url);
   const token = url.searchParams.get("token") ?? "";
   const expectedHost = resolveExpectedHost(request);
@@ -168,22 +188,96 @@ export async function GET(request: Request): Promise<Response> {
     );
   }
 
+  const lookupQs = new URLSearchParams({ email: verified.payload.email });
+  if (verified.payload.username) {
+    lookupQs.set("username", verified.payload.username);
+  }
+
+  interface LocalLookupUser {
+    username?: string;
+    role?: UserRole;
+    email?: string;
+    name?: string;
+    active?: boolean;
+    totp_enabled?: boolean;
+    token_version?: number;
+  }
+
+  let dbUser: LocalLookupUser | null = null;
+
+  try {
+    const upstream = await fetch(`${fleetBaseUrl()}/api/users/lookup?${lookupQs.toString()}`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${commandToken}`,
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+    const parsedRes = await readUpstreamJsonSafe<{ user?: LocalLookupUser | null }>(upstream);
+    if (!upstream.ok || !parsedRes.ok) {
+      return Response.json(
+        { error: "Could not verify the local account with the fleet backend" },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    dbUser = parsedRes.data.user ?? null;
+  } catch {
+    return Response.json(
+      { error: "Could not reach the fleet backend to verify the local account" },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  if (
+    !dbUser ||
+    dbUser.active === false ||
+    !dbUser.username ||
+    !dbUser.role ||
+    !["admin", "analyst", "viewer"].includes(dbUser.role)
+  ) {
+    return Response.json(
+      { error: "Account is not provisioned or is inactive on this instance" },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const sessionUser: SessionUser = {
-    username: verified.payload.username || "admin",
-    role: "admin",
-    email: verified.payload.email,
-    name: verified.payload.name || verified.payload.email,
-    tokenVersion: 1,
+    username: dbUser.username,
+    role: dbUser.role,
+    email: dbUser.email || verified.payload.email,
+    name: dbUser.name || verified.payload.name || dbUser.username,
+    totpEnabled: Boolean(dbUser.totp_enabled),
+    tokenVersion: Number(dbUser.token_version ?? 1),
   };
-  const cookieToken = createSessionToken(loginToken, sessionUser);
   const secure = isHttpsRequest(request);
+  const headers = new Headers({
+    Location: "/",
+    "Cache-Control": "no-store",
+  });
+
+  if (sessionUser.totpEnabled) {
+    const challengeToken = createMfaChallengeToken(loginToken, {
+      username: sessionUser.username,
+      role: sessionUser.role,
+      email: sessionUser.email,
+      name: sessionUser.name,
+      tokenVersion: sessionUser.tokenVersion,
+    });
+    headers.append("Set-Cookie", mfaChallengeCookie(challengeToken, secure));
+    headers.append("Set-Cookie", clearCookieHeader(SESSION_COOKIE_NAME, secure));
+    headers.append("Set-Cookie", clearCookieHeader(MFA_COOKIE_NAME, secure));
+    return new Response(null, { status: 302, headers });
+  }
+
+  touchUserLastLogin({ username: sessionUser.username, email: sessionUser.email });
+  const cookieToken = createSessionToken(loginToken, sessionUser);
+  headers.append("Set-Cookie", sessionCookie(cookieToken, secure));
+  headers.append("Set-Cookie", clearCookieHeader(MFA_CHALLENGE_COOKIE_NAME, secure));
 
   return new Response(null, {
     status: 302,
-    headers: {
-      Location: "/",
-      "Set-Cookie": sessionCookie(cookieToken, secure),
-      "Cache-Control": "no-store",
-    },
+    headers,
   });
 }

@@ -62,8 +62,9 @@ export interface FleetEvent {
   ai?: string;
   url?: string;
   verdict?: string;
-  /** Asal riwayat: 'soar' (pipeline, ter-enrich) atau 'wazuh' (indexer). */
-  source?: 'soar' | 'wazuh';
+  /** Event source: 'soar', 'wazuh', or an external ingest source ('falco', 'suricata', 'generic', etc.). */
+  source?: 'soar' | 'wazuh' | 'falco' | 'suricata' | 'generic' | string;
+  type?: string;
   rule_id?: string;
   rule_level?: number;
   rule_desc?: string;
@@ -288,6 +289,82 @@ export const SEVERITY_LEVEL: Record<string, number> = {
 
 export function severityLevel(sev?: string): number {
   return SEVERITY_LEVEL[(sev || 'INFO').toUpperCase()] ?? 3;
+}
+
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+export function isValidIpAddress(value?: string): boolean {
+  const s = (value || '').trim();
+  if (!s) return false;
+  if (IPV4_RE.test(s)) {
+    return s.split('.').every((part) => {
+      const n = Number(part);
+      return Number.isInteger(n) && n >= 0 && n <= 255;
+    });
+  }
+  if (!s.includes(':') || s.includes(':::') || !/^[0-9a-fA-F:]+$/.test(s)) {
+    return false;
+  }
+  const doubleColonParts = s.split('::');
+  if (doubleColonParts.length > 2) return false;
+  const groups = s.split(':').filter((g) => g.length > 0);
+  if (doubleColonParts.length === 1 && groups.length !== 8) return false;
+  if (doubleColonParts.length === 2 && groups.length > 7) return false;
+  return groups.every((g) => g.length >= 1 && g.length <= 4);
+}
+
+export function isExternalAgentId(agentId?: string): boolean {
+  return (agentId || '').trim().toLowerCase().startsWith('ext-');
+}
+
+export function isRealFilesystemPath(path?: string): boolean {
+  const trimmed = (path || '').trim();
+  if (!trimmed || trimmed === '-' || trimmed.toLowerCase() === 'unknown') return false;
+  if (/^https?:\/\//i.test(trimmed)) return false;
+  if (isValidIpAddress(trimmed) || /^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(trimmed)) return false;
+  if (trimmed === '/') return false;
+  return /^(\/|~\/|[A-Za-z]:[\\/]|\\\\[^\\\s]+\\[^\\\s]+)/.test(trimmed);
+}
+
+export function resolveEventSourceLabel(event: {
+  source?: string;
+  agentId?: string;
+  agent_id?: string;
+  ruleId?: string;
+  rule_id?: string;
+}): string {
+  const raw = (event.source || '').trim().toLowerCase();
+  const agentId = (event.agentId || event.agent_id || '').trim().toLowerCase();
+  const ruleId = (event.ruleId || event.rule_id || '').trim().toLowerCase();
+
+  let effective = raw;
+  if (!effective || effective === 'soar') {
+    if (agentId.startsWith('ext-falco') || ruleId.startsWith('falco-')) {
+      effective = 'falco';
+    } else if (agentId.startsWith('ext-suricata') || ruleId.startsWith('suricata-')) {
+      effective = 'suricata';
+    } else if (agentId.startsWith('ext-') || ruleId.startsWith('ext-')) {
+      const rest = (ruleId.startsWith('ext-') ? ruleId.slice(4) : agentId.slice(4)).split('-')[0];
+      effective = rest || 'generic';
+    }
+  }
+
+  switch (effective) {
+    case 'wazuh':
+      return 'Wazuh';
+    case '':
+    case 'soar':
+      return 'str8';
+    case 'falco':
+      return 'Falco';
+    case 'suricata':
+      return 'Suricata';
+    case 'generic':
+    case 'external':
+      return 'Generic';
+    default:
+      return effective.charAt(0).toUpperCase() + effective.slice(1);
+  }
 }
 
 /** linux | windows | mac — untuk ikon OS di komponen. */

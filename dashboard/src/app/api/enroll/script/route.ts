@@ -1,8 +1,6 @@
-import { fleetBaseUrl } from "../../../../lib/requestGuard.ts";
+import { fleetBaseUrl, resolveForwardedOrigin } from "../../../../lib/requestGuard.ts";
 
 export const runtime = "nodejs";
-
-const SAFE_HOST_RE = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5})?$/;
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -17,10 +15,7 @@ export async function GET(request: Request): Promise<Response> {
   const queryStr = actionParam ? `?action=${encodeURIComponent(actionParam)}` : "";
   const upstreamUrl = `${fleetBaseUrl()}${scriptPath}${queryStr}`;
 
-  const rawHost = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").split(",")[0]?.trim() || "";
-  const safeHost = SAFE_HOST_RE.test(rawHost) ? rawHost : "";
-  const rawProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
-  const safeProto = rawProto === "https" ? "https" : "http";
+  const { host: safeHost, proto: safeProto } = resolveForwardedOrigin(request);
 
   try {
     const headers: Record<string, string> = { Accept: "text/plain" };

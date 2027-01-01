@@ -1,7 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-const DEFAULT_INSTALLER_HOST = 'soar-agent.raviarnan.dev';
-
 const ALLOWED_INSTALLER_API_PATHS = [
   '/api/config/public',
   '/api/enroll/script',
@@ -46,9 +44,6 @@ function getInstallerHosts(): Set<string> {
   if (enrollHost && enrollHost !== soarHost) {
     hosts.add(enrollHost);
   }
-  if (hosts.size === 0) {
-    hosts.add(DEFAULT_INSTALLER_HOST);
-  }
   return hosts;
 }
 
@@ -70,6 +65,9 @@ function extractCandidateHostnames(request: NextRequest): string[] {
 
 export function proxy(request: NextRequest) {
   const installerHosts = getInstallerHosts();
+  if (installerHosts.size === 0) {
+    return NextResponse.next();
+  }
   const candidates = extractCandidateHostnames(request);
   if (!candidates.some((host) => installerHosts.has(host))) {
     return NextResponse.next();

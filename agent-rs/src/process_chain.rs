@@ -1576,64 +1576,63 @@ pub fn spawn_sysmon_monitor(
                         max_id = ev.record_id;
                     }
                     if let Some(m) = evaluate_process_event(&ev) {
-                        if dedup.lock().unwrap().is_duplicate(m.rule_id, &ev, Instant::now()) {
-                            continue;
-                        }
-                        let Ok(permit) = post_sem.clone().try_acquire_owned() else {
-                            warn!(rule_id = m.rule_id, image = %ev.image, "antrean pengiriman process-chain penuh (maks 8), drop sementara");
-                            continue;
-                        };
-                        warn!(
-                            rule_id = m.rule_id,
-                            level = m.level,
-                            image = %ev.image,
-                            parent_image = %ev.parent_image,
-                            "PROCESS CHAIN TERDETEKSI!"
-                        );
-                        let payload = build_process_chain_payload(&agent_id, &agent_name, &ev, &m);
-                        let c = client.clone();
-                        let wh = webhook.clone();
-                        let sec = webhook_secret.clone();
-                        let tok = poll_token.clone();
-                        let label = format!("process-chain:{}:{}", m.rule_id, ev.image);
-                        let dedup_c = dedup.clone();
-                        let ev_c = ev.clone();
-                        let rid = m.rule_id;
-                        tokio::spawn(async move {
-                            let _permit = permit;
-                            if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
-                                dedup_c.lock().unwrap().record_sent(rid, &ev_c, Instant::now());
+                        if !dedup.lock().unwrap().is_duplicate(m.rule_id, &ev, Instant::now()) {
+                            if let Ok(permit) = post_sem.clone().try_acquire_owned() {
+                                warn!(
+                                    rule_id = m.rule_id,
+                                    level = m.level,
+                                    image = %ev.image,
+                                    parent_image = %ev.parent_image,
+                                    "PROCESS CHAIN TERDETEKSI!"
+                                );
+                                let payload = build_process_chain_payload(&agent_id, &agent_name, &ev, &m);
+                                let c = client.clone();
+                                let wh = webhook.clone();
+                                let sec = webhook_secret.clone();
+                                let tok = poll_token.clone();
+                                let label = format!("process-chain:{}:{}", m.rule_id, ev.image);
+                                let dedup_c = dedup.clone();
+                                let ev_c = ev.clone();
+                                let rid = m.rule_id;
+                                tokio::spawn(async move {
+                                    let _permit = permit;
+                                    if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
+                                        dedup_c.lock().unwrap().record_sent(rid, &ev_c, Instant::now());
+                                    }
+                                });
+                            } else {
+                                warn!(rule_id = m.rule_id, image = %ev.image, "antrean pengiriman process-chain penuh (maks 8), drop sementara");
                             }
-                        });
-                    } else if let Some(sm) = crate::sigma_rules::evaluate_global_sigma(&ev) {
-                        if dedup.lock().unwrap().is_duplicate(&sm.sigma_id, &ev, Instant::now()) {
-                            continue;
                         }
-                        let Ok(permit) = post_sem.clone().try_acquire_owned() else {
-                            continue;
-                        };
-                        warn!(
-                            sigma_id = %sm.sigma_id,
-                            title = %sm.title,
-                            level = sm.level,
-                            image = %ev.image,
-                            "SIGMA PROCESS RULE TERDETEKSI!"
-                        );
-                        let payload = crate::sigma_rules::build_sigma_payload(&agent_id, &agent_name, &ev, &sm);
-                        let c = client.clone();
-                        let wh = webhook.clone();
-                        let sec = webhook_secret.clone();
-                        let tok = poll_token.clone();
-                        let label = format!("sigma:{}:{}", sm.sigma_id, ev.image);
-                        let dedup_c = dedup.clone();
-                        let ev_c = ev.clone();
-                        let sid = sm.sigma_id.clone();
-                        tokio::spawn(async move {
-                            let _permit = permit;
-                            if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
-                                dedup_c.lock().unwrap().record_sent(&sid, &ev_c, Instant::now());
+                    }
+                    // Evaluasi Sigma secara independen agar rule bawaan berlevel rendah tidak menutupi rule Sigma.
+                    if let Some(sm) = crate::sigma_rules::evaluate_global_sigma(&ev) {
+                        if !dedup.lock().unwrap().is_duplicate(&sm.sigma_id, &ev, Instant::now()) {
+                            if let Ok(permit) = post_sem.clone().try_acquire_owned() {
+                                warn!(
+                                    sigma_id = %sm.sigma_id,
+                                    title = %sm.title,
+                                    level = sm.level,
+                                    image = %ev.image,
+                                    "SIGMA PROCESS RULE TERDETEKSI!"
+                                );
+                                let payload = crate::sigma_rules::build_sigma_payload(&agent_id, &agent_name, &ev, &sm);
+                                let c = client.clone();
+                                let wh = webhook.clone();
+                                let sec = webhook_secret.clone();
+                                let tok = poll_token.clone();
+                                let label = format!("sigma:{}:{}", sm.sigma_id, ev.image);
+                                let dedup_c = dedup.clone();
+                                let ev_c = ev.clone();
+                                let sid = sm.sigma_id.clone();
+                                tokio::spawn(async move {
+                                    let _permit = permit;
+                                    if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
+                                        dedup_c.lock().unwrap().record_sent(&sid, &ev_c, Instant::now());
+                                    }
+                                });
                             }
-                        });
+                        }
                     }
                 }
                 cur_after = max_id;
@@ -1667,6 +1666,37 @@ pub fn parse_proc_stat_ppid(stat_content: &str) -> Option<u32> {
     fields.next()?.parse::<u32>().ok()
 }
 
+#[allow(dead_code)]
+pub fn parse_proc_status_uid(status_content: &str) -> Option<u32> {
+    for line in status_content.lines() {
+        if let Some(rest) = line.strip_prefix("Uid:") {
+            let mut cols = rest.split_whitespace();
+            let real_uid = cols.next()?.parse::<u32>().ok()?;
+            let eff_uid = cols.next().and_then(|s| s.parse::<u32>().ok());
+            return Some(eff_uid.unwrap_or(real_uid));
+        }
+    }
+    None
+}
+
+#[allow(dead_code)]
+pub fn resolve_uid_from_passwd(uid: u32, passwd_content: &str) -> Option<String> {
+    for line in passwd_content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.split(':');
+        let name = parts.next()?;
+        let _pw = parts.next()?;
+        let id_str = parts.next()?;
+        if id_str.parse::<u32>().ok() == Some(uid) && !name.is_empty() {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn read_linux_proc_event(pid: u32) -> Option<ProcessCreateEvent> {
     let base = format!("/proc/{pid}");
@@ -1689,6 +1719,22 @@ fn read_linux_proc_event(pid: u32) -> Option<ProcessCreateEvent> {
         });
     let stat_raw = std::fs::read_to_string(format!("{base}/stat")).unwrap_or_default();
     let ppid = parse_proc_stat_ppid(&stat_raw).unwrap_or(0);
+    let user = std::fs::read_to_string(format!("{base}/status"))
+        .ok()
+        .and_then(|s| parse_proc_status_uid(&s))
+        .map(|uid| {
+            std::fs::read_to_string("/etc/passwd")
+                .ok()
+                .and_then(|p| resolve_uid_from_passwd(uid, &p))
+                .unwrap_or_else(|| {
+                    if uid == 0 {
+                        "root".to_string()
+                    } else {
+                        format!("uid:{uid}")
+                    }
+                })
+        })
+        .unwrap_or_else(|| "unknown".to_string());
     let (parent_image, parent_command_line) = if ppid > 0 {
         let pbase = format!("/proc/{ppid}");
         let pexe = std::fs::read_link(format!("{pbase}/exe"))
@@ -1709,7 +1755,7 @@ fn read_linux_proc_event(pid: u32) -> Option<ProcessCreateEvent> {
         process_id: pid.to_string(),
         image,
         command_line: cmdline,
-        user: std::env::var("USER").unwrap_or_else(|_| "linux".to_string()),
+        user,
         parent_process_id: ppid.to_string(),
         parent_image,
         parent_command_line,
@@ -1789,64 +1835,63 @@ pub fn spawn_sysmon_monitor(
 
             for ev in events {
                 if let Some(m) = evaluate_process_event(&ev) {
-                    if dedup.lock().unwrap().is_duplicate(m.rule_id, &ev, Instant::now()) {
-                        continue;
-                    }
-                    let Ok(permit) = post_sem.clone().try_acquire_owned() else {
-                        warn!(rule_id = m.rule_id, image = %ev.image, "antrean pengiriman process-chain penuh (maks 8), drop sementara");
-                        continue;
-                    };
-                    warn!(
-                        rule_id = m.rule_id,
-                        level = m.level,
-                        image = %ev.image,
-                        parent_image = %ev.parent_image,
-                        "LINUX PROCESS CHAIN TERDETEKSI!"
-                    );
-                    let payload = build_process_chain_payload(&agent_id, &agent_name, &ev, &m);
-                    let c = client.clone();
-                    let wh = webhook.clone();
-                    let sec = webhook_secret.clone();
-                    let tok = poll_token.clone();
-                    let label = format!("process-chain:{}:{}", m.rule_id, ev.image);
-                    let dedup_c = dedup.clone();
-                    let ev_c = ev.clone();
-                    let rid = m.rule_id;
-                    tokio::spawn(async move {
-                        let _permit = permit;
-                        if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
-                            dedup_c.lock().unwrap().record_sent(rid, &ev_c, Instant::now());
+                    if !dedup.lock().unwrap().is_duplicate(m.rule_id, &ev, Instant::now()) {
+                        if let Ok(permit) = post_sem.clone().try_acquire_owned() {
+                            warn!(
+                                rule_id = m.rule_id,
+                                level = m.level,
+                                image = %ev.image,
+                                parent_image = %ev.parent_image,
+                                "LINUX PROCESS CHAIN TERDETEKSI!"
+                            );
+                            let payload = build_process_chain_payload(&agent_id, &agent_name, &ev, &m);
+                            let c = client.clone();
+                            let wh = webhook.clone();
+                            let sec = webhook_secret.clone();
+                            let tok = poll_token.clone();
+                            let label = format!("process-chain:{}:{}", m.rule_id, ev.image);
+                            let dedup_c = dedup.clone();
+                            let ev_c = ev.clone();
+                            let rid = m.rule_id;
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
+                                    dedup_c.lock().unwrap().record_sent(rid, &ev_c, Instant::now());
+                                }
+                            });
+                        } else {
+                            warn!(rule_id = m.rule_id, image = %ev.image, "antrean pengiriman process-chain penuh (maks 8), drop sementara");
                         }
-                    });
-                } else if let Some(sm) = crate::sigma_rules::evaluate_global_sigma(&ev) {
-                    if dedup.lock().unwrap().is_duplicate(&sm.sigma_id, &ev, Instant::now()) {
-                        continue;
                     }
-                    let Ok(permit) = post_sem.clone().try_acquire_owned() else {
-                        continue;
-                    };
-                    warn!(
-                        sigma_id = %sm.sigma_id,
-                        title = %sm.title,
-                        level = sm.level,
-                        image = %ev.image,
-                        "LINUX SIGMA PROCESS RULE TERDETEKSI!"
-                    );
-                    let payload = crate::sigma_rules::build_sigma_payload(&agent_id, &agent_name, &ev, &sm);
-                    let c = client.clone();
-                    let wh = webhook.clone();
-                    let sec = webhook_secret.clone();
-                    let tok = poll_token.clone();
-                    let label = format!("sigma:{}:{}", sm.sigma_id, ev.image);
-                    let dedup_c = dedup.clone();
-                    let ev_c = ev.clone();
-                    let sid = sm.sigma_id.clone();
-                    tokio::spawn(async move {
-                        let _permit = permit;
-                        if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
-                            dedup_c.lock().unwrap().record_sent(&sid, &ev_c, Instant::now());
+                }
+                // Evaluasi Sigma secara independen agar rule bawaan tidak menutupi rule Sigma berlevel lebih tinggi.
+                if let Some(sm) = crate::sigma_rules::evaluate_global_sigma(&ev) {
+                    if !dedup.lock().unwrap().is_duplicate(&sm.sigma_id, &ev, Instant::now()) {
+                        if let Ok(permit) = post_sem.clone().try_acquire_owned() {
+                            warn!(
+                                sigma_id = %sm.sigma_id,
+                                title = %sm.title,
+                                level = sm.level,
+                                image = %ev.image,
+                                "LINUX SIGMA PROCESS RULE TERDETEKSI!"
+                            );
+                            let payload = crate::sigma_rules::build_sigma_payload(&agent_id, &agent_name, &ev, &sm);
+                            let c = client.clone();
+                            let wh = webhook.clone();
+                            let sec = webhook_secret.clone();
+                            let tok = poll_token.clone();
+                            let label = format!("sigma:{}:{}", sm.sigma_id, ev.image);
+                            let dedup_c = dedup.clone();
+                            let ev_c = ev.clone();
+                            let sid = sm.sigma_id.clone();
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                if crate::post_payload_with_retry(&c, &wh, &sec, &tok, &payload, &label).await {
+                                    dedup_c.lock().unwrap().record_sent(&sid, &ev_c, Instant::now());
+                                }
+                            });
                         }
-                    });
+                    }
                 }
             }
         }
@@ -2520,5 +2565,20 @@ mod tests {
             let ev = mk_event("/usr/bin/bash", cmd, "/usr/bin/bash", "bash");
             assert_eq!(evaluate_process_event(&ev), None, "false positive linux: {cmd}");
         }
+    }
+
+    #[test]
+    fn parses_linux_proc_status_uid_and_resolves_passwd_name() {
+        let status = "Name:\tbash\nUmask:\t0022\nState:\tS (sleeping)\nUid:\t1000\t0\t0\t0\nGid:\t1000\t1000\t1000\t1000\n";
+        assert_eq!(parse_proc_status_uid(status), Some(0));
+
+        let status_regular = "Name:\tnginx\nUid:\t33\t33\t33\t33\n";
+        assert_eq!(parse_proc_status_uid(status_regular), Some(33));
+        assert_eq!(parse_proc_status_uid("Name:\tfoo\n"), None);
+
+        let passwd = "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\n";
+        assert_eq!(resolve_uid_from_passwd(0, passwd).as_deref(), Some("root"));
+        assert_eq!(resolve_uid_from_passwd(33, passwd).as_deref(), Some("www-data"));
+        assert_eq!(resolve_uid_from_passwd(9999, passwd), None);
     }
 }

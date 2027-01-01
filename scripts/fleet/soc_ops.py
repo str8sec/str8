@@ -852,7 +852,7 @@ def event_ids_for_target(db_fn, agent_id, target, limit=20):
         with closing(db_fn()) as conn:
             rows = conn.execute(
                 """SELECT id FROM events
-                   WHERE source = 'soar' AND agent_id = ?
+                   WHERE source != 'wazuh' AND agent_id = ?
                      AND (path = ? OR url = ? OR INSTR(url, ?) > 0)
                      AND id NOT IN (SELECT event_key FROM alert_triage
                                     WHERE status IN ('false_positive', 'resolved'))
@@ -909,7 +909,7 @@ def sync_decision_triage(
             with closing(db_fn()) as conn:
                 rows = conn.execute(
                     """SELECT id, ts FROM events
-                       WHERE source = 'soar' AND agent_id = ? AND rule_id = ?
+                       WHERE source != 'wazuh' AND agent_id = ? AND rule_id = ?
                        ORDER BY ts DESC LIMIT 200""",
                     (target_aid, chain_rule),
                 ).fetchall()
@@ -1112,7 +1112,7 @@ def compute_agent_risk_map(db_fn, window_days=7):
             raw = conn.execute(
                 """SELECT id, agent_id, hash, severity, status
                    FROM events
-                   WHERE source = 'soar' AND ts >= ? AND agent_id IS NOT NULL AND agent_id != ''""",
+                   WHERE source != 'wazuh' AND ts >= ? AND agent_id IS NOT NULL AND agent_id != ''""",
                 (since_iso,),
             ).fetchall()
             rows = [dict(r) for r in raw]

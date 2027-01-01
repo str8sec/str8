@@ -2,6 +2,7 @@ import { isHttpsRequest, originAllowed } from "../../../../lib/requestGuard.ts";
 import {
   clearCachedUserSession,
   clearCookieHeader,
+  MFA_CHALLENGE_COOKIE_NAME,
   MFA_COOKIE_NAME,
   resolveSessionState,
   SESSION_COOKIE_NAME,
@@ -31,6 +32,7 @@ export async function POST(request: Request): Promise<Response> {
   const headers = new Headers();
   headers.append("Set-Cookie", clearCookieHeader(SESSION_COOKIE_NAME, secure));
   headers.append("Set-Cookie", clearCookieHeader(MFA_COOKIE_NAME, secure));
+  headers.append("Set-Cookie", clearCookieHeader(MFA_CHALLENGE_COOKIE_NAME, secure));
 
   return Response.json(
     {

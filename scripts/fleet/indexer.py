@@ -544,7 +544,7 @@ def build_mitre_hits(
         except Exception:
             pass
 
-    where = ["source = 'soar'"]
+    where = ["source != 'wazuh'"]
     params = []
     if since:
         where.append("ts >= ?")
@@ -908,7 +908,7 @@ def build_event_history(
         "indexer_ok": indexer_ok,
         "indexer_matched": indexer_matched,
         "sources": {
-            "soar": sum(1 for e in filtered if e.get("source") == "soar"),
+            "soar": sum(1 for e in filtered if e.get("source") != "wazuh"),
             "wazuh": sum(1 for e in filtered if e.get("source") == "wazuh"),
         },
         "stats": stats,

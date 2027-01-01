@@ -11,7 +11,7 @@ def event_store_load_recent(db_fn, events_max):
     try:
         with closing(db_fn()) as conn:
             cur = conn.execute(
-                "SELECT * FROM events WHERE source = 'soar' ORDER BY ts DESC LIMIT ?",
+                "SELECT * FROM events WHERE source != 'wazuh' ORDER BY ts DESC LIMIT ?",
                 (events_max,),
             )
             rows = [dict(r) for r in cur.fetchall()]
@@ -87,7 +87,7 @@ def event_store_query(
     to_utc_iso_fn,
 ):
     """Ambil event SOAR dalam rentang dengan batas atas aman."""
-    where = ["source = 'soar'"]
+    where = ["source != 'wazuh'"]
     params = []
     if since:
         where.append("ts >= ?")

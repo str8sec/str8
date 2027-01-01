@@ -264,6 +264,42 @@ class SelfHostInstallerTests(unittest.TestCase):
             self.assertEqual(env["STR8_ADMIN_PASSWORD"], "")
             self.assertEqual(env["FLEET_WEB_FIRST_RUN_SETUP"], "true")
 
+    def test_rerun_preserves_v16_v21_and_custom_env_vars_and_caddyfile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "str8-preserve"
+            res1 = subprocess.run(
+                ["bash", str(INSTALL_SH), "--dir", str(target), "--no-start"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res1.returncode, 0, msg=res1.stdout + res1.stderr)
+            self.assertTrue((target / "Caddyfile").is_file())
+
+            env_path = target / ".env"
+            extra = (
+                "\nSLACK_WEBHOOK_URL=https://hooks.slack.com/services/T1/B2/C3\n"
+                "SOAR_ALLOW_PRIVATE_IP_BLOCK=true\n"
+                "FLEET_METRICS_PUBLIC=true\n"
+                "TRUST_CF_HEADERS=true\n"
+                "CUSTOM_SITE_TAG=lab-east-01\n"
+            )
+            env_path.write_text(env_path.read_text(encoding="utf-8") + extra, encoding="utf-8")
+
+            res2 = subprocess.run(
+                ["bash", str(INSTALL_SH), "--dir", str(target), "--no-start"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res2.returncode, 0, msg=res2.stdout + res2.stderr)
+            env2 = _parse_env(env_path)
+            self.assertEqual(env2["SLACK_WEBHOOK_URL"], "https://hooks.slack.com/services/T1/B2/C3")
+            self.assertEqual(env2["SOAR_ALLOW_PRIVATE_IP_BLOCK"], "true")
+            self.assertEqual(env2["FLEET_METRICS_PUBLIC"], "true")
+            self.assertEqual(env2["TRUST_CF_HEADERS"], "true")
+            self.assertEqual(env2["CUSTOM_SITE_TAG"], "lab-east-01")
+
     def test_readme_has_no_personal_domain(self) -> None:
         readme = README_PATH.read_text(encoding="utf-8")
         self.assertNotIn("raviarnan.dev", readme)

@@ -29,7 +29,7 @@ if [[ -z "$BINARY" || ! -f "$BINARY" ]]; then
 fi
 
 if [[ -z "$VERSION" ]]; then
-  echo "Error: --version is required (e.g. 1.6.0)." >&2
+  echo "Error: --version is required (e.g. 2.1.0)." >&2
   exit 1
 fi
 
@@ -63,18 +63,25 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+Environment=SOAR_AGENT_ID=003
+Environment=SOAR_AGENT_NAME=soar-agent
+Environment=SOAR_FLEET_URL=http://127.0.0.1:8080/api/heartbeat
+Environment=SOAR_WEBHOOK_URL=http://127.0.0.1:8080/api/agent/webhook/alert
+Environment=SOAR_PHISHING_WEBHOOK_URL=http://127.0.0.1:8080/api/agent/webhook/phishing
+Environment=SOAR_POLL_TOKEN_FILE=/etc/soar-agent/poll.token
 EnvironmentFile=-/etc/soar-agent/agent.env
 ExecStart=/usr/local/bin/soar-agent \
-  --agent-id ${SOAR_AGENT_ID:-003} \
-  --agent-name ${SOAR_AGENT_NAME:-soar-agent} \
-  --fleet-url ${SOAR_FLEET_URL:-http://127.0.0.1:8080/api/heartbeat} \
-  --webhook ${SOAR_WEBHOOK_URL:-http://127.0.0.1:8080/api/agent/webhook/alert} \
-  --fleet-poll-token-file ${SOAR_POLL_TOKEN_FILE:-/etc/soar-agent/poll.token}
+  --agent-id ${SOAR_AGENT_ID} \
+  --agent-name ${SOAR_AGENT_NAME} \
+  --fleet-url ${SOAR_FLEET_URL} \
+  --webhook ${SOAR_WEBHOOK_URL} \
+  --phishing-webhook ${SOAR_PHISHING_WEBHOOK_URL} \
+  --fleet-poll-token-file ${SOAR_POLL_TOKEN_FILE}
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
-ProtectSystem=strict
-ReadWritePaths=/var/lib/soar-agent /etc/hosts
+ProtectSystem=full
+ReadWritePaths=/var/lib/soar-agent /var/ossec/quarantine /etc/hosts
 
 [Install]
 WantedBy=multi-user.target
@@ -106,7 +113,8 @@ EOF
 cat > "$PKG_ROOT/DEBIAN/postinst" <<'EOF'
 #!/usr/bin/env bash
 set -e
-mkdir -p /var/lib/soar-agent /etc/soar-agent
+mkdir -p /var/lib/soar-agent /etc/soar-agent /var/ossec/quarantine
+chmod 0700 /var/ossec/quarantine
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
 fi

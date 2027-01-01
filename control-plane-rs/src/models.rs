@@ -150,8 +150,9 @@ pub struct AlertLogStats {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct AgentHeartbeatReq {
+    #[serde(alias = "id")]
     pub agent_id: String,
-    #[serde(default)]
+    #[serde(default, alias = "name")]
     pub hostname: String,
     #[serde(default)]
     pub ip: String,
@@ -201,6 +202,7 @@ pub struct QueueCommandReq {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct CommandRecord {
+    pub id: String,
     pub command_id: String,
     pub agent_id: String,
     pub action: String,
@@ -217,10 +219,12 @@ pub struct CommandRecord {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct AckCommandReq {
+    #[serde(alias = "id")]
     pub command_id: String,
     pub agent_id: String,
-    pub status: String,
     #[serde(default)]
+    pub status: String,
+    #[serde(default, alias = "output", alias = "result")]
     pub message: String,
 }
 
@@ -310,4 +314,260 @@ pub fn valid_agent_id(val: &str) -> bool {
         && val
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn is_disallowed_ipv4(v4: std::net::Ipv4Addr) -> bool {
+    let o = v4.octets();
+    v4.is_loopback()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_link_local()
+        || o[0] == 0
+}
+
+fn validate_ip_target(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 || trimmed.contains('%') {
+        return Err(format!("invalid IP target '{raw}'"));
+    }
+    let ip: std::net::IpAddr = trimmed
+        .parse()
+        .map_err(|_| format!("invalid IP target '{raw}'"))?;
+    let disallowed = match ip {
+        std::net::IpAddr::V4(v4) => is_disallowed_ipv4(v4),
+        std::net::IpAddr::V6(v6) => {
+            let segs = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (segs[0] & 0xffc0) == 0xfe80
+                || v6.to_ipv4_mapped().map(is_disallowed_ipv4).unwrap_or(false)
+        }
+    };
+    if disallowed {
+        return Err(format!("protected or non-routable IP target '{ip}'"));
+    }
+    Ok(ip.to_string())
+}
+
+fn validate_domain_target(raw: &str) -> Result<String, String> {
+    let dom = raw.trim().trim_end_matches('.').to_ascii_lowercase();
+    if dom.is_empty()
+        || dom.len() > 253
+        || dom.starts_with('.')
+        || dom.starts_with('-')
+        || dom.contains("..")
+        || !dom.contains('.')
+        || dom.chars().any(|c| c.is_whitespace() || c.is_control())
+        || dom.parse::<std::net::IpAddr>().is_ok()
+    {
+        return Err(format!("invalid domain target '{raw}'"));
+    }
+    for label in dom.split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return Err(format!("invalid domain target '{raw}'"));
+        }
+        let bytes = label.as_bytes();
+        if !bytes[0].is_ascii_alphanumeric()
+            || !bytes[bytes.len() - 1].is_ascii_alphanumeric()
+            || !bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        {
+            return Err(format!("invalid domain target '{raw}'"));
+        }
+    }
+    const PROTECTED_DOMAINS: &[&str] = &[
+        "localhost",
+        "localdomain",
+        "local",
+        "internal",
+        "lan",
+        "github.com",
+        "cloudflare.com",
+        "tailscale.com",
+        "google.com",
+        "googleapis.com",
+        "microsoft.com",
+        "apple.com",
+        "wazuh.com",
+        "virustotal.com",
+        "telegram.org",
+    ];
+    if PROTECTED_DOMAINS
+        .iter()
+        .any(|p| dom == *p || dom.ends_with(&format!(".{p}")))
+    {
+        return Err(format!("protected domain target '{dom}'"));
+    }
+    Ok(dom)
+}
+
+fn validate_path_target(raw: &str, action: &str) -> Result<String, String> {
+    if raw.is_empty() || raw.len() > MAX_STR_LEN || raw.chars().any(|c| c.is_control()) {
+        return Err("invalid path target".into());
+    }
+    if raw.starts_with("\\\\") || raw.starts_with("//") {
+        return Err("UNC/network path targets are not allowed".into());
+    }
+    let bytes = raw.as_bytes();
+    let is_unix_abs = raw.starts_with('/');
+    let is_win_abs = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    if !is_unix_abs && !is_win_abs {
+        return Err("path target must be absolute".into());
+    }
+
+    let rest = if is_unix_abs { &raw[1..] } else { &raw[3..] };
+    let mut segments: Vec<&str> = Vec::new();
+    for seg in rest.split(['/', '\\']) {
+        if seg == ".." || seg == "." {
+            return Err("path traversal segments ('.' or '..') are not allowed".into());
+        }
+        if !seg.is_empty() {
+            segments.push(seg);
+        }
+    }
+
+    if is_unix_abs {
+        if segments.is_empty() {
+            return Err("protected system root path '/' is not allowed".into());
+        }
+        const PROTECTED_UNIX: &[&str] = &[
+            "etc", "usr", "bin", "sbin", "boot", "lib", "lib64", "proc", "sys", "dev",
+        ];
+        if PROTECTED_UNIX.contains(&segments[0]) {
+            return Err(format!("protected system path '/{}' is not allowed", segments[0]));
+        }
+    } else {
+        let drive = (bytes[0] as char).to_ascii_lowercase();
+        if segments.is_empty() {
+            if drive == 'c' || action != "scan" {
+                return Err("protected or bare drive root target is not allowed".into());
+            }
+        } else if drive == 'c' && segments[0].eq_ignore_ascii_case("windows") {
+            return Err("protected system path 'C:\\Windows' is not allowed".into());
+        }
+    }
+
+    Ok(raw.to_string())
+}
+
+/// Shared command validation enforced by both SQLite and PostgreSQL stores.
+pub fn validate_command(raw_action: &str, raw_target: &str) -> Result<(String, String), String> {
+    let action = clean_str(Some(raw_action), 32).to_ascii_lowercase();
+    let target = clean_str(Some(raw_target), MAX_STR_LEN);
+    if target.is_empty() {
+        return Err("target is required".into());
+    }
+    if target.chars().any(|c| c.is_control()) {
+        return Err("target contains control characters".into());
+    }
+    let normalized_target = match action.as_str() {
+        "quarantine" | "restore" | "unquarantine" | "scan" => {
+            validate_path_target(&target, &action)?
+        }
+        "block_ip" | "unblock_ip" => validate_ip_target(&target)?,
+        "sinkhole" | "unsinkhole" => validate_domain_target(&target)?,
+        "isolate" => {
+            if target.len() > 128
+                || !target
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':'))
+            {
+                return Err(format!("invalid isolate target '{target}'"));
+            }
+            target
+        }
+        _ => return Err(format!("unsupported action '{action}'")),
+    };
+    Ok((action, normalized_target))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_command_enforces_allowlist_and_per_action_targets() {
+        // Valid commands
+        assert_eq!(
+            validate_command("quarantine", "/tmp/eicar.com").unwrap(),
+            ("quarantine".into(), "/tmp/eicar.com".into())
+        );
+        assert_eq!(
+            validate_command("unquarantine", "/home/user/Downloads/a.bin").unwrap(),
+            ("unquarantine".into(), "/home/user/Downloads/a.bin".into())
+        );
+        assert_eq!(
+            validate_command("block_ip", "198.51.100.42").unwrap(),
+            ("block_ip".into(), "198.51.100.42".into())
+        );
+        assert_eq!(
+            validate_command("sinkhole", "Evil-C2.Example.Test.").unwrap(),
+            ("sinkhole".into(), "evil-c2.example.test".into())
+        );
+        assert!(validate_command("scan", "G:\\").is_ok());
+
+        // Unsupported action
+        assert!(validate_command("exec_shell", "rm -rf /").is_err());
+
+        // Bad IP targets
+        for bad_ip in [
+            "127.0.0.1",
+            "::1",
+            "0.0.0.0",
+            "0.1.2.3",
+            "169.254.169.254",
+            "fe80::1",
+            "fe80::1%eth0",
+            "2001:db8::1%eth0",
+            "not-an-ip",
+        ] {
+            assert!(
+                validate_command("block_ip", bad_ip).is_err(),
+                "must reject IP {bad_ip}"
+            );
+        }
+
+        // Bad domain targets
+        for bad_dom in [
+            "localhost",
+            "github.com",
+            "bad domain.com",
+            "evil.com\n127.0.0.1 x",
+            "-bad.example.test",
+            "198.51.100.1",
+        ] {
+            assert!(
+                validate_command("sinkhole", bad_dom).is_err(),
+                "must reject domain {bad_dom}"
+            );
+        }
+
+        // Bad path targets
+        for bad_path in [
+            "relative/path.bin",
+            "/tmp/../etc/passwd",
+            "/tmp/./file.bin",
+            "/etc/shadow",
+            "/usr/bin/bash",
+            "/bin/sh",
+            "/sbin/init",
+            "/boot/vmlinuz",
+            "/lib/libc.so",
+            "/proc/1/mem",
+            "/sys/kernel",
+            "C:\\Windows\\System32\\cmd.exe",
+            "\\\\server\\share\\file.exe",
+        ] {
+            assert!(
+                validate_command("quarantine", bad_path).is_err(),
+                "must reject path {bad_path}"
+            );
+        }
+    }
 }

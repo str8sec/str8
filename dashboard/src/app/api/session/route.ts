@@ -1,3 +1,4 @@
+import { clientIpFromCf } from "../../../lib/requestGuard.ts";
 import {
   createSessionToken,
   secretMatches,
@@ -31,13 +32,8 @@ function originAllowed(request: Request): boolean {
     .includes(origin);
 }
 
-/**
- * Kunci per-IP dari header Cloudflare (diisi edge, tidak bisa dipalsukan klien
- * lewat tunnel). Header forwarding biasa sengaja diabaikan.
- */
 function clientKey(request: Request): string {
-  const cf = request.headers.get("cf-connecting-ip")?.trim();
-  return cf ? `dashboard-login:${cf}` : "dashboard-login:local";
+  return `dashboard-login:${clientIpFromCf(request)}`;
 }
 
 function rateLimitState(key: string, now: number): { blocked: boolean; retryAfter: number } {

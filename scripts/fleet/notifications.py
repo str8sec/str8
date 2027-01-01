@@ -478,17 +478,36 @@ def build_slack_resolution_response(action, actor, target="", duplicate=False, a
     }
 
 
+def url_origin(url):
+    """Return normalized (scheme, hostname, port) tuple for an HTTP(S) URL, or None."""
+    raw = str(url or "").strip()
+    if not raw:
+        return None
+    parsed = urllib.parse.urlparse(raw)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").strip().lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
+
+
 def _post_json(url, payload, extra_headers=None, timeout=10, resolve_dns=True):
     safe_url = _fleet_sec.validate_outbound_url(url, resolve_dns=resolve_dns)
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": "str8-soar/1.6",
+        "User-Agent": "str8-soar/2.1",
     }
     if extra_headers:
         headers.update(extra_headers)
     req = urllib.request.Request(safe_url, data=raw, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _fleet_sec.urlopen_validated(req, timeout=timeout, allow_redirects=False, resolve_dns=resolve_dns) as resp:
         resp_body = resp.read().decode("utf-8", errors="replace")[:300]
         return resp.status, resp_body
 
@@ -543,9 +562,9 @@ def send_channel_alert(channel, channel_cfg, alert, timeout=10, resolve_dns=True
     if hmac_secret:
         extra_headers["X-Str8-Signature"] = sign_webhook_body(raw, hmac_secret)
     safe_url = _fleet_sec.validate_outbound_url(url, resolve_dns=resolve_dns)
-    headers = {"Content-Type": "application/json", "User-Agent": "str8-soar/1.6", **extra_headers}
+    headers = {"Content-Type": "application/json", "User-Agent": "str8-soar/2.1", **extra_headers}
     req = urllib.request.Request(safe_url, data=raw, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _fleet_sec.urlopen_validated(req, timeout=timeout, allow_redirects=False, resolve_dns=resolve_dns) as resp:
         resp_body = resp.read().decode("utf-8", errors="replace")[:300]
         return {"channel": ch, "ok": 200 <= resp.status < 300, "status": resp.status, "response": resp_body}
 

@@ -694,7 +694,9 @@ export function MitreAttackView({
                             {hits > 0 ? `${hits} ${hits === 1 ? 'hit' : 'hits'}` : '0 hits'}
                           </span>
                           <span className="text-[#D3DAE6]">|</span>
-                          <span className="text-[#535966]">{t.count} aturan</span>
+                          <span className="text-[#535966]">
+                            {t.count} {t.count === 1 ? 'rule' : 'rules'}
+                          </span>
                         </div>
                       </div>
                       <div className="text-[12px] text-[#535966] mt-0.5 leading-snug">{t.name}</div>

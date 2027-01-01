@@ -59,7 +59,8 @@ def _utc_now_iso(now: datetime.datetime | None = None) -> str:
 
 def build_sandbox_agents(now: datetime.datetime | None = None) -> list[dict[str, Any]]:
     """Build two synthetic heartbeat payloads using RFC 5737 TEST-NET-2 IPs."""
-    ts = _utc_now_iso(now)
+    dt = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    ts_epoch = int(dt.timestamp())
     return [
         {
             "id": "991",
@@ -75,11 +76,11 @@ def build_sandbox_agents(now: datetime.datetime | None = None) -> list[dict[str,
             "quarantined_files": [
                 {
                     "id": "sandbox-q-eicar-01",
-                    "original_path": "/home/sandbox/Downloads/eicar-demo.com",
-                    "quarantine_path": "/home/sandbox/.soar-quarantine/sandbox-q-eicar-01.quar",
+                    "original": "/home/sandbox/Downloads/eicar-demo.com",
+                    "quarantined": "/home/sandbox/.soar-quarantine/sandbox-q-eicar-01.quar",
                     "sha256": EICAR_SHA256,
                     "size": 68,
-                    "quarantined_at": ts,
+                    "timestamp": ts_epoch,
                     "restored": False,
                 }
             ],
@@ -171,7 +172,7 @@ def build_sandbox_scenarios(
                 "hash": unknown_hash,
                 "agent_id": "991",
                 "agent_name": "sandbox-linux-01",
-                "path": unknown_path,
+                "filepath": unknown_path,
                 "severity": "MEDIUM",
                 "tier": "tier-3-hitl",
                 "hitl": True,
@@ -215,7 +216,7 @@ def build_sandbox_scenarios(
                 "hash": chain_hash,
                 "agent_id": "992",
                 "agent_name": "sandbox-win-01",
-                "path": ps_path,
+                "filepath": ps_path,
                 "severity": "HIGH",
                 "tier": "tier-2-hitl",
                 "hitl": True,

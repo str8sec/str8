@@ -21,7 +21,7 @@ Build a local `.deb` package from a compiled `soar-agent` binary:
 ```bash
 ./packaging/deb/build-deb.sh \
   --binary agent-rs/target/x86_64-unknown-linux-musl/release/soar-agent \
-  --version 1.6.0 \
+  --version 2.1.0 \
   --arch amd64 \
   --out dist/
 ```
@@ -29,7 +29,7 @@ Build a local `.deb` package from a compiled `soar-agent` binary:
 Install with:
 
 ```bash
-sudo apt install ./dist/soar-agent_1.6.0_amd64.deb
+sudo apt install ./dist/soar-agent_2.1.0_amd64.deb
 ```
 
 ## Homebrew (macOS & Linux)

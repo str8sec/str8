@@ -44,7 +44,7 @@ Endpoints run the lightweight cross-platform Rust agent ([`agent-rs/`](agent-rs/
 
 **File integrity monitoring (FIM)**
 
-str8 monitors designated directories (`~/Downloads`, `~/Desktop`, USB mounts, and canary decoys), tracking changes in content hashes (`MD5`, `SHA1`, `SHA256`), permissions, ownership, inode, and timestamps. Each file event pairs host forensics with OSINT reputation pivots and one-click Active Response controls.
+str8 monitors designated directories (`~/Downloads`, `~/Desktop`, USB mounts, and canary decoys), tracking changes in SHA-256 content hashes, permissions, ownership, inode, and timestamps. Each file event pairs host forensics with OSINT reputation pivots and one-click Active Response controls.
 
 **Multi-source threat intelligence consensus**
 
@@ -146,7 +146,7 @@ To avoid operational overlap across the SOC workflow, the three primary investig
 |--------|-------------|------------------|
 | **Security events** | Alert timeline & fleet aggregation | Track daily alert trends, top 5 active agents, server-side search and filtering (`q`, `severity`, `agent_id`, `24h`-`90d` or custom time ranges), pagination (`10`, `25`, `50`, `100`, `All`), CSV export, and quick Active Response on non-`INFO` alerts. |
 | **Threat Intel** | IoC reputation & AI reasoning | Inspect AI verdict (`MALICIOUS`, `SUSPICIOUS`, `BENIGN`), active model reasoning, **MITRE ATT&CK** mapping, mitigation guidance, and OSINT pivots/quarantine controls for non-`INFO` artifacts. |
-| **Integrity monitoring (FIM)** | Per-file inventory & host forensics | Audit monitored files by path with full metadata (`User`, `Group`, `Size`, `Inode`, `MD5`, `SHA1`, `SHA256`, `Permissions`), per-file change history, and Syscheck baseline assessment. |
+| **Integrity monitoring (FIM)** | Per-file inventory & host forensics | Audit monitored files by path with full metadata (`User`, `Group`, `Size`, `Inode`, `SHA-256`, `Permissions`), per-file change history, and baseline assessment. |
 
 Additional modules: **Overview Hub**, **Agents Management & Detail** (with host risk indicators, per-agent **Command Execution ACK History**, **Quarantine Vault** manifest sync & one-click restore, and **Poll Token Rotation / Revocation**), **Deploy agent** (and public `/install` portal with SHA-256 verification and one-time `claim_secret` pickup), **MITRE ATT&CK Matrix** (live 30-day rule telemetry backed by `soar-indexer-rs`), **Network map** (with host risk indicators), **Users (RBAC)**, **API Keys (Step-Up 2FA + one-click AI Agent Onboarding Prompt)**, **Settings (AI Engine with auto-persisted Saved API Keys, per-key diagnostics & OpenAI `max_completion_tokens` compatibility, Threat Intel Policy, Persistent Command Queue, and SHA-256 Hash-Chained Audit Trail)**, **Alert Triage Lifecycle** (`new`, `investigating`, `contained`, `false_positive`, `resolved` with server-side filtering and auto-triage sync), **Web Dashboard HITL Approval Queue**, and **URL Deep-Linking**.
 
@@ -234,7 +234,7 @@ All metrics below are measured directly against live deployments (`scripts/bench
 |--------|-----------------|----------------|--------|
 | **Malware Auto-Containment MTTR (Rust stack)** | **3.00s** mean (median `2.89s`, range `1.21-4.23s`, P95 `4.17s`) | `N=30`, EICAR file dropped -> quarantined by `soar-agent`, `30/30` contained | [`bench-mttr-drop-20261225.json`](docs/evaluasi/bench-mttr-drop-20261225.json) |
 | **Malware Auto-Containment MTTR (Wazuh-era stack)** | **1.68s** mean (median `1.42s`, range `1.21-2.42s`) | `N=15`, warm VT cache, Wazuh FIM -> quarantine | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
-| **Webhook ACK Latency (`rust-agent-ravi` run)** | **0.04s** mean (median `0.03s`, P95 `0.05s`) | `N=30`, n8n accepts the alert (`Workflow was started`); **not** containment time | [`bench-rust-mttr-malware.json`](docs/evaluasi/bench-rust-mttr-malware.json) |
+| **Webhook ACK Latency (`soar-agent` run)** | **0.04s** mean (median `0.03s`, P95 `0.05s`) | `N=30`, n8n accepts the alert (`Workflow was started`); **not** containment time | [`bench-rust-mttr-malware.json`](docs/evaluasi/bench-rust-mttr-malware.json) |
 | **Phishing Domain Sinkhole MTTR (Wazuh-era stack)** | **2.13s** mean (range `1.83-2.44s`) | `N=5`, Google Safe Browsing fast path | [`EVALUASI-METRIK.md`](docs/evaluasi/EVALUASI-METRIK.md) |
 | **End-to-End Verdict Pipeline Latency** | **3.00s** mean (P95 `4.09s`, `0/30` timeouts) | `N=30`, live VT + OTX lookup -> `fleet-log` | [`bench-mttr-fleet-20260915-N30.json`](docs/evaluasi/bench-mttr-fleet-20260915-N30.json) |
 | **Phishing Pipeline Latency (Native Rust Core)** | **10.25s** mean (P95 `12.67s`, `0/10` timeouts) | `N=10`, injection -> GSB -> `fleet-log` | [`bench-phishing-e2e-20261205.json`](docs/evaluasi/bench-phishing-e2e-20261205.json) |

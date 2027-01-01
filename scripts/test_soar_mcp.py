@@ -118,6 +118,76 @@ class TestSoarMcpServer(unittest.TestCase):
         self.assertIn("MISP OSINT Feed: AKTIF", out)
         self.assertIn("Alert Log Registry: AKTIF", out)
 
+    def test_lookup_hash_handles_real_vt_cache_schema(self):
+        h = "b" * 64
+        client = FakeSoarClient({
+            ("POST", "/api/vt-cache/lookup"): (
+                200,
+                {
+                    "hit": True,
+                    "hash": h,
+                    "stats": {"malicious": 14, "suspicious": 1, "undetected": 55, "harmless": 0, "timeout": 0},
+                    "known": True,
+                    "malicious": 14,
+                    "threat_label": "trojan.eicar/test",
+                    "threat_categories": ["trojan"],
+                    "age_secs": 3600,
+                    "ttl_secs": 10800,
+                },
+            )
+        })
+        out = mcp.handle_tool_call(client, "soar_lookup_hash", {"hash": h})
+        self.assertIn("Vonis: MALICIOUS", out)
+        self.assertIn("Dikenal di Intel Feed: YA", out)
+        self.assertIn("Label Ancaman: trojan.eicar/test", out)
+        self.assertIn("Malicious: 14", out)
+        self.assertIn("Usia Cache: 3600 detik", out)
+        self.assertIn("2.0 jam tersisa (7200 detik)", out)
+
+    def test_limit_is_lower_bounded_to_one(self):
+        seen_paths = []
+
+        class RecordingClient(FakeSoarClient):
+            def request(self, path, method="GET", body=None):
+                seen_paths.append(path)
+                if path.startswith("/api/events/history"):
+                    return 200, {"events": []}
+                if path.startswith("/api/investigations"):
+                    return 200, {"investigations": [], "total": 0}
+                return super().request(path, method, body)
+
+        client = RecordingClient({})
+        mcp.handle_tool_call(client, "soar_get_threat_events", {"limit": -5})
+        mcp.handle_tool_call(client, "soar_list_investigations", {"limit": 0})
+        self.assertEqual(seen_paths[0], "/api/events/history?limit=1")
+        self.assertEqual(seen_paths[1], "/api/investigations?limit=1")
+
+    def test_get_fleet_status_native_rust_core_labels(self):
+        client = FakeSoarClient({
+            ("GET", "/api/fleet"): (
+                200,
+                {
+                    "health": {
+                        "wazuh_enabled": False,
+                        "wazuh_api": False,
+                        "n8n": True,
+                        "orchestrator_engine": "soar-flow",
+                        "indexer": True,
+                        "indexer_engine": "soar-indexer-rs",
+                        "gemini": True,
+                        "misp": True,
+                        "alert_log": True,
+                    },
+                    "stats": {"total": 3, "active": 3, "disconnected": 0, "rust": 3, "wazuh": 0},
+                    "generated_at": "2027-01-01T00:00:00Z",
+                },
+            )
+        })
+        out = mcp.handle_tool_call(client, "soar_get_fleet_status", {})
+        self.assertIn("str8-flow Orchestrator: AKTIF", out)
+        self.assertIn("Event Indexer (soar-indexer-rs): AKTIF", out)
+        self.assertIn("Wazuh Manager API: NONAKTIF (Native Rust Core)", out)
+
     def test_stdio_server_rejects_non_object_json_without_crashing(self):
         stdin_buf = io.StringIO('[1, 2, 3]\n{"jsonrpc":"2.0","id":7,"method":"ping"}\n')
         stdout_buf = io.StringIO()

@@ -186,8 +186,13 @@ rand_hex32() {
 
 rand_alnum20() {
   if command -v openssl >/dev/null 2>&1; then
-    openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c 20
-    printf '\n'
+    local raw=""
+    local chunk=""
+    while [ "${#raw}" -lt 20 ]; do
+      chunk="$(openssl rand -base64 48)"
+      raw="${raw}${chunk//[^A-Za-z0-9]/}"
+    done
+    printf '%s\n' "${raw:0:20}"
   elif command -v python3 >/dev/null 2>&1; then
     python3 -c 'import secrets, string; alpha=string.ascii_letters+string.digits; print("".join(secrets.choice(alpha) for _ in range(20)))'
   else
@@ -230,9 +235,7 @@ TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
 log "Installing str8 self-host stack into ${TARGET_DIR}"
 
 fetch_file "$LOCAL_COMPOSE" "docker-compose.selfhost.yml" "${TARGET_DIR}/docker-compose.yml"
-if [ -n "$DOMAIN" ] || [ -n "$LOCAL_CADDYFILE" ]; then
-  fetch_file "$LOCAL_CADDYFILE" "deploy/selfhost/Caddyfile" "${TARGET_DIR}/Caddyfile"
-fi
+fetch_file "$LOCAL_CADDYFILE" "deploy/selfhost/Caddyfile" "${TARGET_DIR}/Caddyfile"
 
 ENV_FILE="${TARGET_DIR}/.env"
 
@@ -310,7 +313,25 @@ EXPERIENTIAL_API_KEY="$(read_env_val EXPERIENTIAL_API_KEY)"
 HCNSEC_API_KEY="$(read_env_val HCNSEC_API_KEY)"
 CF_ACCESS_TEAM_DOMAIN="$(read_env_val CF_ACCESS_TEAM_DOMAIN)"
 CF_ACCESS_AUD="$(read_env_val CF_ACCESS_AUD)"
+TRUST_CF_HEADERS="$(read_env_val TRUST_CF_HEADERS)"
+TRUST_CF_HEADERS="${TRUST_CF_HEADERS:-false}"
+INSTALLER_HOSTS="$(read_env_val INSTALLER_HOSTS)"
+CLOUDFLARE_API_TOKEN="$(read_env_val CLOUDFLARE_API_TOKEN)"
+CLOUDFLARE_ACCOUNT_ID="$(read_env_val CLOUDFLARE_ACCOUNT_ID)"
+CLOUDFLARE_ACCESS_APP_ID="$(read_env_val CLOUDFLARE_ACCESS_APP_ID)"
+CLOUDFLARE_ACCESS_POLICY_ID="$(read_env_val CLOUDFLARE_ACCESS_POLICY_ID)"
 RESEND_API_KEY="$(read_env_val RESEND_API_KEY)"
+SLACK_WEBHOOK_URL="$(read_env_val SLACK_WEBHOOK_URL)"
+SLACK_SIGNING_SECRET="$(read_env_val SLACK_SIGNING_SECRET)"
+DISCORD_WEBHOOK_URL="$(read_env_val DISCORD_WEBHOOK_URL)"
+TEAMS_WEBHOOK_URL="$(read_env_val TEAMS_WEBHOOK_URL)"
+PAGERDUTY_ROUTING_KEY="$(read_env_val PAGERDUTY_ROUTING_KEY)"
+GENERIC_WEBHOOK_URL="$(read_env_val GENERIC_WEBHOOK_URL)"
+GENERIC_WEBHOOK_SECRET="$(read_env_val GENERIC_WEBHOOK_SECRET)"
+FLEET_METRICS_PUBLIC="$(read_env_val FLEET_METRICS_PUBLIC)"
+SOAR_ALLOW_PRIVATE_IP_BLOCK="$(read_env_val SOAR_ALLOW_PRIVATE_IP_BLOCK)"
+MISP_SYNC_HOURS="$(read_env_val MISP_SYNC_HOURS)"
+HEALTHCHECK_PING_URL="$(read_env_val HEALTHCHECK_PING_URL)"
 TZ_VAL="$(read_env_val TZ)"
 TZ_VAL="${TZ_VAL:-UTC}"
 RETENTION_DAYS="$(read_env_val STR8_RETENTION_DAYS)"
@@ -420,12 +441,53 @@ TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
 TELEGRAM_ALLOWED_CHAT_IDS=${TELEGRAM_ALLOWED_CHAT_IDS}
 TELEGRAM_ALLOWED_USER_IDS=${TELEGRAM_ALLOWED_USER_IDS}
 
+# --- Optional: Multi-Channel Notifications (v1.6+) ---
+SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}
+DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL}
+TEAMS_WEBHOOK_URL=${TEAMS_WEBHOOK_URL}
+PAGERDUTY_ROUTING_KEY=${PAGERDUTY_ROUTING_KEY}
+GENERIC_WEBHOOK_URL=${GENERIC_WEBHOOK_URL}
+GENERIC_WEBHOOK_SECRET=${GENERIC_WEBHOOK_SECRET}
+
+# --- Optional: Observability, Active Response & Ops (v1.6/v2.1) ---
+FLEET_METRICS_PUBLIC=${FLEET_METRICS_PUBLIC}
+SOAR_ALLOW_PRIVATE_IP_BLOCK=${SOAR_ALLOW_PRIVATE_IP_BLOCK}
+MISP_SYNC_HOURS=${MISP_SYNC_HOURS}
+HEALTHCHECK_PING_URL=${HEALTHCHECK_PING_URL}
+
 # --- Optional: Cloudflare Zero Trust & Email 2FA ---
 CF_ACCESS_TEAM_DOMAIN=${CF_ACCESS_TEAM_DOMAIN}
 CF_ACCESS_AUD=${CF_ACCESS_AUD}
+TRUST_CF_HEADERS=${TRUST_CF_HEADERS}
+INSTALLER_HOSTS=${INSTALLER_HOSTS}
+CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
+CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID}
+CLOUDFLARE_ACCESS_APP_ID=${CLOUDFLARE_ACCESS_APP_ID}
+CLOUDFLARE_ACCESS_POLICY_ID=${CLOUDFLARE_ACCESS_POLICY_ID}
 RESEND_API_KEY=${RESEND_API_KEY}
 ADMIN_EMAIL=${ADMIN_EMAIL}
 EOF
+
+# Preserve any extra custom KEY=VALUE variables from an existing .env on re-run
+if [ -f "$ENV_FILE" ]; then
+  EXTRA_LINES=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      ''|'#'*) continue ;;
+    esac
+    if printf '%s' "$line" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*='; then
+      k="${line%%=*}"
+      if ! grep -qE "^${k}=" "$TMP_ENV"; then
+        EXTRA_LINES="${EXTRA_LINES}${line}
+"
+      fi
+    fi
+  done < "$ENV_FILE"
+  if [ -n "$EXTRA_LINES" ]; then
+    printf '\n# --- Preserved Custom Variables ---\n%s' "$EXTRA_LINES" >> "$TMP_ENV"
+  fi
+fi
 
 mv "$TMP_ENV" "$ENV_FILE"
 chmod 600 "$ENV_FILE"

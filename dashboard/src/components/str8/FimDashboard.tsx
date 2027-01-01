@@ -2,7 +2,14 @@
 
 import React, { useMemo, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
-import { formatTimestamp, severityLevel, useEventHistory, periodToWindow } from '@/lib/fleet';
+import {
+  formatTimestamp,
+  isExternalAgentId,
+  isRealFilesystemPath,
+  severityLevel,
+  useEventHistory,
+  periodToWindow,
+} from '@/lib/fleet';
 import type { EventHistoryQuery, PeriodValue, FleetEvent } from '@/lib/fleet';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { postCommand } from '@/lib/commands';
@@ -23,10 +30,17 @@ function fileCompositeKey(e: Pick<FleetEvent, 'agent_id' | 'agent' | 'path'>): s
   return `${e.agent_id || e.agent || '-'}:${e.path}`;
 }
 
-function isValidFimPath(path?: string): boolean {
-  if (!path) return false;
-  const trimmed = path.trim();
-  return trimmed.length > 0 && trimmed !== '-';
+const EXTERNAL_NON_FIM_SOURCES = new Set(['falco', 'suricata', 'generic', 'external']);
+
+function isFimEvent(e: FleetEvent): boolean {
+  if (!isRealFilesystemPath(e.path)) return false;
+  if (isExternalAgentId(e.agent_id)) return false;
+  const src = (e.source || '').trim().toLowerCase();
+  const evType = (e.type || '').trim().toLowerCase();
+  if (EXTERNAL_NON_FIM_SOURCES.has(src) || (src && src !== 'soar' && src !== 'wazuh')) {
+    if (evType !== 'fim' && evType !== 'syscheck') return false;
+  }
+  return true;
 }
 
 function verdictTextClass(verdict: string): string {
@@ -165,9 +179,9 @@ export function FimDashboard({ embedded = false, initialAgentId }: FimDashboardP
 
   const { events, loading, error, refresh } = useEventHistory(historyQuery, 30000);
 
-  // Filter hanya event berbasis file/FIM dengan path valid non-kosong dan bukan '-'
+  // Filter hanya event berbasis file/FIM dari endpoint valid (kecualikan alert eksternal & non-path)
   const fimEvents = useMemo(
-    () => events.filter((e) => isValidFimPath(e.path)),
+    () => events.filter(isFimEvent),
     [events]
   );
 

@@ -478,10 +478,86 @@ pub(crate) fn candidate_mounts() -> Vec<PathBuf> {
         .collect()
 }
 
+pub(crate) fn is_protected_restore_path(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    #[cfg(unix)]
+    {
+        if s == "/" {
+            return true;
+        }
+        const PROTECTED: &[&str] = &[
+            "/etc", "/usr", "/bin", "/sbin", "/boot", "/lib", "/lib64", "/proc", "/sys", "/dev",
+        ];
+        PROTECTED
+            .iter()
+            .any(|dir| s == *dir || s.starts_with(&format!("{dir}/")))
+    }
+    #[cfg(windows)]
+    {
+        let low = s.to_ascii_lowercase().replace('/', "\\");
+        low == "c:\\windows" || low.starts_with("c:\\windows\\")
+    }
+}
+
+pub(crate) fn has_symlink_ancestor(path: &Path) -> bool {
+    let mut cur = PathBuf::new();
+    for comp in path.components() {
+        cur.push(comp);
+        if matches!(
+            comp,
+            std::path::Component::RootDir | std::path::Component::Prefix(_)
+        ) {
+            continue;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() {
+                #[cfg(target_os = "macos")]
+                if cur == Path::new("/tmp") || cur == Path::new("/var") {
+                    continue;
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(crate) fn command_target_allowed(target: &Path, roots: &[PathBuf], action: &str) -> bool {
     if action == "restore" || action == "unquarantine" {
-        return target.is_absolute()
-            && !target.components().any(|c| matches!(c, std::path::Component::ParentDir));
+        if !target.is_absolute()
+            || target.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::ParentDir | std::path::Component::CurDir
+                )
+            })
+            || is_protected_restore_path(target)
+        {
+            return false;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(target) {
+            if meta.file_type().is_symlink() {
+                return false;
+            }
+        }
+        if let Some(parent) = target.parent() {
+            if has_symlink_ancestor(parent) {
+                return false;
+            }
+            let mut probe = Some(parent);
+            while let Some(anc) = probe {
+                if anc.exists() {
+                    if let Ok(canon) = std::fs::canonicalize(anc) {
+                        if is_protected_restore_path(&canon) {
+                            return false;
+                        }
+                    }
+                    break;
+                }
+                probe = anc.parent();
+            }
+        }
+        return true;
     }
     let Ok(metadata) = std::fs::symlink_metadata(target) else {
         return false;

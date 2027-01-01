@@ -4,13 +4,17 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import ntpath
 import os
+import posixpath
 import re
 import secrets
 import socket
 import threading
 import time
-from urllib.parse import urlparse
+import urllib.error
+import urllib.request
+from urllib.parse import urljoin, urlparse
 
 PBKDF2_ITERATIONS = 600_000
 LEGACY_PBKDF2_ITERATIONS = 100_000
@@ -70,31 +74,47 @@ PROTECTED_PUBLIC_DNS_IPS = {
 }
 
 
-def valid_ip_target(value):
-    s = str(value or "").strip()
-    if not s or len(s) > 64 or "/" in s or any(ord(c) < 32 for c in s):
-        return False
-    try:
-        ipaddress.ip_address(s)
-        return True
-    except ValueError:
-        return False
-
-
 _RFC1918_NETS = (
     ipaddress.IPv4Network("10.0.0.0/8"),
     ipaddress.IPv4Network("172.16.0.0/12"),
     ipaddress.IPv4Network("192.168.0.0/16"),
 )
+_THIS_NETWORK = ipaddress.IPv4Network("0.0.0.0/8")
+_BROADCAST_IP = ipaddress.IPv4Address("255.255.255.255")
 _TAILSCALE_CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 _IPV6_ULA = ipaddress.IPv6Network("fc00::/7")
+
+
+def valid_ip_target(value):
+    s = str(value or "").strip()
+    if not s or len(s) > 64 or "/" in s or "%" in s or any(ord(c) < 32 or c.isspace() for c in s):
+        return False
+    try:
+        ip = ipaddress.ip_address(s)
+    except ValueError:
+        return False
+    check_ip = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None else ip
+    if (
+        check_ip.is_loopback
+        or check_ip.is_unspecified
+        or check_ip.is_multicast
+        or check_ip.is_link_local
+    ):
+        return False
+    if isinstance(check_ip, ipaddress.IPv4Address):
+        if check_ip in _THIS_NETWORK or check_ip == _BROADCAST_IP:
+            return False
+    return True
 
 
 def is_protected_ip(value, allow_private=None):
     if allow_private is None:
         allow_private = os.environ.get("SOAR_ALLOW_PRIVATE_IP_BLOCK", "").strip().lower() in ("1", "true", "yes")
+    s = str(value or "").strip()
+    if not s or "%" in s or "/" in s:
+        return True
     try:
-        ip = ipaddress.ip_address(str(value or "").strip())
+        ip = ipaddress.ip_address(s)
     except ValueError:
         return True
     if str(ip) in PROTECTED_PUBLIC_DNS_IPS:
@@ -102,7 +122,7 @@ def is_protected_ip(value, allow_private=None):
     if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or ip.is_reserved:
         return True
     if isinstance(ip, ipaddress.IPv4Address):
-        if ip in _TAILSCALE_CGNAT:
+        if ip in _THIS_NETWORK or ip == _BROADCAST_IP or ip in _TAILSCALE_CGNAT:
             return True
         if not allow_private and any(ip in net for net in _RFC1918_NETS):
             return True
@@ -210,14 +230,62 @@ def _allowed_local_hosts():
 
 
 def _is_forbidden_ip(ip_obj):
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
     return (
-        ip_obj.is_private
+        not ip_obj.is_global
+        or ip_obj.is_private
         or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_multicast
         or ip_obj.is_reserved
         or ip_obj.is_unspecified
     )
+
+
+_ORIG_URLOPEN = urllib.request.urlopen
+
+
+class _ValidatedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that blocks redirects by default or re-validates every hop against SSRF."""
+
+    def __init__(self, *, allow_redirects=False, max_redirects=3, resolve_dns=True):
+        super().__init__()
+        self.allow_redirects = bool(allow_redirects)
+        self.max_redirects = max(0, int(max_redirects))
+        self.resolve_dns = bool(resolve_dns)
+        self._redirect_count = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if fp is not None:
+            try:
+                fp.close()
+            except Exception:
+                pass
+        if not self.allow_redirects:
+            raise ValueError(f"Outbound HTTP redirect blocked (HTTP {code})")
+        if self._redirect_count >= self.max_redirects:
+            raise ValueError(f"Outbound HTTP redirect limit exceeded ({self.max_redirects})")
+        self._redirect_count += 1
+        target_url = urljoin(req.full_url, newurl)
+        validate_outbound_url(target_url, resolve_dns=self.resolve_dns)
+        return super().redirect_request(req, fp, code, msg, headers, target_url)
+
+
+def urlopen_validated(req, *, timeout=10, allow_redirects=False, max_redirects=3, resolve_dns=True):
+    """Open an outbound HTTP request with SSRF validation and redirect protection."""
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    validate_outbound_url(url, resolve_dns=resolve_dns)
+    if urllib.request.urlopen is not _ORIG_URLOPEN:
+        return urllib.request.urlopen(req, timeout=timeout)
+    opener = urllib.request.build_opener(
+        _ValidatedRedirectHandler(
+            allow_redirects=allow_redirects,
+            max_redirects=max_redirects,
+            resolve_dns=resolve_dns,
+        )
+    )
+    return opener.open(req, timeout=timeout)
 
 
 def validate_outbound_url(url, resolve_dns=True):
@@ -279,7 +347,7 @@ def provider_host_allows_stored_key(provider, base_url):
     return host in official
 
 
-def sanitize_public_origin(raw_host="", x_proto="", env_origin=None):
+def sanitize_public_origin(raw_host="", x_proto="", env_origin=None, *, x_forwarded_host="", remote_ip=None):
     """Kembalikan origin aman untuk installer script; cegah Host Header Injection."""
     configured = (
         env_origin
@@ -291,10 +359,16 @@ def sanitize_public_origin(raw_host="", x_proto="", env_origin=None):
         if parsed.scheme in ("http", "https") and parsed.netloc and HOST_RE.fullmatch(parsed.netloc):
             return f"{parsed.scheme}://{parsed.netloc}"
 
-    host = str(raw_host or "").split(",")[0].strip()
+    trusted_proxy = True if remote_ip is None else _is_trusted_proxy(remote_ip)
+    candidate_host = (x_forwarded_host if (trusted_proxy and x_forwarded_host) else "") or raw_host
+    host = str(candidate_host or "").split(",")[0].strip()
     if not host or not HOST_RE.fullmatch(host):
         return "http://127.0.0.1:3000"
-    proto = "https" if str(x_proto or "").strip().lower() == "https" else "http"
+    proto = (
+        "https"
+        if trusted_proxy and str(x_proto or "").strip().lower() == "https"
+        else "http"
+    )
     return f"{proto}://{host}"
 
 
@@ -318,13 +392,17 @@ def read_bounded_json_body(handler, max_bytes=MAX_DEFAULT_BODY_BYTES, require_di
 
 def is_protected_path(target):
     t = str(target or "").strip()
-    low_unix = t.replace("\\", "/").lower()
+    if not t:
+        return False
+    norm_unix = posixpath.normpath(t.replace("\\", "/")).lower()
+    while norm_unix.startswith("//"):
+        norm_unix = norm_unix[1:]
     for pref in PROTECTED_PATH_PREFIXES_UNIX:
-        if low_unix == pref.rstrip("/") or low_unix.startswith(pref):
+        if norm_unix == pref.rstrip("/") or norm_unix.startswith(pref):
             return True
-    low_win = t.replace("/", "\\").lower()
+    norm_win = ntpath.normpath(t.replace("/", "\\")).lower()
     for pref in PROTECTED_PATH_PREFIXES_WIN:
-        if low_win.startswith(pref):
+        if norm_win == pref.rstrip("\\") or norm_win.startswith(pref):
             return True
     return False
 

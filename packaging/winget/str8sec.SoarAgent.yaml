@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 PackageIdentifier: str8sec.SoarAgent
-PackageVersion: 1.6.0
+PackageVersion: 2.1.0
 PackageLocale: en-US
 Publisher: str8sec
 PublisherUrl: https://github.com/str8sec/str8
@@ -17,7 +17,7 @@ Tags:
 Installers:
   - Architecture: x64
     InstallerType: portable
-    InstallerUrl: https://github.com/str8sec/str8/releases/download/v1.6.0/soar-agent.exe
+    InstallerUrl: https://github.com/str8sec/str8/releases/download/v2.1.0/soar-agent.exe
     InstallerSha256: REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS
     Commands:
       - soar-agent

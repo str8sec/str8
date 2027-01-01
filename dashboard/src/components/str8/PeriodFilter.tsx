@@ -87,7 +87,7 @@ export function PeriodFilter({ value, onChange, source, onSourceChange }: Period
             onChange={(e) => onChange({ ...value, since: dayStartIso(e.target.value) })}
             className="h-9 bg-white border border-[#D3DAE6] rounded px-2 text-[13px] text-[#1A1C21] outline-none"
           />
-          <span className="text-[12px] text-[#5A626F]">s/d</span>
+          <span className="text-[12px] text-[#5A626F]">to</span>
           <input
             type="date"
             value={dateInputValue(value.until)}

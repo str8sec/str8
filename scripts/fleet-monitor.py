@@ -368,6 +368,9 @@ def _valid_path_target(value):
         return False
     if value.startswith(("//", "\\\\")):
         return False
+    raw_segments = re.split(r"[\\/]", value)
+    if any(seg in (".", "..") for seg in raw_segments):
+        return False
     posix = PurePosixPath(value.replace("\\", "/"))
     windows = PureWindowsPath(value)
     if ".." in posix.parts or ".." in windows.parts:
@@ -864,20 +867,20 @@ def build_fleet(cfg):
         try:
             with closing(_db()) as conn:
                 row_24h = conn.execute(
-                    "SELECT count(*) FROM events WHERE source = 'soar' AND ts >= ?",
+                    "SELECT count(*) FROM events WHERE source != 'wazuh' AND ts >= ?",
                     (since_24h,),
                 ).fetchone()
                 if row_24h and row_24h[0] is not None:
                     events_total = int(row_24h[0])
                 cur = conn.execute(
-                    "SELECT severity, count(*) FROM events WHERE source = 'soar' AND ts >= ? GROUP BY severity",
+                    "SELECT severity, count(*) FROM events WHERE source != 'wazuh' AND ts >= ? GROUP BY severity",
                     (since_24h,),
                 )
                 for r in cur.fetchall():
                     sev = (r[0] or "INFO").upper()
                     if sev in sev_counts:
                         sev_counts[sev] += r[1]
-                row_all = conn.execute("SELECT count(*) FROM events WHERE source = 'soar'").fetchone()
+                row_all = conn.execute("SELECT count(*) FROM events WHERE source != 'wazuh'").fetchone()
                 if row_all and row_all[0] is not None:
                     events_all = int(row_all[0])
                 _EVENT_STATS_CACHE["total"] = events_total

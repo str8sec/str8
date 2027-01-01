@@ -58,6 +58,8 @@ const nextConfig: NextConfig = {
       { source: "/api/commands/ack", destination: `${base}/api/commands/ack` },
       { source: "/api/scan-result", destination: `${base}/api/scan-result` },
       { source: "/api/agent/webhook/:path*", destination: `${base}/api/agent/webhook/:path*` },
+      { source: "/api/integrations/slack/interact", destination: `${base}/api/integrations/slack/interact` },
+      { source: "/api/ingest/:source", destination: `${base}/api/ingest/:source` },
       { source: "/healthz", destination: `${base}/healthz` },
     ];
   },

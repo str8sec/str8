@@ -5,11 +5,12 @@ Wants=docker.service
 
 [Service]
 Type=oneshot
-User=ravi
+User=str8
 Group=docker
-ExecStart=/usr/local/bin/soar-docker-stats --output /home/ravi/Projects/soar-project/state/container-stats.json
+WorkingDirectory=/opt/str8
+ExecStart=/opt/str8/bin/soar-docker-stats --output /opt/str8/state/container-stats.json
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
-ReadWritePaths=/home/ravi/Projects/soar-project/state
+ReadWritePaths=/opt/str8/state
 TimeoutStartSec=20

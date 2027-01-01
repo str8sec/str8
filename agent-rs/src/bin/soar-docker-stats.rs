@@ -12,12 +12,22 @@ use std::process::Command;
     about = "Collector ringan memori container Docker ke JSON statis untuk SOAR Fleet Monitor"
 )]
 struct Args {
-    /// Path output file JSON (ditulis secara atomik via tmp + rename)
-    #[arg(
-        long,
-        default_value = "/home/ravi/Projects/soar-project/state/container-stats.json"
-    )]
-    output: PathBuf,
+    /// Path output file JSON (ditulis secara atomik via tmp + rename; fallback env SOAR_DOCKER_STATS_PATH atau ./state/container-stats.json)
+    #[arg(long)]
+    output: Option<PathBuf>,
+}
+
+fn resolve_output_path(cli_output: Option<PathBuf>) -> PathBuf {
+    if let Some(p) = cli_output {
+        return p;
+    }
+    if let Ok(env_path) = std::env::var("SOAR_DOCKER_STATS_PATH") {
+        let trimmed = env_path.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    PathBuf::from("./state/container-stats.json")
 }
 
 #[derive(Deserialize, Debug)]
@@ -174,7 +184,8 @@ fn main() -> Result<()> {
         updated_at: chrono::Utc::now().to_rfc3339(),
         containers,
     };
-    write_atomic_json(&args.output, &payload)?;
+    let output_path = resolve_output_path(args.output);
+    write_atomic_json(&output_path, &payload)?;
     Ok(())
 }
 
@@ -233,5 +244,18 @@ mod tests {
             serde_json::from_slice(&fs::read(&out).unwrap()).unwrap();
         assert_eq!(read_back.containers["n8n"].mem_used_mb, 210.4);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn default_output_path_avoids_hardcoded_user_home() {
+        let explicit = resolve_output_path(Some(PathBuf::from("/tmp/custom.json")));
+        assert_eq!(explicit, PathBuf::from("/tmp/custom.json"));
+
+        let fallback = resolve_output_path(None);
+        let fallback_str = fallback.to_string_lossy();
+        assert!(
+            !fallback_str.contains("/home/ravi"),
+            "default output path must not contain personal path: {fallback_str}"
+        );
     }
 }

@@ -262,7 +262,7 @@ def invoke_ai_provider(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with _fleet_sec.urlopen_validated(req, timeout=20, allow_redirects=False) as resp:
                 res_json = json.loads(resp.read().decode("utf-8"))
                 parts = res_json.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])
                 text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
@@ -315,7 +315,7 @@ def invoke_ai_provider(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with _fleet_sec.urlopen_validated(req, timeout=25, allow_redirects=False) as resp:
                 res_json = json.loads(resp.read().decode("utf-8"))
                 blocks = res_json.get("content", [])
                 text = "".join(str(b.get("text", "")) for b in blocks if isinstance(b, dict) and b.get("type") == "text")
@@ -379,7 +379,7 @@ def invoke_ai_provider(
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=25) as resp:
+                with _fleet_sec.urlopen_validated(req, timeout=25, allow_redirects=False) as resp:
                     res_json = json.loads(resp.read().decode("utf-8"))
                 break
             except Exception as e:
@@ -487,7 +487,7 @@ def fetch_provider_models(
             method="GET",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with _fleet_sec.urlopen_validated(req, timeout=20, allow_redirects=False) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             models = []
             for m in data.get("models", []):
@@ -532,7 +532,7 @@ def fetch_provider_models(
             method="GET",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with _fleet_sec.urlopen_validated(req, timeout=20, allow_redirects=False) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             models = []
             for m in data.get("data", []):
@@ -570,7 +570,7 @@ def fetch_provider_models(
             headers["Authorization"] = f"Bearer {effective_key}"
         req = urllib.request.Request(url, headers=headers, method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with _fleet_sec.urlopen_validated(req, timeout=20, allow_redirects=False) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             raw_list = data.get("data") if isinstance(data, dict) else data
             if not isinstance(raw_list, list):

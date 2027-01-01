@@ -318,3 +318,64 @@ test("Cloudflare Access fails closed when MFA status lookup fails and does not c
     globalThis.fetch = originalFetch;
   }
 });
+
+test("disabling MFA clears soar_mfa and soar_mfa_challenge cookies and invalidates cached session", async () => {
+  const testEmail = "mfa-disable-admin@example.com";
+  const prevAdminEmail = process.env.ADMIN_EMAIL;
+  process.env.ALLOW_UNVERIFIED_CF_HEADERS = "true";
+  process.env.ADMIN_EMAIL = testEmail;
+  clearAllCachedEmailSessions();
+
+  let totpEnabled = true;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/api/auth/mfa/status")) {
+      return Response.json({ exists: true, totp_enabled: totpEnabled, recovery_remaining: totpEnabled ? 8 : 0 });
+    }
+    if (url.endsWith("/api/users")) {
+      return Response.json({ success: true });
+    }
+    if (url.endsWith("/api/auth/mfa/setup")) {
+      totpEnabled = false;
+      return Response.json({ success: true, totp_enabled: false });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const mfaVal = createMfaSessionCookieValue(validSecret, testEmail);
+    const cookieHeader = mfaSessionCookie(mfaVal, false).split(";")[0];
+
+    const res = await mfaSetupPost(
+      new Request("http://dashboard.test/api/auth/mfa/setup", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://dashboard.test",
+          "cf-access-authenticated-user-email": testEmail,
+          cookie: cookieHeader,
+        },
+        body: JSON.stringify({ action: "disable", code: "123456" }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    const setCookies = res.headers.getSetCookie();
+    assert.ok(setCookies.some((c) => c.startsWith(`${MFA_COOKIE_NAME}=`) && c.includes("Max-Age=0")));
+    assert.ok(setCookies.some((c) => c.startsWith("soar_mfa_challenge=") && c.includes("Max-Age=0")));
+
+    // Cached session must be invalidated so subsequent lookup reflects totp_enabled=false without needing soar_mfa
+    const nextState = await resolveSessionState(
+      new Request("http://dashboard.test/api/fleet", {
+        headers: { "cf-access-authenticated-user-email": testEmail },
+      }),
+      validSecret,
+    );
+    assert.equal(nextState.mfaPending, false);
+    assert.equal(nextState.user?.totpEnabled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevAdminEmail === undefined) delete process.env.ADMIN_EMAIL;
+    else process.env.ADMIN_EMAIL = prevAdminEmail;
+  }
+});

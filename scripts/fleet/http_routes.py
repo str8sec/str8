@@ -424,9 +424,12 @@ def _get_enroll_and_settings(h, parsed, fm):
         "/api/update/script/windows",
         "/api/update/script/macos",
     ):
+        remote_ip = h.client_address[0] if getattr(h, "client_address", None) else ""
         origin = _fleet_sec.sanitize_public_origin(
-            raw_host=h.headers.get("X-Forwarded-Host") or h.headers.get("Host", ""),
+            raw_host=h.headers.get("Host", ""),
+            x_forwarded_host=h.headers.get("X-Forwarded-Host", ""),
             x_proto=h.headers.get("X-Forwarded-Proto", ""),
+            remote_ip=remote_ip,
         )
         qs = urllib.parse.parse_qs(parsed.query)
         action = (qs.get("action", [""])[0].strip() or qs.get("mode", [""])[0].strip()).lower()
@@ -589,6 +592,9 @@ def _post_heartbeat(h, fm):
             raise ValueError("need id")
         if not fm._is_agent_or_command_authorized(h.headers, hid):
             legacy_compat = os.environ.get("FLEET_LEGACY_HEARTBEAT_COMPAT", "").strip().lower() in ("1", "true", "yes")
+            if not (legacy_compat and fm._valid_agent_id(hid)):
+                h._unauthorized()
+                return
             with _fleet_locks.STATE_LOCK:
                 hb_existing = fm.HEARTBEATS.get(hid) or {}
                 enrolled = (
@@ -604,9 +610,10 @@ def _post_heartbeat(h, fm):
                         ).fetchone()
                         if st_row and st_row["status"] == "revoked":
                             enrolled = False
-                except Exception as triage_exc:
-                    print(f"hitl resolve triage sync error: {triage_exc}", flush=True)
-            if not (legacy_compat and fm._valid_agent_id(hid) and enrolled):
+                except Exception as db_exc:
+                    print(f"heartbeat revocation check db error: {db_exc}", flush=True)
+                    enrolled = False
+            if not enrolled:
                 h._unauthorized()
                 return
             print(f"[compat] legacy unauthenticated heartbeat accepted for enrolled agent {hid} (upgrade soar-agent binary)", flush=True)
@@ -803,7 +810,7 @@ def _post_webhook_log(h, fm):
         ev_action = str(j.get("action") or "").strip().lower()
         if (
             ev_status in ("quarantined", "sinkholed", "blocked", "analyst-quarantine", "analyst-sinkhole")
-            or ev_action in ("quarantine", "sinkhole")
+            or ev_action in ("quarantine", "sinkhole", "block_ip")
         ):
             _fleet_soc.sync_decision_triage(
                 fm._db,
@@ -1243,7 +1250,7 @@ def _post_users(h, fm):
                 ip=h.client_address[0],
             )
             h._json(200, {"success": ok, "id": user_id, "cloudflare_sync": cf_sync})
-        elif action == "sync_cloudflare":
+        elif action in ("sync_cloudflare", "sync_cf"):
             cf_sync = fm._sync_cloudflare_access_policy()
             fm._record_audit(
                 "cloudflare.sync",
@@ -1666,9 +1673,29 @@ def _post_settings_and_investigations(h, path, fm):
         try:
             ch = str(data.get("channel") or "").strip().lower()
             runtime_cfg = fm._resolve_runtime_notifications_config()
-            ch_cfg = dict(runtime_cfg.get(ch) or {})
+            stored_ch_cfg = dict(runtime_cfg.get(ch) or {})
+            ch_cfg = dict(stored_ch_cfg)
             override = data.get("config")
             if isinstance(override, dict):
+                url_fields = ("url", "api_url", "webhook_url")
+                secret_fields = (
+                    "routing_key",
+                    "hmac_secret",
+                    "signing_secret",
+                    "bot_token",
+                    "api_key",
+                    "auth_header",
+                )
+                origin_changed = False
+                for uf in url_fields:
+                    if uf in override and override[uf] is not None:
+                        ov_url = str(override[uf]).strip()
+                        if ov_url and "•" not in ov_url:
+                            if _fleet_notif.url_origin(ov_url) != _fleet_notif.url_origin(stored_ch_cfg.get(uf)):
+                                origin_changed = True
+                if origin_changed:
+                    for sf in secret_fields:
+                        ch_cfg.pop(sf, None)
                 for k, v in override.items():
                     if isinstance(v, str) and "•" in v:
                         continue
@@ -1862,7 +1889,7 @@ def _post_commands_ack(h, fm):
         if updated.get("status") == "succeeded":
             ack_action = str(updated.get("action") or "").strip().lower()
             ack_target = str(updated.get("target") or "").strip()
-            if ack_action in ("quarantine", "sinkhole", "block_ip", "restore") and ack_target:
+            if ack_action in ("quarantine", "sinkhole", "block_ip", "restore", "unquarantine", "unsinkhole", "unblock_ip") and ack_target:
                 matched_keys = _fleet_soc.event_ids_for_target(fm._db, aid, ack_target)
                 if matched_keys:
                     if ack_action in ("quarantine", "sinkhole", "block_ip"):
@@ -1873,11 +1900,17 @@ def _post_commands_ack(h, fm):
                             note=f"Active Response {ack_action} succeeded",
                             updated_by=f"agent:{aid}",
                         )
-                    elif ack_action in ("restore", "unquarantine"):
+                    elif ack_action in ("restore", "unquarantine", "unsinkhole", "unblock_ip"):
+                        note_map = {
+                            "restore": f"File restored by agent:{aid}",
+                            "unquarantine": f"File restored by agent:{aid}",
+                            "unsinkhole": f"Domain unsinkholed by agent:{aid}",
+                            "unblock_ip": f"IP unblocked by agent:{aid}",
+                        }
                         _fleet_soc.promote_contained_to_resolved(
                             fm._db,
                             matched_keys,
-                            note=f"File restored by agent:{aid}",
+                            note=note_map.get(ack_action, f"Active Response {ack_action} succeeded"),
                             updated_by=f"agent:{aid}",
                         )
             if ack_action in ("restore", "unquarantine") and ack_target:
@@ -1914,7 +1947,7 @@ def _post_external_ingest(h, source, fm):
             fm.EVENTS.append(ev)
             del fm.EVENTS[:-fm.EVENTS_MAX]
         fm._event_store_insert(ev)
-        actor = f"apikey:{key_info.get('key_prefix', 'm2m')}" if valid_key and isinstance(key_info, dict) else f"ingest:{source}"
+        actor = f"api_key:{key_info.get('name') or 'm2m'}" if valid_key and isinstance(key_info, dict) else f"ingest:{source}"
         fm._record_audit(
             f"ingest.{source}",
             target=f"{ev.get('agent_id', '-')}:{ev.get('rule_id', '-')}",

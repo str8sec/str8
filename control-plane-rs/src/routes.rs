@@ -81,7 +81,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/fleet", get(get_fleet))
         .route("/api/heartbeat", post(post_heartbeat))
         .route("/api/agents/heartbeat", post(post_heartbeat))
-        .route("/api/commands", post(post_queue_command))
+        .route(
+            "/api/commands",
+            get(get_agent_commands).post(post_queue_command),
+        )
+        .route("/api/commands/ack", post(post_agent_ack))
         .route("/api/agents/commands", get(get_agent_commands))
         .route("/api/agents/ack", post(post_agent_ack))
         .route("/api/events", get(get_events).post(post_event))
@@ -962,5 +966,107 @@ mod tests {
         let suri_body: Value = suri.json().await.unwrap();
         assert_eq!(suri_body["event"]["severity"], "CRITICAL");
         assert_eq!(suri_body["event"]["rule_id"], "suricata-2030001");
+    }
+
+    #[tokio::test]
+    async fn agent_rs_wire_compat_heartbeat_poll_delivered_and_ack_succeeded() {
+        let (base, admin_token) = spawn_test_server().await;
+        let client = reqwest::Client::new();
+
+        // 1. Agent heartbeat using agent-rs field names (`id`, `name`)
+        let hb = client
+            .post(format!("{base}/api/heartbeat"))
+            .bearer_auth("agent-secret-01")
+            .json(&json!({
+                "id": "agent-01",
+                "name": "workstation-linux",
+                "os": "linux",
+                "version": "0.4.0",
+                "cpu_pct": 4.2,
+                "ebpf_active": false
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(hb.status(), StatusCode::OK);
+        let hb_body: Value = hb.json().await.unwrap();
+        assert_eq!(hb_body["agent"]["agent_id"], "agent-01");
+        assert_eq!(hb_body["agent"]["hostname"], "workstation-linux");
+
+        // 2. Reject invalid command targets via shared validator
+        let bad = client
+            .post(format!("{base}/api/commands"))
+            .bearer_auth(&admin_token)
+            .json(&json!({
+                "agent_id": "agent-01",
+                "action": "quarantine",
+                "target": "/etc/shadow"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+        // 3. Queue valid command
+        let queued = client
+            .post(format!("{base}/api/commands"))
+            .bearer_auth(&admin_token)
+            .json(&json!({
+                "agent_id": "agent-01",
+                "action": "quarantine",
+                "target": "/tmp/malware.bin",
+                "reason": "static hit"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(queued.status(), StatusCode::CREATED);
+        let queued_body: Value = queued.json().await.unwrap();
+        let cmd_id = queued_body["command"]["id"].as_str().unwrap().to_string();
+        assert_eq!(cmd_id, queued_body["command"]["command_id"].as_str().unwrap());
+
+        // 4. Poll via `GET /api/commands?agent_id=...` transitions row to `delivered` and exposes `id`
+        let poll1 = client
+            .get(format!("{base}/api/commands?agent_id=agent-01"))
+            .bearer_auth("agent-secret-01")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(poll1.status(), StatusCode::OK);
+        let poll1_body: Value = poll1.json().await.unwrap();
+        assert_eq!(poll1_body["count"], 1);
+        assert_eq!(poll1_body["commands"][0]["id"], cmd_id);
+        assert_eq!(poll1_body["commands"][0]["status"], "delivered");
+
+        // Second poll must return 0 (already delivered, prevents duplicate execution)
+        let poll2: Value = client
+            .get(format!("{base}/api/commands?agent_id=agent-01"))
+            .bearer_auth("agent-secret-01")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(poll2["count"], 0);
+
+        // 5. ACK via `POST /api/commands/ack` using agent-rs payload (`id`, `status: "succeeded"`, `output`)
+        let ack = client
+            .post(format!("{base}/api/commands/ack"))
+            .bearer_auth("agent-secret-01")
+            .json(&json!({
+                "id": cmd_id,
+                "agent_id": "agent-01",
+                "status": "succeeded",
+                "ok": true,
+                "output": "quarantined to vault"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ack.status(), StatusCode::OK);
+        let ack_body: Value = ack.json().await.unwrap();
+        assert_eq!(ack_body["command"]["status"], "completed");
+        assert_eq!(ack_body["command"]["result_message"], "quarantined to vault");
     }
 }

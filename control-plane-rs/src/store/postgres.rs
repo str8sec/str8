@@ -4,12 +4,12 @@
 
 use crate::audit::{canonical_detail_string, compute_entry_hash, verify_chain, GENESIS_HASH};
 use crate::models::{
-    clean_str, valid_agent_id, valid_hash, AckCommandReq, AgentHeartbeatReq, AgentSummary,
-    AlertLogStats, AuditEntry, AuditVerifyResult, CommandRecord, DecisionRecord, DecisionStats,
-    EventRecord, FleetMetricsSnapshot, IngestEventReq, QueueCommandReq, RegisterDecisionReq,
-    ResolveDecisionReq, ResolveDecisionResp, AGENT_ONLINE_WINDOW_SECS, DECISION_ACTIONS,
-    DECISION_ID_LEN, DEFAULT_DEADLINE_SECS, MAX_DEADLINE_SECS, MAX_HASH_LEN, MAX_STR_LEN,
-    MIN_DEADLINE_SECS, MIN_PREFIX_LEN,
+    clean_str, valid_agent_id, valid_hash, validate_command, AckCommandReq, AgentHeartbeatReq,
+    AgentSummary, AlertLogStats, AuditEntry, AuditVerifyResult, CommandRecord, DecisionRecord,
+    DecisionStats, EventRecord, FleetMetricsSnapshot, IngestEventReq, QueueCommandReq,
+    RegisterDecisionReq, ResolveDecisionReq, ResolveDecisionResp, AGENT_ONLINE_WINDOW_SECS,
+    DECISION_ACTIONS, DECISION_ID_LEN, DEFAULT_DEADLINE_SECS, MAX_DEADLINE_SECS, MAX_HASH_LEN,
+    MAX_STR_LEN, MIN_DEADLINE_SECS, MIN_PREFIX_LEN,
 };
 use crate::store::{StoreError, POSTGRES_INIT_SQL};
 use anyhow::{Context, Result};
@@ -720,20 +720,26 @@ impl PostgresStore {
         if !valid_agent_id(&agent_id) {
             return Err(StoreError::BadRequest("invalid agent_id".into()));
         }
-        let action = clean_str(Some(&req.action), 32).to_lowercase();
-        let target = clean_str(Some(&req.target), MAX_STR_LEN);
-        if target.is_empty() {
-            return Err(StoreError::BadRequest("target is required".into()));
-        }
+        let (action, target) =
+            validate_command(&req.action, &req.target).map_err(StoreError::BadRequest)?;
+        let requested_by = {
+            let r = clean_str(Some(&req.requested_by), 128);
+            if r.is_empty() {
+                "soar".to_string()
+            } else {
+                r
+            }
+        };
         let (now, now_iso) = Self::now_ts();
         let cmd_id = Self::gen_id("cmd", &format!("{agent_id}:{action}:{target}"));
         let rec = CommandRecord {
+            id: cmd_id.clone(),
             command_id: cmd_id,
             agent_id,
             action,
             target,
             reason: clean_str(Some(&req.reason), 512),
-            requested_by: clean_str(Some(&req.requested_by), 128),
+            requested_by,
             status: "pending".to_string(),
             result_message: None,
             created_ts: now,
@@ -768,36 +774,52 @@ impl PostgresStore {
         let rows = self
             .client
             .query(
-                "SELECT command_id, agent_id, action, target, reason, requested_by,
-                        status, result_message, created_ts, created_at, acked_ts, acked_at
-                 FROM agent_commands WHERE agent_id=$1 AND status='pending'
-                 ORDER BY created_ts ASC LIMIT $2",
+                "WITH picked AS (
+                    SELECT command_id
+                    FROM agent_commands
+                    WHERE agent_id = $1 AND status = 'pending'
+                    ORDER BY created_ts ASC
+                    LIMIT $2
+                    FOR UPDATE SKIP LOCKED
+                 )
+                 UPDATE agent_commands c
+                 SET status = 'delivered'
+                 FROM picked
+                 WHERE c.command_id = picked.command_id
+                 RETURNING c.command_id, c.agent_id, c.action, c.target, c.reason, c.requested_by,
+                           c.status, c.result_message, c.created_ts, c.created_at, c.acked_ts, c.acked_at",
                 &[&agent_id, &safe_limit],
             )
             .await?;
-        Ok(rows
+        let mut out: Vec<CommandRecord> = rows
             .into_iter()
-            .map(|r| CommandRecord {
-                command_id: r.get(0),
-                agent_id: r.get(1),
-                action: r.get(2),
-                target: r.get(3),
-                reason: r.get(4),
-                requested_by: r.get(5),
-                status: r.get(6),
-                result_message: r.get(7),
-                created_ts: r.get(8),
-                created_at: r.get(9),
-                acked_ts: r.get(10),
-                acked_at: r.get(11),
+            .map(|r| {
+                let command_id: String = r.get(0);
+                CommandRecord {
+                    id: command_id.clone(),
+                    command_id,
+                    agent_id: r.get(1),
+                    action: r.get(2),
+                    target: r.get(3),
+                    reason: r.get(4),
+                    requested_by: r.get(5),
+                    status: r.get(6),
+                    result_message: r.get(7),
+                    created_ts: r.get(8),
+                    created_at: r.get(9),
+                    acked_ts: r.get(10),
+                    acked_at: r.get(11),
+                }
             })
-            .collect())
+            .collect();
+        out.sort_by(|a, b| a.created_ts.total_cmp(&b.created_ts));
+        Ok(out)
     }
 
     pub async fn ack_command(&self, req: &AckCommandReq) -> Result<Option<CommandRecord>> {
         let (now, now_iso) = Self::now_ts();
         let status = match req.status.trim().to_lowercase().as_str() {
-            "ok" | "completed" | "success" => "completed",
+            "ok" | "completed" | "success" | "succeeded" => "completed",
             "failed" | "error" => "failed",
             _ => "acked",
         };
@@ -813,19 +835,23 @@ impl PostgresStore {
                 &[&status, &msg, &now, &now_iso, &req.command_id, &req.agent_id],
             )
             .await?;
-        Ok(row.map(|r| CommandRecord {
-            command_id: r.get(0),
-            agent_id: r.get(1),
-            action: r.get(2),
-            target: r.get(3),
-            reason: r.get(4),
-            requested_by: r.get(5),
-            status: r.get(6),
-            result_message: r.get(7),
-            created_ts: r.get(8),
-            created_at: r.get(9),
-            acked_ts: r.get(10),
-            acked_at: r.get(11),
+        Ok(row.map(|r| {
+            let command_id: String = r.get(0);
+            CommandRecord {
+                id: command_id.clone(),
+                command_id,
+                agent_id: r.get(1),
+                action: r.get(2),
+                target: r.get(3),
+                reason: r.get(4),
+                requested_by: r.get(5),
+                status: r.get(6),
+                result_message: r.get(7),
+                created_ts: r.get(8),
+                created_at: r.get(9),
+                acked_ts: r.get(10),
+                acked_at: r.get(11),
+            }
         }))
     }
 

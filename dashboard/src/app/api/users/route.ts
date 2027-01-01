@@ -12,7 +12,14 @@ import {
 
 export const runtime = "nodejs";
 const MAX_BODY_BYTES = 16 * 1024;
-const ALLOWED_USER_ACTIONS = new Set(["create", "update", "delete", "reset_mfa", "sync_cf"]);
+const ALLOWED_USER_ACTIONS = new Set([
+  "create",
+  "update",
+  "delete",
+  "reset_mfa",
+  "sync_cloudflare",
+  "sync_cf",
+]);
 
 function errorResponse(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
@@ -66,9 +73,10 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse("User action not allowed", 400);
   }
 
+  const upstreamAction = action === "sync_cf" ? "sync_cloudflare" : action;
   const forwardedBody = {
     ...payloadObj,
-    action,
+    action: upstreamAction,
     actor: user.email || user.username,
   };
 

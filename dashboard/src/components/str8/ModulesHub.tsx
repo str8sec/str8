@@ -435,7 +435,7 @@ export const ModulesHub = React.memo(function ModulesHub({
               onClick={() => onNavigate('settings', { stab: 'general' })}
               className="text-[12px] text-[#006BB4] hover:underline font-medium cursor-pointer"
             >
-              Diagnostik &rarr;
+              Diagnostics &rarr;
             </button>
           }
           bodyClassName="p-0"

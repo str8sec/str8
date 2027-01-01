@@ -42,6 +42,45 @@ pub(crate) const TAIL_INSPECT_BYTES: usize = 64 * 1024;
 const EICAR_PART_A: &[u8] = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$";
 const EICAR_PART_B: &[u8] = b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CompiledStringPattern {
+    Ascii(String),
+    Wide { text: String, bytes: Vec<u8> },
+    AsciiOrWide { text: String, wide_bytes: Vec<u8> },
+    Bytes(Vec<u8>),
+    Invalid,
+}
+
+impl CompiledStringPattern {
+    fn matches(&self, head: &[u8], tail: &[u8]) -> bool {
+        match self {
+            CompiledStringPattern::Ascii(s) => {
+                contains_ascii_case_insensitive(head, s) || contains_ascii_case_insensitive(tail, s)
+            }
+            CompiledStringPattern::Wide { text, bytes } => {
+                contains_subslice(head, bytes)
+                    || contains_subslice(tail, bytes)
+                    || (text.is_ascii()
+                        && (contains_utf16le_ascii_ci(head, text)
+                            || contains_utf16le_ascii_ci(tail, text)))
+            }
+            CompiledStringPattern::AsciiOrWide { text, wide_bytes } => {
+                contains_ascii_case_insensitive(head, text)
+                    || contains_ascii_case_insensitive(tail, text)
+                    || contains_subslice(head, wide_bytes)
+                    || contains_subslice(tail, wide_bytes)
+                    || (text.is_ascii()
+                        && (contains_utf16le_ascii_ci(head, text)
+                            || contains_utf16le_ascii_ci(tail, text)))
+            }
+            CompiledStringPattern::Bytes(bytes) => {
+                contains_subslice(head, bytes) || contains_subslice(tail, bytes)
+            }
+            CompiledStringPattern::Invalid => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct StaticRule {
     pub id: String,
@@ -63,6 +102,22 @@ pub(crate) struct StaticRule {
     /// Optional YARA-style `N of them` threshold across `any_strings` + `hex_patterns`.
     #[serde(default)]
     pub min_matches: Option<usize>,
+    /// Pre-decoded hex patterns populated at rule load time.
+    #[serde(skip)]
+    pub compiled_hex_patterns: Vec<Option<Vec<u8>>>,
+    /// Pre-compiled per-identifier YARA patterns (prevents ASCII+wide double-counting).
+    #[serde(skip)]
+    pub compiled_yara_patterns: Vec<CompiledStringPattern>,
+}
+
+impl StaticRule {
+    pub(crate) fn compile(&mut self) {
+        self.compiled_hex_patterns = self
+            .hex_patterns
+            .iter()
+            .map(|hp| decode_hex_pattern(hp))
+            .collect();
+    }
 }
 
 fn default_custom_rule_id() -> String {
@@ -117,12 +172,14 @@ impl StaticAnalysis {
     }
 }
 
+const MAX_RULE_DIR_DEPTH: usize = 8;
+
 /// Load custom static rules from a JSON file, a YARA (`.yar`/`.yara`) file, or a directory
 /// containing `.json`, `.yar`, and `.yara` rule files.
 pub(crate) fn load_static_rules(path: &Path) -> Result<Vec<StaticRule>> {
     if path.is_dir() {
         let mut files = Vec::new();
-        collect_rule_files(path, &mut files)?;
+        collect_rule_files(path, 0, &mut files)?;
         files.sort();
         let mut rules = Vec::new();
         for f in files {
@@ -133,18 +190,33 @@ pub(crate) fn load_static_rules(path: &Path) -> Result<Vec<StaticRule>> {
     load_single_rule_file(path)
 }
 
-fn collect_rule_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<()> {
+fn collect_rule_files(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<std::path::PathBuf>,
+) -> Result<()> {
+    if depth > MAX_RULE_DIR_DEPTH {
+        return Ok(());
+    }
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let p = entry.path();
-        if p.is_dir() {
-            collect_rule_files(&p, out)?;
-        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-            if ext.eq_ignore_ascii_case("json")
-                || ext.eq_ignore_ascii_case("yar")
-                || ext.eq_ignore_ascii_case("yara")
-            {
-                out.push(p);
+        let Ok(meta) = std::fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            collect_rule_files(&p, depth + 1, out)?;
+        } else if meta.is_file() {
+            if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                if ext.eq_ignore_ascii_case("json")
+                    || ext.eq_ignore_ascii_case("yar")
+                    || ext.eq_ignore_ascii_case("yara")
+                {
+                    out.push(p);
+                }
             }
         }
     }
@@ -167,11 +239,17 @@ fn load_single_rule_file(path: &Path) -> Result<Vec<StaticRule>> {
     }
     let val: serde_json::Value = serde_json::from_str(trimmed)?;
     if val.is_array() {
-        let rules: Vec<StaticRule> = serde_json::from_value(val)?;
+        let mut rules: Vec<StaticRule> = serde_json::from_value(val)?;
+        for r in &mut rules {
+            r.compile();
+        }
         return Ok(rules);
     }
     if let Some(arr) = val.get("rules") {
-        let rules: Vec<StaticRule> = serde_json::from_value(arr.clone())?;
+        let mut rules: Vec<StaticRule> = serde_json::from_value(arr.clone())?;
+        for r in &mut rules {
+            r.compile();
+        }
         return Ok(rules);
     }
     anyhow::bail!("static rules JSON must be an array or an object with a 'rules' array");
@@ -308,6 +386,7 @@ pub(crate) fn parse_yara_rules(src: &str) -> Result<Vec<StaticRule>> {
         let mut extensions: Vec<String> = Vec::new();
         let mut text_strings: Vec<String> = Vec::new();
         let mut hex_patterns: Vec<String> = Vec::new();
+        let mut compiled_yara_patterns: Vec<CompiledStringPattern> = Vec::new();
         let mut condition_lines: Vec<String> = Vec::new();
 
         #[derive(PartialEq, Eq)]
@@ -376,20 +455,42 @@ pub(crate) fn parse_yara_rules(src: &str) -> Result<Vec<StaticRule>> {
                             let lit = unescape_yara_string(&rhs[1..j.min(rhs.len())]);
                             let mods = rhs.get(j + 1..).unwrap_or("").to_ascii_lowercase();
                             if !lit.is_empty() {
+                                let has_wide = mods.split_whitespace().any(|m| m == "wide");
+                                let has_ascii = mods.split_whitespace().any(|m| m == "ascii");
                                 text_strings.push(lit.clone());
-                                if mods.contains("wide") {
-                                    let wide_hex: String = lit
+                                if has_wide && has_ascii {
+                                    let wide_bytes: Vec<u8> = lit
                                         .encode_utf16()
                                         .flat_map(|u| u.to_le_bytes())
-                                        .map(|b| format!("{:02x}", b))
                                         .collect();
-                                    hex_patterns.push(wide_hex);
+                                    compiled_yara_patterns.push(
+                                        CompiledStringPattern::AsciiOrWide {
+                                            text: lit,
+                                            wide_bytes,
+                                        },
+                                    );
+                                } else if has_wide {
+                                    let wide_bytes: Vec<u8> = lit
+                                        .encode_utf16()
+                                        .flat_map(|u| u.to_le_bytes())
+                                        .collect();
+                                    compiled_yara_patterns.push(CompiledStringPattern::Wide {
+                                        text: lit,
+                                        bytes: wide_bytes,
+                                    });
+                                } else {
+                                    compiled_yara_patterns.push(CompiledStringPattern::Ascii(lit));
                                 }
                             }
                         } else if rhs.starts_with('{') {
                             if let Some(end_brace) = rhs.find('}') {
                                 let hex_body = rhs[1..end_brace].trim().to_string();
                                 if !hex_body.is_empty() {
+                                    let pat = match decode_hex_pattern(&hex_body) {
+                                        Some(bytes) => CompiledStringPattern::Bytes(bytes),
+                                        None => CompiledStringPattern::Invalid,
+                                    };
+                                    compiled_yara_patterns.push(pat);
                                     hex_patterns.push(hex_body);
                                 }
                             }
@@ -401,11 +502,11 @@ pub(crate) fn parse_yara_rules(src: &str) -> Result<Vec<StaticRule>> {
             }
         }
 
-        if rule_name.is_empty() || (text_strings.is_empty() && hex_patterns.is_empty()) {
+        if rule_name.is_empty() || compiled_yara_patterns.is_empty() {
             continue;
         }
         let cond = condition_lines.join(" ").to_ascii_lowercase();
-        let total_patterns = text_strings.len() + hex_patterns.len();
+        let total_patterns = compiled_yara_patterns.len();
         let (all_strings, any_strings, min_matches) = if cond.contains("all of")
             || (cond.contains(" and ") && !cond.contains(" or "))
         {
@@ -416,7 +517,7 @@ pub(crate) fn parse_yara_rules(src: &str) -> Result<Vec<StaticRule>> {
             (Vec::new(), text_strings, Some(1))
         };
 
-        rules.push(StaticRule {
+        let mut rule = StaticRule {
             id: rule_name,
             name: description,
             rule_id,
@@ -427,7 +528,11 @@ pub(crate) fn parse_yara_rules(src: &str) -> Result<Vec<StaticRule>> {
             all_strings,
             hex_patterns,
             min_matches,
-        });
+            compiled_hex_patterns: Vec::new(),
+            compiled_yara_patterns,
+        };
+        rule.compile();
+        rules.push(rule);
     }
     Ok(rules)
 }
@@ -876,12 +981,31 @@ pub(crate) fn inspect_bytes(
         {
             continue;
         }
-        let has_conditions =
-            !rule.any_strings.is_empty() || !rule.all_strings.is_empty() || !rule.hex_patterns.is_empty();
+        let has_conditions = !rule.compiled_yara_patterns.is_empty()
+            || !rule.any_strings.is_empty()
+            || !rule.all_strings.is_empty()
+            || !rule.hex_patterns.is_empty();
         if !has_conditions {
             continue;
         }
-        if let Some(min_n) = rule.min_matches {
+        if !rule.compiled_yara_patterns.is_empty() {
+            if let Some(min_n) = rule.min_matches {
+                let hits = rule
+                    .compiled_yara_patterns
+                    .iter()
+                    .filter(|pat| pat.matches(head, tail))
+                    .count();
+                if hits < min_n {
+                    continue;
+                }
+            } else if !rule
+                .compiled_yara_patterns
+                .iter()
+                .all(|pat| pat.matches(head, tail))
+            {
+                continue;
+            }
+        } else if let Some(min_n) = rule.min_matches {
             let str_hits = rule
                 .any_strings
                 .iter()
@@ -890,17 +1014,29 @@ pub(crate) fn inspect_bytes(
                         || contains_ascii_case_insensitive(tail, s)
                 })
                 .count();
-            let hex_hits = rule
-                .hex_patterns
-                .iter()
-                .filter(|hp| {
-                    decode_hex_pattern(hp)
-                        .map(|bytes| {
-                            contains_subslice(head, &bytes) || contains_subslice(tail, &bytes)
-                        })
-                        .unwrap_or(false)
-                })
-                .count();
+            let hex_hits = if rule.compiled_hex_patterns.len() == rule.hex_patterns.len() {
+                rule.compiled_hex_patterns
+                    .iter()
+                    .filter(|opt| {
+                        opt.as_deref()
+                            .map(|bytes| {
+                                contains_subslice(head, bytes) || contains_subslice(tail, bytes)
+                            })
+                            .unwrap_or(false)
+                    })
+                    .count()
+            } else {
+                rule.hex_patterns
+                    .iter()
+                    .filter(|hp| {
+                        decode_hex_pattern(hp)
+                            .map(|bytes| {
+                                contains_subslice(head, &bytes) || contains_subslice(tail, &bytes)
+                            })
+                            .unwrap_or(false)
+                    })
+                    .count()
+            };
             if str_hits + hex_hits < min_n {
                 continue;
             }
@@ -920,11 +1056,23 @@ pub(crate) fn inspect_bytes(
             if !any_ok {
                 continue;
             }
-            let hex_ok = rule.hex_patterns.iter().all(|hp| {
-                decode_hex_pattern(hp)
-                    .map(|bytes| contains_subslice(head, &bytes) || contains_subslice(tail, &bytes))
-                    .unwrap_or(false)
-            });
+            let hex_ok = if rule.compiled_hex_patterns.len() == rule.hex_patterns.len() {
+                rule.compiled_hex_patterns.iter().all(|opt| {
+                    opt.as_deref()
+                        .map(|bytes| {
+                            contains_subslice(head, bytes) || contains_subslice(tail, bytes)
+                        })
+                        .unwrap_or(false)
+                })
+            } else {
+                rule.hex_patterns.iter().all(|hp| {
+                    decode_hex_pattern(hp)
+                        .map(|bytes| {
+                            contains_subslice(head, &bytes) || contains_subslice(tail, &bytes)
+                        })
+                        .unwrap_or(false)
+                })
+            };
             if !hex_ok {
                 continue;
             }
@@ -1183,6 +1331,117 @@ rule Beacon_All_Hex {
         let res_pe = inspect_bytes(Path::new("/tmp/x.dll"), pe_evil, &[], pe_evil.len() as u64, &rules);
         assert_eq!(res_pe.verdict, "malicious");
         assert_eq!(res_pe.top_rule_id.as_deref(), Some("100028"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn yara_wide_string_does_not_double_count_and_hex_is_predecoded() {
+        let yar = r#"
+rule Wide_Two_Of_Them {
+    meta:
+        description = "Wide + ASCII single-count check"
+        severity = "high"
+        rule_id = "100031"
+    strings:
+        $a = "Mimikatz" ascii wide
+        $b = "sekurlsa" ascii
+    condition:
+        2 of them
+}
+
+rule Wide_All_Of_Them {
+    meta:
+        description = "Wide all-of-them + predecoded hex"
+        severity = "critical"
+        rule_id = "100032"
+    strings:
+        $mz = { 4D 5A }
+        $w = "CredDump" ascii wide
+    condition:
+        all of them
+}
+"#;
+        let rules = parse_yara_rules(yar).unwrap();
+        assert_eq!(rules.len(), 2);
+        // Hex pattern must already be pre-decoded at parse time
+        assert_eq!(rules[1].compiled_hex_patterns, vec![Some(vec![0x4D, 0x5A])]);
+
+        // Both ASCII "Mimikatz" AND UTF-16LE "Mimikatz" without "sekurlsa" must count as 1, NOT 2!
+        let mut only_a_both_encodings = b"Mimikatz ".to_vec();
+        for u in "Mimikatz".encode_utf16() {
+            only_a_both_encodings.extend_from_slice(&u.to_le_bytes());
+        }
+        let res_no_fp = inspect_bytes(
+            Path::new("/tmp/sample.bin"),
+            &only_a_both_encodings,
+            &[],
+            only_a_both_encodings.len() as u64,
+            &rules[0..1],
+        );
+        assert!(
+            res_no_fp.is_clean(),
+            "ascii+wide of one string must not double-count to satisfy `2 of them`"
+        );
+
+        // Adding $b satisfies `2 of them`
+        let mut both = only_a_both_encodings;
+        both.extend_from_slice(b" sekurlsa");
+        let res_hit = inspect_bytes(
+            Path::new("/tmp/sample.bin"),
+            &both,
+            &[],
+            both.len() as u64,
+            &rules[0..1],
+        );
+        assert_eq!(res_hit.top_rule_id.as_deref(), Some("100031"));
+
+        // `all of them` with MZ + UTF-16LE-only "CredDump" must match without requiring ASCII too
+        let mut wide_all = b"MZ\x90\x00".to_vec();
+        for u in "CredDump".encode_utf16() {
+            wide_all.extend_from_slice(&u.to_le_bytes());
+        }
+        let res_all = inspect_bytes(
+            Path::new("/tmp/dropper.bin"),
+            &wide_all,
+            &[],
+            wide_all.len() as u64,
+            &rules[1..2],
+        );
+        assert_eq!(res_all.top_rule_id.as_deref(), Some("100032"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collect_rule_files_skips_symlink_cycles_and_caps_depth() {
+        use std::os::unix::fs::symlink;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/soar-test-yara-symlink");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("ok.yar"),
+            "rule OkRule {\n strings:\n  $a = \"abc\"\n condition:\n  1 of them\n}\n",
+        )
+        .unwrap();
+        // Self-referential symlink cycle
+        symlink(&dir, dir.join("loop_link")).unwrap();
+
+        // Directory deeper than MAX_RULE_DIR_DEPTH
+        let mut deep = dir.clone();
+        for i in 0..11 {
+            deep = deep.join(format!("d{i}"));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(
+            deep.join("too_deep.yar"),
+            "rule DeepRule {\n strings:\n  $a = \"xyz\"\n condition:\n  1 of them\n}\n",
+        )
+        .unwrap();
+
+        let rules = load_static_rules(&dir).unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].id, "OkRule");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

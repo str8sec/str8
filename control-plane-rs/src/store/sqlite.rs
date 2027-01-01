@@ -2,12 +2,12 @@
 
 use crate::audit::{canonical_detail_string, compute_entry_hash, verify_chain, GENESIS_HASH};
 use crate::models::{
-    clean_str, valid_agent_id, valid_hash, AckCommandReq, AgentHeartbeatReq, AgentSummary,
-    AlertLogStats, AuditEntry, AuditVerifyResult, CommandRecord, DecisionRecord, DecisionStats,
-    EventRecord, FleetMetricsSnapshot, IngestEventReq, QueueCommandReq, RegisterDecisionReq,
-    ResolveDecisionReq, ResolveDecisionResp, AGENT_ONLINE_WINDOW_SECS, DECISION_ACTIONS,
-    DECISION_ID_LEN, DEFAULT_DEADLINE_SECS, MAX_DEADLINE_SECS, MAX_HASH_LEN, MAX_STR_LEN,
-    MIN_DEADLINE_SECS, MIN_PREFIX_LEN,
+    clean_str, valid_agent_id, valid_hash, validate_command, AckCommandReq, AgentHeartbeatReq,
+    AgentSummary, AlertLogStats, AuditEntry, AuditVerifyResult, CommandRecord, DecisionRecord,
+    DecisionStats, EventRecord, FleetMetricsSnapshot, IngestEventReq, QueueCommandReq,
+    RegisterDecisionReq, ResolveDecisionReq, ResolveDecisionResp, AGENT_ONLINE_WINDOW_SECS,
+    DECISION_ACTIONS, DECISION_ID_LEN, DEFAULT_DEADLINE_SECS, MAX_DEADLINE_SECS, MAX_HASH_LEN,
+    MAX_STR_LEN, MIN_DEADLINE_SECS, MIN_PREFIX_LEN,
 };
 use crate::store::{StoreError, SQLITE_INIT_SQL};
 use anyhow::{Context, Result};
@@ -921,26 +921,8 @@ impl SqliteStore {
         if !valid_agent_id(&agent_id) {
             return Err(StoreError::BadRequest("invalid agent_id".into()));
         }
-        let action = clean_str(Some(&req.action), 32).to_lowercase();
-        let allowed = [
-            "quarantine",
-            "restore",
-            "sinkhole",
-            "unsinkhole",
-            "block_ip",
-            "unblock_ip",
-            "scan",
-            "isolate",
-        ];
-        if !allowed.contains(&action.as_str()) {
-            return Err(StoreError::BadRequest(format!(
-                "unsupported action '{action}'"
-            )));
-        }
-        let target = clean_str(Some(&req.target), MAX_STR_LEN);
-        if target.is_empty() {
-            return Err(StoreError::BadRequest("target is required".into()));
-        }
+        let (action, target) =
+            validate_command(&req.action, &req.target).map_err(StoreError::BadRequest)?;
         let requested_by = {
             let r = clean_str(Some(&req.requested_by), 128);
             if r.is_empty() {
@@ -952,7 +934,8 @@ impl SqliteStore {
         let (now, now_iso) = Self::now_ts();
         let cmd_id = Self::gen_id("cmd", &format!("{agent_id}:{action}:{target}"));
         let rec = CommandRecord {
-            command_id: cmd_id.clone(),
+            id: cmd_id.clone(),
+            command_id: cmd_id,
             agent_id,
             action,
             target,
@@ -989,39 +972,52 @@ impl SqliteStore {
     pub fn poll_commands(&self, agent_id: &str, limit: usize) -> Result<Vec<CommandRecord>> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let safe_limit = limit.clamp(1, 100) as i64;
-        let mut stmt = conn.prepare(
-            "SELECT command_id, agent_id, action, target, reason, requested_by,
-                    status, result_message, created_ts, created_at, acked_ts, acked_at
-             FROM agent_commands
-             WHERE agent_id = ?1 AND status = 'pending'
-             ORDER BY created_ts ASC
-             LIMIT ?2",
-        )?;
-        let rows = stmt
-            .query_map(params![agent_id, safe_limit], |r| {
-                Ok(CommandRecord {
-                    command_id: r.get(0)?,
-                    agent_id: r.get(1)?,
-                    action: r.get(2)?,
-                    target: r.get(3)?,
-                    reason: r.get(4)?,
-                    requested_by: r.get(5)?,
-                    status: r.get(6)?,
-                    result_message: r.get(7)?,
-                    created_ts: r.get(8)?,
-                    created_at: r.get(9)?,
-                    acked_ts: r.get(10)?,
-                    acked_at: r.get(11)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut rows = {
+            let mut stmt = conn.prepare(
+                "SELECT command_id, agent_id, action, target, reason, requested_by,
+                        status, result_message, created_ts, created_at, acked_ts, acked_at
+                 FROM agent_commands
+                 WHERE agent_id = ?1 AND status = 'pending'
+                 ORDER BY created_ts ASC
+                 LIMIT ?2",
+            )?;
+            let mapped = stmt
+                .query_map(params![agent_id, safe_limit], |r| {
+                    let command_id: String = r.get(0)?;
+                    Ok(CommandRecord {
+                        id: command_id.clone(),
+                        command_id,
+                        agent_id: r.get(1)?,
+                        action: r.get(2)?,
+                        target: r.get(3)?,
+                        reason: r.get(4)?,
+                        requested_by: r.get(5)?,
+                        status: "delivered".to_string(),
+                        result_message: r.get(7)?,
+                        created_ts: r.get(8)?,
+                        created_at: r.get(9)?,
+                        acked_ts: r.get(10)?,
+                        acked_at: r.get(11)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            mapped
+        };
+        if !rows.is_empty() {
+            let mut upd = conn.prepare(
+                "UPDATE agent_commands SET status = 'delivered' WHERE command_id = ?1 AND status = 'pending'",
+            )?;
+            for rec in &mut rows {
+                upd.execute(params![rec.command_id])?;
+            }
+        }
         Ok(rows)
     }
 
     pub fn ack_command(&self, req: &AckCommandReq) -> Result<Option<CommandRecord>> {
         let (now, now_iso) = Self::now_ts();
         let status = match req.status.trim().to_lowercase().as_str() {
-            "ok" | "completed" | "success" => "completed",
+            "ok" | "completed" | "success" | "succeeded" => "completed",
             "failed" | "error" => "failed",
             _ => "acked",
         };
@@ -1049,8 +1045,10 @@ impl SqliteStore {
                  FROM agent_commands WHERE command_id = ?1",
                 params![req.command_id],
                 |r| {
+                    let command_id: String = r.get(0)?;
                     Ok(CommandRecord {
-                        command_id: r.get(0)?,
+                        id: command_id.clone(),
+                        command_id,
                         agent_id: r.get(1)?,
                         action: r.get(2)?,
                         target: r.get(3)?,

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
-import { formatTimestamp, severityLevel, useEventHistory, periodToWindow } from '@/lib/fleet';
+import { formatTimestamp, isExternalAgentId, isRealFilesystemPath, severityLevel, useEventHistory, periodToWindow } from '@/lib/fleet';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { postCommand } from '@/lib/commands';
 import {
@@ -208,6 +208,7 @@ interface AgentInvestigation {
 
 export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
   const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const canWrite = user?.role === 'admin' || user?.role === 'analyst';
   const isViewer = user?.role === 'viewer';
 
@@ -950,7 +951,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                             <div className="flex items-center gap-1.5 text-[11px]">
                               <span className="text-[#69707D] font-medium">OSINT:</span>
                               <a
-                                href={`https://www.virustotal.com/gui/file/${hash}`}
+                                href={`https://www.virustotal.com/gui/file/${encodeURIComponent(hash)}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-[#006BB4] hover:underline inline-flex items-center gap-0.5 font-medium"
@@ -960,7 +961,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                               </a>
                               <span className="text-[#D3DAE6]">|</span>
                               <a
-                                href={`https://bazaar.abuse.ch/sample/${hash}/`}
+                                href={`https://bazaar.abuse.ch/sample/${encodeURIComponent(hash)}/`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-[#006BB4] hover:underline inline-flex items-center gap-0.5 font-medium"
@@ -970,7 +971,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                               </a>
                               <span className="text-[#D3DAE6]">|</span>
                               <a
-                                href={`https://otx.alienvault.com/indicator/file/${hash}`}
+                                href={`https://otx.alienvault.com/indicator/file/${encodeURIComponent(hash)}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-[#006BB4] hover:underline inline-flex items-center gap-0.5 font-medium"
@@ -980,7 +981,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                               </a>
                             </div>
 
-                            {canWrite && event.path && event.path !== '-' && (
+                            {canWrite && !isExternalAgentId(validAgentId) && isRealFilesystemPath(event.path) && (
                               <button
                                 type="button"
                                 onClick={() => requestQuarantine(event)}
@@ -1242,7 +1243,7 @@ export function ThreatIntelView({ onOpenAiSettings }: ThreatIntelViewProps) {
                       <div className="font-mono">
                         ID: {inv.id} · Recorded by: {inv.created_by || inv.agent_source}
                       </div>
-                      {canWrite && (
+                      {isAdmin && (
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteInv(inv)}

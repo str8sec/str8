@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import hmac
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -13,6 +14,16 @@ from . import locks as _fleet_locks
 
 WITA = timezone(timedelta(hours=8))
 DEFAULT_MAX_PENDING_ENROLLMENTS = 50
+HOSTNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def validate_enroll_label(value, field_name="hostname"):
+    clean = str(value or "").strip()
+    if not clean or not HOSTNAME_RE.fullmatch(clean):
+        raise ValueError(
+            f"Invalid {field_name}: must be 1-64 characters matching [A-Za-z0-9][A-Za-z0-9._-]*"
+        )
+    return clean
 
 
 class EnrollmentCapacityError(ValueError):
@@ -56,7 +67,8 @@ def load_enrolled_agents(conn, poll_tokens, valid_agent_id_fn, min_secret_len):
 def enroll_request_create(
     db_fn, hash_api_key_fn, hostname, os_name="linux", arch="x86_64", ip="", max_pending=None
 ):
-    clean_host = (hostname or "workstation").strip()[:64]
+    raw_host = str(hostname or "").strip()
+    clean_host = validate_enroll_label(raw_host or "workstation", "hostname")
     clean_os = (os_name or "linux").strip().lower()[:32]
     clean_arch = (arch or "x86_64").strip()[:32]
     clean_ip = (ip or "").strip()[:64]
@@ -260,7 +272,11 @@ def enroll_request_approve(
         else:
             agent_id = next_agent_id(conn, poll_tokens)
 
-        agent_name = (custom_name or f"agent-{row['hostname']}").strip()[:64]
+        raw_name = str(custom_name or "").strip()
+        if raw_name:
+            agent_name = validate_enroll_label(raw_name, "agent_name")
+        else:
+            agent_name = validate_enroll_label(f"agent-{row['hostname']}"[:64], "agent_name")
         poll_token = secrets.token_hex(24)
         now_iso = datetime.now(WITA).isoformat()
 

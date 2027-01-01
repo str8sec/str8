@@ -2,7 +2,15 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 
-import { agentStatus, formatAgentOsDetail, formatTimestamp, formatClock, severityLevel } from '@/lib/fleet';
+import {
+  agentStatus,
+  formatAgentOsDetail,
+  formatTimestamp,
+  formatClock,
+  isExternalAgentId,
+  isValidIpAddress,
+  severityLevel,
+} from '@/lib/fleet';
 import { postCommand } from '@/lib/commands';
 import { ExpandableCard } from './ExpandableCard';
 import { AgentCredentialLifecyclePanel, CommandQueueHistoryPanel } from './AuditAndCommandsView';
@@ -204,7 +212,7 @@ function ResourceChart({ agentId }: { agentId: string }) {
           </span>
         </div>
         <div className="text-[10px] text-[#8A94A6]">
-          {n} sampel · Realtime Fleet Stream
+          {n} {n === 1 ? 'sample' : 'samples'} · Realtime Fleet Stream
         </div>
       </div>
     </div>
@@ -313,6 +321,146 @@ function QuarantinePanel({ agentId, canQuarantine, events }: { agentId: string; 
           </p>
           <div className="mt-2 p-2 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] break-all text-[#1A1C21]">
             {pick.trim()}
+          </div>
+        </WuiModal>
+      )}
+    </div>
+  );
+}
+
+function BlockIpPanel({
+  agentId,
+  canBlockIp,
+  events,
+}: {
+  agentId: string;
+  canBlockIp: boolean;
+  events: FleetEvent[];
+}) {
+  const [state, setState] = useState('');
+  const [targetIp, setTargetIp] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const recentIps = useMemo(() => {
+    const found = new Set<string>();
+    for (const ev of events) {
+      for (const candidate of [ev.url, ev.path]) {
+        const clean = (candidate || '').trim();
+        if (isValidIpAddress(clean)) {
+          found.add(clean);
+        }
+      }
+      if (found.size >= 8) break;
+    }
+    return Array.from(found);
+  }, [events]);
+
+  async function executeBlockIp() {
+    const target = targetIp.trim();
+    if (!isValidIpAddress(target)) {
+      setState('enter a valid IPv4 or IPv6 address');
+      setConfirmOpen(false);
+      return;
+    }
+    setConfirmOpen(false);
+    setState('sending...');
+    try {
+      const r = await postCommand({ agent_id: agentId, action: 'block_ip', target });
+      const j = await r.json().catch(() => ({}));
+      setState(
+        r.ok && j.status === 'queued'
+          ? 'queued, waiting for the agent to check in (<=60 s)'
+          : `failed: ${j.error || r.status}`
+      );
+    } catch {
+      setState('failed: network');
+    }
+  }
+
+  return (
+    <div className="space-y-3 text-[12px]">
+      <div className="flex flex-wrap items-center gap-2">
+        {recentIps.length > 0 ? (
+          <select
+            value={recentIps.includes(targetIp) ? targetIp : ''}
+            onChange={(e) => setTargetIp(e.target.value)}
+            aria-label="Choose a recent IP address"
+            className="px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white max-w-[320px] font-mono"
+          >
+            <option value="">Choose an IP from recent events...</option>
+            {recentIps.map((ip) => (
+              <option key={ip} value={ip}>
+                {ip}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-[11px] text-[#8A94A6]">
+            Enter an IPv4 or IPv6 address to block at the endpoint firewall.
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            const trimmed = targetIp.trim();
+            if (!trimmed) {
+              setState('enter an IP address first');
+              return;
+            }
+            if (!isValidIpAddress(trimmed)) {
+              setState('enter a valid IPv4 or IPv6 address');
+              return;
+            }
+            setState('');
+            setConfirmOpen(true);
+          }}
+          disabled={!canBlockIp}
+          className={`px-3 py-1.5 rounded border text-[11px] font-medium transition-colors ${
+            canBlockIp
+              ? 'border-[#BD271E] text-[#BD271E] hover:bg-[#FDF3F2] cursor-pointer'
+              : 'border-[#D3DAE6] text-[#98A2B3] cursor-not-allowed'
+          }`}
+        >
+          Block IP...
+        </button>
+        {state && <span className="text-[11px] text-[#5A626F]">{state}</span>}
+      </div>
+      <input
+        value={targetIp}
+        onChange={(e) => setTargetIp(e.target.value)}
+        placeholder="203.0.113.10 or 2001:db8::1"
+        aria-label="IP address to block"
+        className="w-full px-2 py-1.5 rounded border border-[#D3DAE6] text-[11px] bg-white font-mono"
+      />
+
+      {confirmOpen && (
+        <WuiModal
+          title="Block this IP address?"
+          onClose={() => setConfirmOpen(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                className="px-3 py-1.5 border border-[#D3DAE6] rounded-[4px] text-[12px] text-[#535966] hover:bg-[#F5F7FA] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeBlockIp()}
+                className="px-3.5 py-1.5 bg-[#BD271E] hover:bg-[#9E1F18] text-white rounded-[4px] text-[12px] font-medium cursor-pointer"
+              >
+                Block IP now
+              </button>
+            </>
+          }
+        >
+          <p className="text-[12px] text-[#343741] leading-relaxed">
+            Tell agent <strong className="font-mono">{agentId}</strong> to block traffic with this IP address?
+          </p>
+          <div className="mt-2 p-2 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] font-mono text-[11px] break-all text-[#1A1C21]">
+            {targetIp.trim()}
           </div>
         </WuiModal>
       )}
@@ -807,7 +955,7 @@ function ScanPanel({
                         <td className="py-1.5 px-3 whitespace-nowrap">
                           <a
                             className="text-[#006BB4] hover:underline font-mono"
-                            href={`https://www.virustotal.com/gui/file/${f.sha256}`}
+                            href={`https://www.virustotal.com/gui/file/${encodeURIComponent(f.sha256)}`}
                             target="_blank"
                             rel="noreferrer"
                           >
@@ -1037,8 +1185,15 @@ export function AgentDetailView({
     );
   }
 
+  const isExternalSource = isExternalAgentId(agentId);
+
   return (
     <div className="space-y-4">
+      {isExternalSource && (
+        <WuiCallOut tone="warning" title="External ingested alert source">
+          <span className="font-mono">{agentId}</span> is a synthetic external telemetry source, not a managed str8 endpoint. Active Response actions are disabled.
+        </WuiCallOut>
+      )}
       {/* Top Header, Contextual Navigation Actions & Period Filter */}
       <div className="flex flex-wrap items-center justify-between border-b border-[#D3DAE6] pb-2.5 gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -1286,7 +1441,20 @@ export function AgentDetailView({
 
       {/* Karantina manual: pindahkan file mencurigakan ke folder karantina. */}
       <ExpandableCard title="Quarantine a file">
-        <QuarantinePanel agentId={agentId} canQuarantine={canWrite && agent?.type === 'rust'} events={events} />
+        <QuarantinePanel
+          agentId={agentId}
+          canQuarantine={canWrite && !isExternalSource && agent?.type === 'rust'}
+          events={events}
+        />
+      </ExpandableCard>
+
+      {/* Firewall IP block: queue block_ip command on the endpoint. */}
+      <ExpandableCard title="Block an IP address">
+        <BlockIpPanel
+          agentId={agentId}
+          canBlockIp={canWrite && !isExternalSource && agent?.type === 'rust'}
+          events={events}
+        />
       </ExpandableCard>
 
       {/* Riwayat antrean command & status ACK eksekusi pada agent ini */}

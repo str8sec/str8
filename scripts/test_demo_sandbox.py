@@ -50,6 +50,21 @@ class TestDemoSandbox(unittest.TestCase):
         self.assertEqual(ingests[0][0], "suricata")
         self.assertTrue(all(d["hitl"] is True for d in decisions))
 
+        # Quarantine manifest schema must match sync_agent_quarantine_manifest
+        q_item = agents[0]["quarantined_files"][0]
+        self.assertEqual(q_item["original"], "/home/sandbox/Downloads/eicar-demo.com")
+        self.assertEqual(q_item["quarantined"], "/home/sandbox/.soar-quarantine/sandbox-q-eicar-01.quar")
+        self.assertIsInstance(q_item["timestamp"], (int, float))
+        self.assertEqual(q_item["timestamp"], int(fixed_now.timestamp()))
+        self.assertNotIn("original_path", q_item)
+        self.assertNotIn("quarantine_path", q_item)
+        self.assertNotIn("quarantined_at", q_item)
+
+        # HITL pending decision schema must match alert-log /decision/pending
+        for dec in decisions:
+            self.assertTrue(dec.get("filepath"), "decision must include non-empty filepath")
+            self.assertNotIn("path", dec)
+
     def test_resolve_scenarios_rejects_unknown_name(self):
         self.assertEqual(demo.resolve_scenarios("eicar,phishing"), ("eicar", "phishing"))
         with self.assertRaises(ValueError):

@@ -326,7 +326,7 @@ fn parse_single_sigma_doc(doc: &str) -> Result<Option<SigmaRule>> {
 pub(crate) fn load_sigma_rules(path: &Path) -> Result<Vec<SigmaRule>> {
     let mut files: Vec<PathBuf> = Vec::new();
     if path.is_dir() {
-        collect_sigma_files(path, &mut files)?;
+        collect_sigma_files(path, 0, &mut files)?;
         files.sort();
     } else {
         files.push(path.to_path_buf());
@@ -339,15 +339,28 @@ pub(crate) fn load_sigma_rules(path: &Path) -> Result<Vec<SigmaRule>> {
     Ok(rules)
 }
 
-fn collect_sigma_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+const MAX_SIGMA_DIR_DEPTH: usize = 8;
+
+fn collect_sigma_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
+    if depth > MAX_SIGMA_DIR_DEPTH {
+        return Ok(());
+    }
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let p = entry.path();
-        if p.is_dir() {
-            collect_sigma_files(&p, out)?;
-        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-            if ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml") {
-                out.push(p);
+        let Ok(meta) = std::fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            collect_sigma_files(&p, depth + 1, out)?;
+        } else if meta.is_file() {
+            if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                if ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml") {
+                    out.push(p);
+                }
             }
         }
     }
@@ -403,14 +416,24 @@ fn eval_selection(ev: &ProcessCreateEvent, matchers: &[FieldMatcher]) -> bool {
     !matchers.is_empty() && matchers.iter().all(|m| matches_field(ev, m))
 }
 
-fn eval_wildcard(results: &BTreeMap<String, bool>, pattern: &str, require_all: bool) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WildcardQuantifier {
+    All,
+    AtLeast(usize),
+}
+
+fn eval_wildcard(
+    results: &BTreeMap<String, bool>,
+    pattern: &str,
+    quantifier: WildcardQuantifier,
+) -> bool {
     let matched: Vec<bool> = if let Some(prefix) = pattern.strip_suffix('*') {
         results
             .iter()
             .filter(|(k, _)| k.starts_with(prefix))
             .map(|(_, &v)| v)
             .collect()
-    } else if pattern == "them" {
+    } else if pattern.eq_ignore_ascii_case("them") {
         results.values().copied().collect()
     } else {
         results.get(pattern).copied().into_iter().collect()
@@ -418,52 +441,179 @@ fn eval_wildcard(results: &BTreeMap<String, bool>, pattern: &str, require_all: b
     if matched.is_empty() {
         return false;
     }
-    if require_all {
-        matched.into_iter().all(|v| v)
-    } else {
-        matched.into_iter().any(|v| v)
+    match quantifier {
+        WildcardQuantifier::All => matched.into_iter().all(|v| v),
+        WildcardQuantifier::AtLeast(n) => matched.into_iter().filter(|&v| v).count() >= n,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CondToken {
+    LParen,
+    RParen,
+    And,
+    Or,
+    Not,
+    Of,
+    Ident(String),
+}
+
+fn tokenize_condition(condition: &str) -> Vec<CondToken> {
+    let mut tokens = Vec::new();
+    let mut chars = condition.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        match c {
+            '(' => {
+                chars.next();
+                tokens.push(CondToken::LParen);
+            }
+            ')' => {
+                chars.next();
+                tokens.push(CondToken::RParen);
+            }
+            _ => {
+                let mut word = String::new();
+                while let Some(&ch) = chars.peek() {
+                    if ch.is_whitespace() || ch == '(' || ch == ')' {
+                        break;
+                    }
+                    word.push(ch);
+                    chars.next();
+                }
+                match word.to_ascii_lowercase().as_str() {
+                    "and" => tokens.push(CondToken::And),
+                    "or" => tokens.push(CondToken::Or),
+                    "not" => tokens.push(CondToken::Not),
+                    "of" => tokens.push(CondToken::Of),
+                    _ => tokens.push(CondToken::Ident(word)),
+                }
+            }
+        }
+    }
+    tokens
+}
+
+const MAX_COND_DEPTH: usize = 64;
+
+struct CondParser<'a> {
+    tokens: Vec<CondToken>,
+    pos: usize,
+    results: &'a BTreeMap<String, bool>,
+}
+
+impl<'a> CondParser<'a> {
+    fn peek(&self) -> Option<&CondToken> {
+        self.tokens.get(self.pos)
+    }
+
+    fn next(&mut self) -> Option<CondToken> {
+        if self.pos < self.tokens.len() {
+            let tok = self.tokens[self.pos].clone();
+            self.pos += 1;
+            Some(tok)
+        } else {
+            None
+        }
+    }
+
+    fn parse_or(&mut self, depth: usize) -> Option<bool> {
+        if depth > MAX_COND_DEPTH {
+            return None;
+        }
+        let mut lhs = self.parse_and(depth + 1)?;
+        while matches!(self.peek(), Some(CondToken::Or)) {
+            self.next();
+            let rhs = self.parse_and(depth + 1)?;
+            lhs = lhs || rhs;
+        }
+        Some(lhs)
+    }
+
+    fn parse_and(&mut self, depth: usize) -> Option<bool> {
+        if depth > MAX_COND_DEPTH {
+            return None;
+        }
+        let mut lhs = self.parse_unary(depth + 1)?;
+        while matches!(self.peek(), Some(CondToken::And)) {
+            self.next();
+            let rhs = self.parse_unary(depth + 1)?;
+            lhs = lhs && rhs;
+        }
+        Some(lhs)
+    }
+
+    fn parse_unary(&mut self, depth: usize) -> Option<bool> {
+        if depth > MAX_COND_DEPTH {
+            return None;
+        }
+        if matches!(self.peek(), Some(CondToken::Not)) {
+            self.next();
+            let val = self.parse_unary(depth + 1)?;
+            return Some(!val);
+        }
+        self.parse_primary(depth + 1)
+    }
+
+    fn parse_primary(&mut self, depth: usize) -> Option<bool> {
+        if depth > MAX_COND_DEPTH {
+            return None;
+        }
+        match self.next()? {
+            CondToken::LParen => {
+                let inner = self.parse_or(depth + 1)?;
+                match self.next() {
+                    Some(CondToken::RParen) => Some(inner),
+                    _ => None,
+                }
+            }
+            CondToken::Ident(word) => {
+                if matches!(self.peek(), Some(CondToken::Of)) {
+                    self.next();
+                    let pat = match self.next()? {
+                        CondToken::Ident(p) => p,
+                        _ => return None,
+                    };
+                    let low = word.to_ascii_lowercase();
+                    let quantifier = if low == "all" {
+                        WildcardQuantifier::All
+                    } else if low == "any" {
+                        WildcardQuantifier::AtLeast(1)
+                    } else if let Ok(n) = low.parse::<usize>() {
+                        if n == 0 {
+                            return None;
+                        }
+                        WildcardQuantifier::AtLeast(n)
+                    } else {
+                        return None;
+                    };
+                    Some(eval_wildcard(self.results, &pat, quantifier))
+                } else {
+                    Some(self.results.get(&word).copied().unwrap_or(false))
+                }
+            }
+            _ => None,
+        }
     }
 }
 
 fn eval_condition(condition: &str, results: &BTreeMap<String, bool>) -> bool {
-    let normalized = condition
-        .replace('(', " ")
-        .replace(')', " ")
-        .trim()
-        .to_string();
-    // Split on top-level ` or ` first (lower precedence)
-    for or_part in normalized.split(" or ") {
-        let mut and_ok = true;
-        for raw_term in or_part.split(" and ") {
-            let term = raw_term.trim();
-            if term.is_empty() {
-                continue;
-            }
-            let (negated, expr) = if let Some(rest) = term.strip_prefix("not ") {
-                (true, rest.trim())
-            } else {
-                (false, term)
-            };
-            let val = if let Some(pat) = expr.strip_prefix("1 of ") {
-                eval_wildcard(results, pat.trim(), false)
-            } else if let Some(pat) = expr.strip_prefix("any of ") {
-                eval_wildcard(results, pat.trim(), false)
-            } else if let Some(pat) = expr.strip_prefix("all of ") {
-                eval_wildcard(results, pat.trim(), true)
-            } else {
-                results.get(expr).copied().unwrap_or(false)
-            };
-            let effective = if negated { !val } else { val };
-            if !effective {
-                and_ok = false;
-                break;
-            }
-        }
-        if and_ok {
-            return true;
-        }
+    let tokens = tokenize_condition(condition);
+    if tokens.is_empty() {
+        return false;
     }
-    false
+    let mut parser = CondParser {
+        tokens,
+        pos: 0,
+        results,
+    };
+    match parser.parse_or(0) {
+        Some(val) if parser.pos == parser.tokens.len() => val,
+        _ => false,
+    }
 }
 
 fn sigma_groups(rule: &SigmaRule) -> Vec<String> {
@@ -519,6 +669,8 @@ pub(crate) fn build_sigma_payload(
     } else {
         ev.system_time.clone()
     };
+    let safe_cmd = crate::process_chain::redact_secrets(&ev.command_line);
+    let safe_parent_cmd = crate::process_chain::redact_secrets(&ev.parent_command_line);
     json!({
         "rule": {
             "id": m.rule_id,
@@ -537,9 +689,9 @@ pub(crate) fn build_sigma_payload(
             "win": {
                 "eventdata": {
                     "image": ev.image,
-                    "commandLine": ev.command_line,
+                    "commandLine": safe_cmd,
                     "parentImage": ev.parent_image,
-                    "parentCommandLine": ev.parent_command_line,
+                    "parentCommandLine": safe_parent_cmd,
                     "user": ev.user,
                     "processId": ev.process_id,
                     "parentProcessId": ev.parent_process_id,
@@ -621,5 +773,80 @@ detection:
         assert_eq!(rules[0].title, "Suspicious Curl Pipe to Bash");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn eval_condition_handles_parens_precedence_whitespace_and_quantifiers() {
+        let mut res = BTreeMap::new();
+        res.insert("selection".to_string(), true);
+        res.insert("a".to_string(), false);
+        res.insert("b".to_string(), true);
+        res.insert("c".to_string(), true);
+        res.insert("d".to_string(), false);
+        res.insert("filter".to_string(), true);
+
+        // `selection and not (a or b)` must be FALSE when b=true (broken flat splitter returned TRUE)
+        assert!(!eval_condition("selection and not (a or b)", &res));
+        res.insert("b".to_string(), false);
+        assert!(eval_condition("selection and not (a or b)", &res));
+
+        // Double / arbitrary whitespace must not bypass `not` or `and`
+        assert!(!eval_condition("selection  and  not  filter", &res));
+        res.insert("filter".to_string(), false);
+        assert!(eval_condition("selection  and  not  filter", &res));
+        assert!(eval_condition("selection\tand\tnot\tfilter", &res));
+
+        // Nested parentheses: ((a or b) and not (c and d))
+        res.insert("a".to_string(), true);
+        assert!(eval_condition("((a or b) and not (c and d))", &res));
+        res.insert("d".to_string(), true);
+        assert!(!eval_condition("((a or b) and not (c and d))", &res));
+
+        // Wildcard quantifiers combined with parens & negation
+        let mut qres = BTreeMap::new();
+        qres.insert("sel_1".to_string(), true);
+        qres.insert("sel_2".to_string(), false);
+        qres.insert("flt_1".to_string(), false);
+        qres.insert("flt_2".to_string(), true);
+        assert!(!eval_condition("1 of sel_* and not (1 of flt_*)", &qres));
+        assert!(eval_condition("1 of sel_* and not (all of flt_*)", &qres));
+        assert!(!eval_condition("all of them", &qres));
+
+        // Malformed expressions fail closed
+        assert!(!eval_condition("", &res));
+        assert!(!eval_condition("(selection and a", &res));
+        assert!(!eval_condition("selection and )", &res));
+    }
+
+    #[test]
+    fn build_sigma_payload_redacts_secrets_in_command_lines() {
+        let ev = ProcessCreateEvent {
+            image: "/usr/bin/curl".to_string(),
+            command_line: "curl -H 'Authorization: Bearer supersecret_tok_999' --token=abc12345 https://example.test".to_string(),
+            parent_image: "/usr/bin/bash".to_string(),
+            parent_command_line: "bash -c API_KEY=my_secret_key_xyz ./run.sh".to_string(),
+            user: "appuser".to_string(),
+            process_id: "4242".to_string(),
+            parent_process_id: "4200".to_string(),
+            ..Default::default()
+        };
+        let m = SigmaRuleMatch {
+            rule_id: "110100".to_string(),
+            sigma_id: "test-sigma-secret".to_string(),
+            title: "Test Secret Redaction".to_string(),
+            level: 10,
+            description: "SOAR Sigma: Test Secret Redaction".to_string(),
+            groups: vec!["process_chain".to_string(), "sigma".to_string()],
+        };
+        let payload = build_sigma_payload("003", "host-1", &ev, &m);
+        let cmd = payload["data"]["win"]["eventdata"]["commandLine"]
+            .as_str()
+            .unwrap();
+        let pcmd = payload["data"]["win"]["eventdata"]["parentCommandLine"]
+            .as_str()
+            .unwrap();
+        assert!(!cmd.contains("supersecret_tok_999"), "bearer secret leaked: {cmd}");
+        assert!(!cmd.contains("abc12345"), "token secret leaked: {cmd}");
+        assert!(!pcmd.contains("my_secret_key_xyz"), "parent secret leaked: {pcmd}");
     }
 }

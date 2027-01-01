@@ -18,6 +18,9 @@ import { WuiCallOut, WuiModal, WuiPanel } from '../wui/WuiPrimitives';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import {
   formatTimestamp,
+  isExternalAgentId,
+  isRealFilesystemPath,
+  resolveEventSourceLabel,
   severityLevel,
   useEventHistory,
   periodToWindow,
@@ -1157,7 +1160,8 @@ export function SecurityEventsDashboard({
             {selectedSeverities.length > 0 && (
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-[#5A626F]">
-                  Tersaring: <span className="font-mono font-semibold text-[#1A1C21]">{total}</span> event
+                  Filtered: <span className="font-mono font-semibold text-[#1A1C21]">{total}</span>{' '}
+                  {total === 1 ? 'event' : 'events'}
                 </span>
                 <button
                   type="button"
@@ -1252,12 +1256,38 @@ export function SecurityEventsDashboard({
                         </button>
                       </td>
                       <td className="py-2 px-2 text-[#5A626F] whitespace-nowrap">{row.time}</td>
-                      <td className="py-2 px-2 text-[11px] font-medium text-[#5A626F] whitespace-nowrap">
-                        {row.source === 'wazuh' ? 'Indexer' : 'str8'}
+                      <td className="py-2 px-2 text-[11px] font-medium whitespace-nowrap">
+                        {(() => {
+                          const sourceLabel = resolveEventSourceLabel({
+                            source: row.source,
+                            agentId: row.agentId,
+                            ruleId: row.ruleId,
+                          });
+                          const isExternalSource =
+                            sourceLabel !== 'str8' && sourceLabel !== 'Wazuh';
+                          return (
+                            <span
+                              className={
+                                isExternalSource
+                                  ? 'inline-block px-1.5 py-0.5 rounded-[3px] border border-[#D3DAE6] bg-[#FAFBFD] text-[#1A1C21] font-mono text-[10.5px]'
+                                  : 'text-[#5A626F]'
+                              }
+                            >
+                              {sourceLabel}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="py-2 px-2 font-medium whitespace-nowrap">
                         {row.agentId === '-' ? (
                           <span className="text-[#8A94A6]">-</span>
+                        ) : isExternalAgentId(row.agentId) ? (
+                          <span
+                            className="font-mono text-[11px] text-[#5A626F]"
+                            title="External ingested source (no managed str8 endpoint)"
+                          >
+                            {row.agentId}
+                          </span>
                         ) : (
                           <button
                             type="button"
@@ -1276,7 +1306,7 @@ export function SecurityEventsDashboard({
                       <td className="py-2 px-2 text-[#006BB4] font-mono text-[12px] whitespace-nowrap">
                         {row.hash ? (
                           <a
-                            href={`https://www.virustotal.com/gui/file/${row.hash}`}
+                            href={`https://www.virustotal.com/gui/file/${encodeURIComponent(row.hash)}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="hover:underline"
@@ -1346,9 +1376,10 @@ export function SecurityEventsDashboard({
                             sSt ? `sinkhole: ${sSt}` : null,
                           ].filter(Boolean) as string[];
                           const hasFailure = [qSt, rSt, sSt].some((s) => s?.startsWith('failed'));
-                          const dom = row.rawUrl ? domainOf(row.rawUrl) : '';
+                          const isExternalAgent = isExternalAgentId(row.agentId);
+                          const dom = !isExternalAgent && row.rawUrl ? domainOf(row.rawUrl) : '';
                           const isLocalFilePath =
-                            Boolean(row.rawPath) && !/^https?:\/\//i.test(row.rawPath);
+                            !isExternalAgent && isRealFilesystemPath(row.rawPath);
                           const isInfo = row.severity === 'INFO' || row.level <= 3;
                           if (isInfo || !canWrite) {
                             return <span className="text-[#8A94A6]">-</span>;
@@ -1461,7 +1492,7 @@ export function SecurityEventsDashboard({
                                 <div className="flex items-center gap-3 text-[11px]">
                                   <span className="text-[#8A94A6]">IoC Lookup:</span>
                                   <a
-                                    href={`https://www.virustotal.com/gui/file/${row.hash}`}
+                                    href={`https://www.virustotal.com/gui/file/${encodeURIComponent(row.hash)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="text-[#006BB4] hover:underline flex items-center gap-1 font-medium"
@@ -1470,7 +1501,7 @@ export function SecurityEventsDashboard({
                                   </a>
                                   <span className="text-[#D3DAE6]">·</span>
                                   <a
-                                    href={`https://bazaar.abuse.ch/sample/${row.hash}/`}
+                                    href={`https://bazaar.abuse.ch/sample/${encodeURIComponent(row.hash)}/`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="text-[#006BB4] hover:underline flex items-center gap-1 font-medium"
@@ -1479,7 +1510,7 @@ export function SecurityEventsDashboard({
                                   </a>
                                   <span className="text-[#D3DAE6]">·</span>
                                   <a
-                                    href={`https://otx.alienvault.com/indicator/file/${row.hash}`}
+                                    href={`https://otx.alienvault.com/indicator/file/${encodeURIComponent(row.hash)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="text-[#006BB4] hover:underline flex items-center gap-1 font-medium"
@@ -1558,7 +1589,19 @@ export function SecurityEventsDashboard({
                                 ...(row.parentCommandLine ? [{ key: 'process.parent.command_line', val: row.parentCommandLine }] : []),
                                 { key: 'network.url', val: row.rawUrl || '-' },
                                 { key: 'hash.sha256', val: row.hash || '-' },
-                                { key: 'telemetry.source', val: row.source === 'wazuh' ? 'str8-indexer' : 'soar-agent pipeline' },
+                                {
+                                  key: 'telemetry.source',
+                                  val:
+                                    row.source === 'wazuh'
+                                      ? 'str8-indexer'
+                                      : row.source === 'soar'
+                                        ? 'soar-agent pipeline'
+                                        : resolveEventSourceLabel({
+                                            source: row.source,
+                                            agentId: row.agentId,
+                                            ruleId: row.ruleId,
+                                          }),
+                                },
                               ].map(({ key, val }) => (
                                 <div key={key} className="flex items-center px-4 py-1.5 hover:bg-[#FAFBFD] group">
                                   <div className="w-48 text-[#5A626F] shrink-0 font-medium">{key}</div>

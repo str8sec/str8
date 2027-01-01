@@ -8,8 +8,11 @@ import {
   SlidingWindowLimiter,
 } from "../../../../../lib/requestGuard.ts";
 import {
-  clearCachedEmailSession,
+  clearCachedUserSession,
+  clearCookieHeader,
   createMfaSessionCookieValue,
+  MFA_CHALLENGE_COOKIE_NAME,
+  MFA_COOKIE_NAME,
   mfaSessionCookie,
   resolveAuthorizedSession,
   validLoginToken,
@@ -122,15 +125,22 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     if (action === "confirm" || action === "disable") {
-      clearCachedEmailSession(user.email);
+      clearCachedUserSession({
+        email: user.email,
+        username: user.username,
+      });
     }
 
     const headers = new Headers();
+    const secure = isHttpsRequest(request);
     const secret = process.env.DASHBOARD_LOGIN_TOKEN ?? "";
     if (action === "confirm" && validLoginToken(secret)) {
       const identity = user.email || user.username;
       const mfaVal = createMfaSessionCookieValue(secret, identity);
-      headers.append("Set-Cookie", mfaSessionCookie(mfaVal, isHttpsRequest(request)));
+      headers.append("Set-Cookie", mfaSessionCookie(mfaVal, secure));
+    } else if (action === "disable") {
+      headers.append("Set-Cookie", clearCookieHeader(MFA_COOKIE_NAME, secure));
+      headers.append("Set-Cookie", clearCookieHeader(MFA_CHALLENGE_COOKIE_NAME, secure));
     }
 
     return Response.json(resData, { status: 200, headers });

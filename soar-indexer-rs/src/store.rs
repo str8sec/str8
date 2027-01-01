@@ -998,9 +998,24 @@ pub fn extract_mitre_ids(doc: &Value) -> Vec<String> {
     out
 }
 
+const MAX_QUERY_DEPTH: usize = 16;
+const MAX_SQL_PARAMS: usize = 1000;
+const MAX_DATE_HISTOGRAM_GAP_FILL_DAYS: i64 = 3660;
+
 fn push_param(params: &mut Vec<SqlValue>, val: SqlValue) -> usize {
     params.push(val);
     params.len()
+}
+
+fn push_query_param(params: &mut Vec<SqlValue>, val: SqlValue) -> Result<usize> {
+    if params.len() >= MAX_SQL_PARAMS {
+        anyhow::bail!(
+            "jumlah parameter query melebihi batas maksimum ({})",
+            MAX_SQL_PARAMS
+        );
+    }
+    params.push(val);
+    Ok(params.len())
 }
 
 fn index_pattern_likes(pat: &str) -> Result<Option<Vec<String>>> {
@@ -1107,6 +1122,27 @@ fn project_source(src: &Value, fields: &[String]) -> Value {
 
 /// Kompilasi OpenSearch Query DSL ke ekspresi SQL parameter-bound yang aman.
 fn compile_query(q: &Value, params: &mut Vec<SqlValue>, now: DateTime<Utc>) -> Result<String> {
+    compile_query_depth(q, params, now, 0)
+}
+
+fn compile_query_depth(
+    q: &Value,
+    params: &mut Vec<SqlValue>,
+    now: DateTime<Utc>,
+    depth: usize,
+) -> Result<String> {
+    if depth > MAX_QUERY_DEPTH {
+        anyhow::bail!(
+            "kedalaman query melebihi batas maksimum ({})",
+            MAX_QUERY_DEPTH
+        );
+    }
+    if params.len() > MAX_SQL_PARAMS {
+        anyhow::bail!(
+            "jumlah parameter query melebihi batas maksimum ({})",
+            MAX_SQL_PARAMS
+        );
+    }
     let Some(obj) = q.as_object() else {
         anyhow::bail!("query harus berupa objek JSON");
     };
@@ -1117,7 +1153,7 @@ fn compile_query(q: &Value, params: &mut Vec<SqlValue>, now: DateTime<Utc>) -> R
         return Ok("1 = 0".to_string());
     }
     if let Some(bool_val) = obj.get("bool").and_then(|v| v.as_object()) {
-        return compile_bool(bool_val, params, now);
+        return compile_bool(bool_val, params, now, depth + 1);
     }
     if let Some(range_val) = obj.get("range").and_then(|v| v.as_object()) {
         return compile_range(range_val, params, now);
@@ -1133,7 +1169,7 @@ fn compile_query(q: &Value, params: &mut Vec<SqlValue>, now: DateTime<Utc>) -> R
     }
     if let Some(qs_val) = obj.get("query_string").and_then(|v| v.as_object()) {
         if let Some(query_str) = qs_val.get("query").and_then(|v| v.as_str()) {
-            return Ok(compile_fts_or_substr(query_str, params));
+            return compile_fts_or_substr(query_str, params);
         }
         anyhow::bail!("query_string wajib memiliki field 'query'");
     }
@@ -1141,7 +1177,12 @@ fn compile_query(q: &Value, params: &mut Vec<SqlValue>, now: DateTime<Utc>) -> R
     anyhow::bail!("operator query tidak didukung: {}", keys.join(", "))
 }
 
-fn compile_bool(bool_obj: &Map<String, Value>, params: &mut Vec<SqlValue>, now: DateTime<Utc>) -> Result<String> {
+fn compile_bool(
+    bool_obj: &Map<String, Value>,
+    params: &mut Vec<SqlValue>,
+    now: DateTime<Utc>,
+    depth: usize,
+) -> Result<String> {
     let mut and_parts = Vec::new();
     let mut has_positive_clause = false;
 
@@ -1156,7 +1197,7 @@ fn compile_bool(bool_obj: &Map<String, Value>, params: &mut Vec<SqlValue>, now: 
                 has_positive_clause = true;
             }
             for item in items {
-                and_parts.push(format!("({})", compile_query(item, params, now)?));
+                and_parts.push(format!("({})", compile_query_depth(item, params, now, depth)?));
             }
         }
     }
@@ -1168,7 +1209,7 @@ fn compile_bool(bool_obj: &Map<String, Value>, params: &mut Vec<SqlValue>, now: 
             _ => Vec::new(),
         };
         for item in items {
-            and_parts.push(format!("NOT ({})", compile_query(item, params, now)?));
+            and_parts.push(format!("NOT ({})", compile_query_depth(item, params, now, depth)?));
         }
     }
 
@@ -1188,16 +1229,16 @@ fn compile_bool(bool_obj: &Map<String, Value>, params: &mut Vec<SqlValue>, now: 
             } else if min_should == 1 {
                 let mut or_parts = Vec::with_capacity(items.len());
                 for item in items {
-                    or_parts.push(format!("({})", compile_query(item, params, now)?));
+                    or_parts.push(format!("({})", compile_query_depth(item, params, now, depth)?));
                 }
                 and_parts.push(format!("({})", or_parts.join(" OR ")));
             } else {
                 let mut sum_terms = Vec::with_capacity(items.len());
                 for item in items {
-                    let compiled = compile_query(item, params, now)?;
+                    let compiled = compile_query_depth(item, params, now, depth)?;
                     sum_terms.push(format!("(CASE WHEN ({}) THEN 1 ELSE 0 END)", compiled));
                 }
-                let min_idx = push_param(params, SqlValue::Integer(min_should));
+                let min_idx = push_query_param(params, SqlValue::Integer(min_should))?;
                 and_parts.push(format!("(({}) >= ?{})", sum_terms.join(" + "), min_idx));
             }
         }
@@ -1221,25 +1262,25 @@ fn compile_range(range_obj: &Map<String, Value>, params: &mut Vec<SqlValue>, now
             "@timestamp" | "timestamp" => {
                 if let Some(v) = cond.get("gte").and_then(val_to_time_str) {
                     if let Some(ms) = parse_opensearch_time(&v, now, false) {
-                        let idx = push_param(params, SqlValue::Integer(ms));
+                        let idx = push_query_param(params, SqlValue::Integer(ms))?;
                         parts.push(format!("ts_epoch_ms >= ?{}", idx));
                     }
                 }
                 if let Some(v) = cond.get("gt").and_then(val_to_time_str) {
                     if let Some(ms) = parse_opensearch_time(&v, now, true) {
-                        let idx = push_param(params, SqlValue::Integer(ms));
+                        let idx = push_query_param(params, SqlValue::Integer(ms))?;
                         parts.push(format!("ts_epoch_ms > ?{}", idx));
                     }
                 }
                 if let Some(v) = cond.get("lte").and_then(val_to_time_str) {
                     if let Some(ms) = parse_opensearch_time(&v, now, true) {
-                        let idx = push_param(params, SqlValue::Integer(ms));
+                        let idx = push_query_param(params, SqlValue::Integer(ms))?;
                         parts.push(format!("ts_epoch_ms <= ?{}", idx));
                     }
                 }
                 if let Some(v) = cond.get("lt").and_then(val_to_time_str) {
                     if let Some(ms) = parse_opensearch_time(&v, now, false) {
-                        let idx = push_param(params, SqlValue::Integer(ms));
+                        let idx = push_query_param(params, SqlValue::Integer(ms))?;
                         parts.push(format!("ts_epoch_ms < ?{}", idx));
                     }
                 }
@@ -1247,7 +1288,7 @@ fn compile_range(range_obj: &Map<String, Value>, params: &mut Vec<SqlValue>, now
             "rule.level" | "rule_level" => {
                 for (op_key, sql_op) in [("gte", ">="), ("gt", ">"), ("lte", "<="), ("lt", "<")] {
                     if let Some(n) = cond.get(op_key).and_then(|v| v.as_i64()) {
-                        let idx = push_param(params, SqlValue::Integer(n));
+                        let idx = push_query_param(params, SqlValue::Integer(n))?;
                         parts.push(format!("rule_level {} ?{}", sql_op, idx));
                     }
                 }
@@ -1323,15 +1364,15 @@ fn compile_field_equals(field: &str, value: &str, params: &mut Vec<SqlValue>) ->
     let norm = field.trim_end_matches(".keyword");
     match norm {
         "agent.id" | "agent_id" => {
-            let idx = push_param(params, SqlValue::Text(value.to_string()));
+            let idx = push_query_param(params, SqlValue::Text(value.to_string()))?;
             Ok(format!("agent_id = ?{}", idx))
         }
         "agent.name" | "agent_name" => {
-            let idx = push_param(params, SqlValue::Text(value.to_string()));
+            let idx = push_query_param(params, SqlValue::Text(value.to_string()))?;
             Ok(format!("agent_name = ?{}", idx))
         }
         "rule.id" | "rule_id" => {
-            let idx = push_param(params, SqlValue::Text(value.to_string()));
+            let idx = push_query_param(params, SqlValue::Text(value.to_string()))?;
             Ok(format!("rule_id = ?{}", idx))
         }
         "rule.level" | "rule_level" => {
@@ -1339,16 +1380,16 @@ fn compile_field_equals(field: &str, value: &str, params: &mut Vec<SqlValue>) ->
                 .trim()
                 .parse()
                 .map_err(|_| anyhow::anyhow!("nilai rule.level tidak valid: {}", value))?;
-            let idx = push_param(params, SqlValue::Integer(lvl));
+            let idx = push_query_param(params, SqlValue::Integer(lvl))?;
             Ok(format!("rule_level = ?{}", idx))
         }
         "rule.mitre.id" | "mitre.id" => {
             let needle = format!("\"{}\"", value.to_ascii_uppercase());
-            let idx = push_param(params, SqlValue::Text(needle));
+            let idx = push_query_param(params, SqlValue::Text(needle))?;
             Ok(format!("INSTR(mitre_ids_json, ?{}) > 0", idx))
         }
         "syscheck.path" => {
-            let idx = push_param(params, SqlValue::Text(value.to_string()));
+            let idx = push_query_param(params, SqlValue::Text(value.to_string()))?;
             // NULL syscheck_path harus bernilai false (0), bukan NULL, agar `must_not` tetap menyertakan non-FIM alert.
             Ok(format!("(syscheck_path IS NOT NULL AND syscheck_path = ?{})", idx))
         }
@@ -1378,26 +1419,26 @@ fn compile_wildcard(wc_obj: &Map<String, Value>, params: &mut Vec<SqlValue>) -> 
                 continue;
             }
             if case_insensitive {
-                let idx = push_param(params, SqlValue::Text(plain_sub.to_lowercase()));
+                let idx = push_query_param(params, SqlValue::Text(plain_sub.to_lowercase()))?;
                 if col_expr == "searchable_text" {
                     parts.push(format!("INSTR(searchable_text, ?{}) > 0", idx));
                 } else {
                     parts.push(format!("INSTR(LOWER(COALESCE({}, '')), ?{}) > 0", col_expr, idx));
                 }
             } else {
-                let idx = push_param(params, SqlValue::Text(plain_sub));
+                let idx = push_query_param(params, SqlValue::Text(plain_sub))?;
                 parts.push(format!("INSTR(COALESCE({}, ''), ?{}) > 0", col_expr, idx));
             }
         } else if case_insensitive {
             let like_pat = opensearch_wildcard_to_sql_like(pattern);
-            let idx = push_param(params, SqlValue::Text(like_pat.to_lowercase()));
+            let idx = push_query_param(params, SqlValue::Text(like_pat.to_lowercase()))?;
             parts.push(format!(
                 "LOWER(COALESCE({}, '')) LIKE ?{} ESCAPE '\\'",
                 col_expr, idx
             ));
         } else {
             let glob_pat = opensearch_wildcard_to_sqlite_glob(pattern);
-            let idx = push_param(params, SqlValue::Text(glob_pat));
+            let idx = push_query_param(params, SqlValue::Text(glob_pat))?;
             parts.push(format!("COALESCE({}, '') GLOB ?{}", col_expr, idx));
         }
     }
@@ -1494,7 +1535,7 @@ fn opensearch_wildcard_to_sql_like(pattern: &str) -> String {
     out
 }
 
-fn compile_fts_or_substr(raw_query: &str, params: &mut Vec<SqlValue>) -> String {
+fn compile_fts_or_substr(raw_query: &str, params: &mut Vec<SqlValue>) -> Result<String> {
     let tokens: Vec<String> = raw_query
         .split_whitespace()
         .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()))
@@ -1507,14 +1548,14 @@ fn compile_fts_or_substr(raw_query: &str, params: &mut Vec<SqlValue>) -> String 
             .map(|t| format!("\"{}\"*", t))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let idx = push_param(params, SqlValue::Text(fts_expr));
-        return format!(
+        let idx = push_query_param(params, SqlValue::Text(fts_expr))?;
+        return Ok(format!(
             "rowid IN (SELECT rowid FROM alerts_fts WHERE alerts_fts MATCH ?{})",
             idx
-        );
+        ));
     }
-    let idx = push_param(params, SqlValue::Text(raw_query.trim().to_lowercase()));
-    format!("INSTR(searchable_text, ?{}) > 0", idx)
+    let idx = push_query_param(params, SqlValue::Text(raw_query.trim().to_lowercase()))?;
+    Ok(format!("INSTR(searchable_text, ?{}) > 0", idx))
 }
 
 fn compute_aggregations(
@@ -1616,19 +1657,24 @@ fn compute_aggregations(
                         NaiveDate::parse_from_str(&first_key, "%Y-%m-%d"),
                         NaiveDate::parse_from_str(&last_key, "%Y-%m-%d"),
                     ) {
-                        while cur_d <= end_d {
-                            let k = cur_d.format("%Y-%m-%d").to_string();
-                            filled.entry(k).or_insert_with(|| {
-                                let ms = cur_d
-                                    .and_hms_opt(0, 0, 0)
-                                    .and_then(|n| offset.from_local_datetime(&n).single())
-                                    .map(|dt| dt.timestamp_millis())
-                                    .unwrap_or(0);
-                                (ms, 0)
-                            });
-                            match cur_d.succ_opt() {
-                                Some(next_d) => cur_d = next_d,
-                                None => break,
+                        let span_days = end_d.signed_duration_since(cur_d).num_days();
+                        if span_days > 0 && span_days <= MAX_DATE_HISTOGRAM_GAP_FILL_DAYS {
+                            let mut steps = 0i64;
+                            while cur_d <= end_d && steps <= MAX_DATE_HISTOGRAM_GAP_FILL_DAYS {
+                                let k = cur_d.format("%Y-%m-%d").to_string();
+                                filled.entry(k).or_insert_with(|| {
+                                    let ms = cur_d
+                                        .and_hms_opt(0, 0, 0)
+                                        .and_then(|n| offset.from_local_datetime(&n).single())
+                                        .map(|dt| dt.timestamp_millis())
+                                        .unwrap_or(0);
+                                    (ms, 0)
+                                });
+                                steps += 1;
+                                match cur_d.succ_opt() {
+                                    Some(next_d) => cur_d = next_d,
+                                    None => break,
+                                }
                             }
                         }
                     }
@@ -2171,6 +2217,101 @@ mod tests {
         assert_eq!(seen_ids.len(), 2201);
 
         drop(timed_out_store);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compile_query_rejects_excessive_nesting_depth_and_sql_params() {
+        let now = Utc::now();
+
+        // Build deeply nested bool query exceeding MAX_QUERY_DEPTH (16)
+        let mut deep = json!({ "term": { "agent.id": "001" } });
+        for _ in 0..20 {
+            deep = json!({ "bool": { "must": [deep] } });
+        }
+        let mut params = Vec::new();
+        let depth_err = compile_query(&deep, &mut params, now).unwrap_err();
+        assert!(
+            depth_err.to_string().contains("kedalaman query"),
+            "unexpected error: {depth_err}"
+        );
+
+        // Shallow nested query (depth 5) still succeeds
+        let mut ok_nested = json!({ "term": { "agent.id": "001" } });
+        for _ in 0..5 {
+            ok_nested = json!({ "bool": { "must": [ok_nested] } });
+        }
+        let mut ok_params = Vec::new();
+        assert!(compile_query(&ok_nested, &mut ok_params, now).is_ok());
+
+        // Excessive SQL parameters (> MAX_SQL_PARAMS = 1000) must fail cleanly
+        let many_ids: Vec<Value> = (0..1050).map(|i| json!(format!("agent-{i}"))).collect();
+        let wide_query = json!({ "terms": { "agent.id": many_ids } });
+        let mut wide_params = Vec::new();
+        let param_err = compile_query(&wide_query, &mut wide_params, now).unwrap_err();
+        assert!(
+            param_err.to_string().contains("parameter query"),
+            "unexpected error: {param_err}"
+        );
+    }
+
+    #[test]
+    fn date_histogram_caps_extreme_gap_fill_span() {
+        let dir = std::env::temp_dir().join(format!(
+            "soar-indexer-hist-cap-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("alerts.sqlite");
+        let store = AlertStore::open(&db_path).unwrap();
+
+        let make_doc = |id: &str, ts: &str| IngestDoc {
+            id: id.into(),
+            index_name: "wazuh-alerts-4.x-2026.12.04".into(),
+            body: json!({
+                "@timestamp": ts,
+                "rule": { "id": "100001", "level": 7, "description": "span test" },
+                "agent": { "id": "001", "name": "host-1" }
+            }),
+        };
+
+        // Adversarial 129-year span (> 3660 days) must NOT gap-fill tens of thousands of days
+        store
+            .index_doc(make_doc("old", "1970-01-01T00:00:00Z"))
+            .unwrap();
+        store
+            .index_doc(make_doc("future", "2099-01-01T00:00:00Z"))
+            .unwrap();
+
+        let outcome = store
+            .search(
+                None,
+                &json!({
+                    "size": 0,
+                    "query": { "match_all": {} },
+                    "aggs": {
+                        "per_day": {
+                            "date_histogram": {
+                                "field": "@timestamp",
+                                "calendar_interval": "day",
+                                "min_doc_count": 0
+                            }
+                        }
+                    }
+                }),
+            )
+            .unwrap();
+        let buckets = outcome.aggregations["per_day"]["buckets"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            buckets.len(),
+            2,
+            "extreme >10y span must skip gap-fill and return only actual buckets"
+        );
+
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);
     }

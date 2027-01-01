@@ -8,9 +8,11 @@ import {
   SlidingWindowLimiter,
 } from "../../../../../lib/requestGuard.ts";
 import {
-  clearCachedEmailSession,
+  clearCachedUserSession,
+  clearCookieHeader,
   createMfaSessionCookieValue,
   createSessionToken,
+  MFA_CHALLENGE_COOKIE_NAME,
   mfaSessionCookie,
   parseMfaChallengeToken,
   resolveSessionState,
@@ -57,6 +59,7 @@ export async function POST(request: Request): Promise<Response> {
   const mfaToken = typeof body.mfa_token === "string" ? body.mfa_token.trim() : "";
   let targetUser: SessionUser | null = null;
   let isLocalLogin = false;
+  let fromChallengeCookie = false;
 
   if (mfaToken) {
     const parsedChallenge = parseMfaChallengeToken(mfaToken, expectedSecret);
@@ -74,6 +77,10 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse("Sign in before verifying MFA.", 401);
     }
     targetUser = state.user;
+    if (state.authSource === "cookie" && state.mfaPending) {
+      isLocalLogin = true;
+      fromChallengeCookie = true;
+    }
   }
 
   const clientIp = clientIpFromCf(request);
@@ -141,9 +148,10 @@ export async function POST(request: Request): Promise<Response> {
       tokenVersion: Number(resData.user?.token_version ?? targetUser.tokenVersion ?? 1),
     };
 
-    if (verifiedUser.email) {
-      clearCachedEmailSession(verifiedUser.email);
-    }
+    clearCachedUserSession({
+      email: verifiedUser.email,
+      username: verifiedUser.username,
+    });
 
     const secure = isHttpsRequest(request);
     const headers = new Headers();
@@ -156,6 +164,9 @@ export async function POST(request: Request): Promise<Response> {
     if (isLocalLogin) {
       const sessionToken = createSessionToken(expectedSecret, verifiedUser);
       headers.append("Set-Cookie", sessionCookie(sessionToken, secure));
+    }
+    if (fromChallengeCookie) {
+      headers.append("Set-Cookie", clearCookieHeader(MFA_CHALLENGE_COOKIE_NAME, secure));
     }
 
     return Response.json(

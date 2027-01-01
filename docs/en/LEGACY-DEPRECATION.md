@@ -11,16 +11,16 @@ Since **v1.2.0**, str8 uses the **Native Rust SOAR Core** (`soar-agent` + `soar-
 | [`soar-agent`](../../agent-rs/) (`agent-rs`) | Active Default (v0.4.0+) | Native endpoint FIM, canary, USB scanner, quarantine, sinkhole, and cross-platform process-chain behavioral rules (`110001..110055`) |
 | [`soar-indexer-rs`](../../soar-indexer-rs/) | Active Default | Native SQLite WAL/FTS5 OpenSearch-compatible indexer (~39 MiB RAM) with `search_after` keyset pagination |
 | `str8-flow` (`z8run`) | Active Default | Native Rust workflow orchestrator (~5-28 MiB RAM) running [`soar-flow-workflows/`](../../soar-flow-workflows/) |
-| [`legacy/n8n-workflows/`](../../legacy/n8n-workflows/) | Archived Legacy / Compatibility | Preserved under `legacy/` for baseline regression tests, JSON schema CI validation, and thesis Chapter IV benchmarks |
+| [`legacy/n8n-workflows/`](../../legacy/n8n-workflows/) | Archived Legacy / Compatibility | Preserved under `legacy/` for baseline regression tests, JSON schema CI validation, and comparative baseline benchmarks |
 | `wazuh-docker/` (untracked external clone) | Legacy / Optional Profile | Disabled by default (`WAZUH_ENABLED=false`); configuration templates archived under [`legacy/config/wazuh/`](../../legacy/config/wazuh/) |
 | [`legacy/scripts/`](../../legacy/scripts/) (`custom-n8n.py`, `patch-n8n-*.py`) | Frozen Archive | No new SOAR features are added to n8n patchers; new detections target `agent-rs`, `soar-flow-workflows/`, and `control-plane-rs/` |
 
-## Why Legacy Files Remain in Place Today
+## Why Legacy Files Remain Archived
 
-Deleting or moving [`n8n-workflows/`](../../n8n-workflows/) out of the root tree without updating test fixtures and CI would break existing regression checks:
+The archived [`legacy/n8n-workflows/`](../../legacy/n8n-workflows/) directory is retained in the repository for regression and benchmark continuity:
 
-1. **GitHub Actions CI**: `.github/workflows/ci.yml` validates JSON syntax across `n8n-workflows/*.json`.
-2. **Backend Regression Suites**: `scripts/test_patch_n8n_*.py`, `scripts/test_phishing_workflows.py`, and `deploy/test_n8n_setup.py` read declarative workflow JSON fixtures directly from `n8n-workflows/`.
+1. **GitHub Actions CI**: `.github/workflows/ci.yml` validates JSON syntax across `legacy/n8n-workflows/*.json`.
+2. **Backend Regression Suites**: Legacy regression suites under `legacy/scripts/` and `deploy/test_n8n_setup.py` read declarative workflow JSON fixtures directly from `legacy/n8n-workflows/`.
 3. **Evaluation Reproducibility**: `docs/evaluasi/EVALUASI-METRIK.md` compares the Rust native core against the `Wazuh 4.10/4.14 + n8n 2.x` baseline using these exact artifacts.
 
 ## Planned Separation & Sunset Phases
@@ -34,6 +34,6 @@ Deleting or moving [`n8n-workflows/`](../../n8n-workflows/) out of the root tree
 
 ## Migration Checklist for Existing Operators
 
-- Set `WAZUH_ENABLED=false` in `.env` and enable the native indexer profile (`SOAR_INDEXER_SYNC=true`, `INDEXER_URL=http://soar-indexer:9200`).
+- Set `WAZUH_ENABLED=false` in `.env` and enable the native indexer profile (`SOAR_INDEXER_SYNC=true`, `WAZUH_INDEXER_URL=http://soar-indexer:9200`).
 - Enroll endpoints using `soar-agent` v0.4.0+ via Dashboard **Agent Installer** (`/api/enroll/script/linux|windows`) so alerts flow directly into `/api/events` and `soar-indexer-rs`.
 - Replace custom n8n tweaks with edits to [`soar-flow-workflows/`](../../soar-flow-workflows/) and runtime AI/TI/Telegram settings in the Dashboard **Settings** view.

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WuiIcon } from '../wui/WuiIcon';
 import { WuiCallOut, WuiHealth, WuiModal, WuiPanel } from '../wui/WuiPrimitives';
+import { useAuth } from '../AuthContext';
 import { formatTimestamp } from '@/lib/fleet';
 import { postCommand } from '@/lib/commands';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -82,6 +83,8 @@ export function CommandQueueHistoryPanel({
   agentIdFilter?: string;
   compact?: boolean;
 }) {
+  const { user } = useAuth();
+  const canWrite = user?.role === 'admin' || user?.role === 'analyst';
   const [commands, setCommands] = useState<CommandRecord[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -89,6 +92,9 @@ export function CommandQueueHistoryPanel({
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pollingStopped, setPollingStopped] = useState<boolean>(false);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const [unblockTarget, setUnblockTarget] = useState<CommandRecord | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback((isManual = false) => {
@@ -158,7 +164,41 @@ export function CommandQueueHistoryPanel({
     return () => clearInterval(id);
   }, [load, pollingStopped]);
 
-  const tableColSpan = agentIdFilter ? 7 : 8;
+  const executeUnblockIp = async (rec: CommandRecord) => {
+    setUnblockingId(rec.id);
+    setActionFeedback(null);
+    try {
+      const res = await postCommand({
+        agent_id: rec.agent_id,
+        action: 'unblock_ip',
+        target: rec.target,
+      });
+      const body = await res.json().catch(() => ({}) as Record<string, unknown>);
+      if (!res.ok) {
+        const errMsg =
+          (typeof body?.error === 'string' && body.error) || `HTTP ${res.status}`;
+        throw new Error(errMsg);
+      }
+      const cmdStatus =
+        typeof body?.status === 'string' && body.status ? body.status : 'queued';
+      setUnblockTarget(null);
+      setActionFeedback({
+        ok: true,
+        text: `Unblock IP command for ${rec.target} sent to agent ${rec.agent_id} (${cmdStatus}).`,
+      });
+      setTimeout(() => load(true), 1500);
+    } catch (err) {
+      setUnblockTarget(null);
+      setActionFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Could not send the unblock IP command.',
+      });
+    } finally {
+      setUnblockingId(null);
+    }
+  };
+
+  const tableColSpan = (agentIdFilter ? 7 : 8) + (canWrite ? 1 : 0);
 
   return (
     <div className="space-y-3 text-[12px]">
@@ -214,6 +254,18 @@ export function CommandQueueHistoryPanel({
 
       {loadError && <WuiCallOut tone="danger">{loadError}</WuiCallOut>}
 
+      {actionFeedback && (
+        <div
+          className={`px-3 py-2 rounded-[4px] border text-[11.5px] ${
+            actionFeedback.ok
+              ? 'bg-[#F1FAF9] border-[#BBDEDB] text-[#017D73]'
+              : 'bg-[#FDF5F5] border-[#F3C5C3] text-[#BD271E]'
+          }`}
+        >
+          {actionFeedback.text}
+        </div>
+      )}
+
       <div className="overflow-x-auto border border-[#D3DAE6] rounded-[4px] bg-white">
         <table className="w-full text-left text-[11.5px]">
           <thead>
@@ -226,6 +278,7 @@ export function CommandQueueHistoryPanel({
               <th className="py-2 px-3">Status ACK</th>
               <th className="py-2 px-3">By</th>
               <th className="py-2 px-3">Output / details</th>
+              {canWrite && <th className="py-2 px-3 text-right">Follow-up</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EBEFF5]">
@@ -270,12 +323,69 @@ export function CommandQueueHistoryPanel({
                   <td className="py-2 px-3 font-mono text-[11px] text-[#535966] max-w-[280px] truncate" title={c.output || ''}>
                     {c.output || (c.status === 'queued' ? 'Waiting for the agent to check in' : c.status === 'delivered' ? 'The agent is running it' : '-')}
                   </td>
+                  {canWrite && (
+                    <td className="py-2 px-3 text-right whitespace-nowrap">
+                      {c.action === 'block_ip' && c.status === 'succeeded' && c.target ? (
+                        <button
+                          type="button"
+                          disabled={unblockingId === c.id}
+                          onClick={() => setUnblockTarget(c)}
+                          className="text-[11px] font-medium text-[#006BB4] border border-[#B8D5E5] bg-[#F0F7FC] hover:bg-[#E1EFF8] px-2 py-0.5 rounded-[4px] disabled:opacity-50 cursor-pointer"
+                        >
+                          {unblockingId === c.id ? 'Sending...' : 'Unblock IP'}
+                        </button>
+                      ) : (
+                        <span className="text-[#8A94A6]">-</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))
             )}
           </tbody>
         </table>
       </div>
+
+      {unblockTarget && (
+        <WuiModal
+          title={
+            <>
+              <WuiIcon type="alert" size="m" className="text-[#006BB4]" />
+              <span>Unblock this IP address?</span>
+            </>
+          }
+          onClose={() => setUnblockTarget(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setUnblockTarget(null)}
+                className="px-3 py-1.5 rounded-[4px] border border-[#D3DAE6] text-[12px] font-medium text-[#535966] hover:bg-[#FAFBFD] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={unblockingId === unblockTarget.id}
+                onClick={() => void executeUnblockIp(unblockTarget)}
+                className="px-3 py-1.5 rounded-[4px] bg-[#006BB4] hover:bg-[#00538C] text-[12px] font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                {unblockingId === unblockTarget.id ? 'Sending...' : 'Unblock IP'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-2.5 text-[12px] text-[#535966]">
+            <p className="leading-relaxed">
+              Send an <strong className="font-mono text-[#1A1C21]">UNBLOCK_IP</strong> command to remove the firewall block on this endpoint?
+            </p>
+            <div className="p-2.5 rounded-[4px] bg-[#FAFBFD] border border-[#D3DAE6] text-[11px] font-mono space-y-1">
+              <div><span className="text-[#69707D]">Agent ID:</span> {unblockTarget.agent_id}</div>
+              <div className="break-all"><span className="text-[#69707D]">IP target:</span> {unblockTarget.target}</div>
+            </div>
+          </div>
+        </WuiModal>
+      )}
     </div>
   );
 }

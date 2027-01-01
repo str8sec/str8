@@ -10,7 +10,13 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use tracing::info;
+
+fn manifest_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct BlockedIpRecord {
@@ -99,7 +105,7 @@ pub(crate) fn validate_block_ip(raw: &str) -> Result<IpAddr> {
 
 pub(crate) fn validate_block_ip_with_opts(raw: &str, allow_private: bool) -> Result<IpAddr> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 64 {
+    if trimmed.is_empty() || trimmed.len() > 64 || trimmed.contains('%') {
         anyhow::bail!("IP target tidak valid: {}", raw);
     }
     let ip: IpAddr = trimmed
@@ -115,6 +121,39 @@ fn manifest_path_in(dir: &Path) -> PathBuf {
     dir.join("blocked-ips.json")
 }
 
+fn write_blocked_ip_manifest_atomic(dir: &Path, recs: &[BlockedIpRecord]) -> Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let target = manifest_path_in(dir);
+    let tmp = dir.join(format!(
+        ".blocked-ips.{}.{}.tmp",
+        std::process::id(),
+        chrono::Utc::now().timestamp_subsec_nanos()
+    ));
+    let body = serde_json::to_string_pretty(recs)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(body.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    if let Err(e) = std::fs::rename(&tmp, &target) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 pub(crate) fn read_blocked_ip_manifest(dir: &Path) -> Vec<BlockedIpRecord> {
     let p = manifest_path_in(dir);
     std::fs::read_to_string(p)
@@ -124,6 +163,7 @@ pub(crate) fn read_blocked_ip_manifest(dir: &Path) -> Vec<BlockedIpRecord> {
 }
 
 pub(crate) fn record_blocked_ip_in(dir: &Path, ip: &str, backend: &str) -> Result<()> {
+    let _guard = manifest_lock().lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(dir)?;
     let mut recs = read_blocked_ip_manifest(dir);
     if !recs.iter().any(|r| r.ip == ip) {
@@ -133,19 +173,17 @@ pub(crate) fn record_blocked_ip_in(dir: &Path, ip: &str, backend: &str) -> Resul
             blocked_at: chrono::Utc::now().to_rfc3339(),
         });
     }
-    let body = serde_json::to_string_pretty(&recs)?;
-    std::fs::write(manifest_path_in(dir), body)?;
-    Ok(())
+    write_blocked_ip_manifest_atomic(dir, &recs)
 }
 
 pub(crate) fn remove_blocked_ip_in(dir: &Path, ip: &str) -> Result<usize> {
+    let _guard = manifest_lock().lock().unwrap_or_else(|e| e.into_inner());
     let recs = read_blocked_ip_manifest(dir);
     let before = recs.len();
     let kept: Vec<BlockedIpRecord> = recs.into_iter().filter(|r| r.ip != ip).collect();
     let removed = before.saturating_sub(kept.len());
     if dir.exists() {
-        let body = serde_json::to_string_pretty(&kept)?;
-        std::fs::write(manifest_path_in(dir), body)?;
+        write_blocked_ip_manifest_atomic(dir, &kept)?;
     }
     Ok(removed)
 }
@@ -206,6 +244,19 @@ fn apply_linux_block(ip: IpAddr) -> Result<String> {
     Ok(tool.to_string())
 }
 
+#[allow(dead_code)]
+fn is_iptables_missing_rule(stderr: &str) -> bool {
+    let low = stderr.to_ascii_lowercase();
+    low.contains("does a matching rule exist")
+        || low.contains("no chain/target/match by that name")
+        || low.contains("bad rule")
+}
+
+#[allow(dead_code)]
+fn is_netsh_missing_rule(output: &str) -> bool {
+    output.to_ascii_lowercase().contains("no rules match")
+}
+
 #[cfg(target_os = "linux")]
 fn apply_linux_unblock(ip: IpAddr) -> Result<String> {
     use std::process::Command;
@@ -216,16 +267,22 @@ fn apply_linux_unblock(ip: IpAddr) -> Result<String> {
     };
     let mut removed = 0usize;
     for flag in ["-d", "-s"] {
-        while Command::new(tool)
-            .args(["-D", "STR8_BLOCK", flag, &ip_s, "-j", "DROP"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-        {
-            removed += 1;
-            if removed >= 16 {
+        loop {
+            let out = Command::new(tool)
+                .args(["-D", "STR8_BLOCK", flag, &ip_s, "-j", "DROP"])
+                .output()?;
+            if out.status.success() {
+                removed += 1;
+                if removed >= 16 {
+                    break;
+                }
+                continue;
+            }
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            if is_iptables_missing_rule(&stderr) {
                 break;
             }
+            anyhow::bail!("{} unblock {} gagal: {}", tool, ip_s, stderr.trim());
         }
     }
     Ok(format!("{}:{} rules removed", tool, removed))
@@ -275,7 +332,7 @@ fn apply_windows_unblock(ip: IpAddr) -> Result<String> {
     let ip_s = ip.to_string();
     for dir in ["out", "in"] {
         let name = format!("str8-block-{}-{}", dir, ip_s);
-        let _ = Command::new("netsh")
+        let out = Command::new("netsh")
             .args([
                 "advfirewall",
                 "firewall",
@@ -283,7 +340,17 @@ fn apply_windows_unblock(ip: IpAddr) -> Result<String> {
                 "rule",
                 &format!("name={}", name),
             ])
-            .output();
+            .output()?;
+        if !out.status.success() {
+            let combined = format!(
+                "{} {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            if !is_netsh_missing_rule(&combined) {
+                anyhow::bail!("netsh unblock {} gagal: {}", ip_s, combined.trim());
+            }
+        }
     }
     Ok("netsh-advfirewall:removed".to_string())
 }
@@ -374,6 +441,8 @@ mod tests {
             "127.0.0.1",
             "::1",
             "0.0.0.0",
+            "0.1.2.3",
+            "0.255.255.255",
             "169.254.169.254",
             "100.64.10.20",
             "100.124.254.89",
@@ -383,6 +452,8 @@ mod tests {
             "10.0.0.1",
             "172.16.0.5",
             "fe80::1",
+            "fe80::1%eth0",
+            "2001:db8::1%eth0",
             "fd00::1",
         ] {
             assert!(
@@ -425,6 +496,63 @@ mod tests {
         let removed = remove_blocked_ip_in(&dir, "198.51.100.42").unwrap();
         assert_eq!(removed, 1);
         assert!(read_blocked_ip_manifest(&dir).is_empty());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(manifest_path_in(&dir))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600, "blocked-ips.json must have 0o600 permissions");
+        }
+
+        // No leftover temp files after atomic writes
+        let has_tmp = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(".tmp"));
+        assert!(!has_tmp, "manifest write must not leave .tmp files");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn distinguishes_missing_firewall_rule_from_real_errors() {
+        assert!(is_iptables_missing_rule(
+            "iptables: Bad rule (does a matching rule exist in that chain?)."
+        ));
+        assert!(is_iptables_missing_rule(
+            "iptables: No chain/target/match by that name."
+        ));
+        assert!(!is_iptables_missing_rule(
+            "iptables v1.8.9 (nf_tables): Permission denied (you must be root)"
+        ));
+        assert!(is_netsh_missing_rule(
+            "No rules match the specified criteria."
+        ));
+        assert!(!is_netsh_missing_rule(
+            "The requested operation requires elevation (Run as administrator)."
+        ));
+    }
+
+    #[test]
+    fn concurrent_manifest_updates_remain_valid_json() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/soar-test-blocked-ips-conc");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut handles = Vec::new();
+        for i in 0..8 {
+            let d = dir.clone();
+            handles.push(std::thread::spawn(move || {
+                let ip = format!("198.51.100.{}", 10 + i);
+                record_blocked_ip_in(&d, &ip, "iptables").unwrap();
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let recs = read_blocked_ip_manifest(&dir);
+        assert_eq!(recs.len(), 8);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

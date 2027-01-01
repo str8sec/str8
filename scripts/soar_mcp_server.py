@@ -26,7 +26,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 SERVER_NAME = "soar-mcp-server"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "2.1.0"
 PROTOCOL_VERSION = "2024-11-05"
 
 DEFAULT_SOAR_URL = os.environ.get("SOAR_API_URL") or "http://127.0.0.1:8080"
@@ -346,13 +346,25 @@ def handle_tool_call(client: SoarClient, name: str, args: Dict[str, Any]) -> str
         if capacity_pct is None:
             capacity_pct = min(100.0, round((total_agents / 100.0) * 100.0, 1))
 
+        orch_engine = str(health.get("orchestrator_engine") or "soar-flow").strip()
+        orch_label = "str8-flow Orchestrator" if orch_engine == "soar-flow" else f"Orchestrator ({orch_engine})"
+        wazuh_enabled = health.get("wazuh_enabled")
+        if wazuh_enabled is False:
+            wazuh_status = "NONAKTIF (Native Rust Core)"
+        else:
+            wazuh_status = "AKTIF" if health.get("wazuh_api") else "TERGANGGU"
+
         health_lines = [
-            f"- Wazuh Manager API: {'AKTIF' if health.get('wazuh_api') else 'TERGANGGU'}",
-            f"- n8n Orchestrator: {'AKTIF' if health.get('n8n') else 'TERGANGGU'}",
+            f"- {orch_label}: {'AKTIF' if health.get('n8n') else 'TERGANGGU'}",
             f"- AI Reasoning Engine: {'SIAP' if health.get('gemini') else 'TIDAK TERSEDIA'}",
             f"- MISP OSINT Feed: {'AKTIF' if health.get('misp') else 'NONAKTIF/TERGANGGU'}",
             f"- Alert Log Registry: {'AKTIF' if health.get('alert_log') else 'TERGANGGU'}",
         ]
+        if "indexer" in health or "indexer_engine" in health:
+            idx_engine = str(health.get("indexer_engine") or "soar-indexer-rs").strip()
+            idx_status = "AKTIF" if health.get("indexer") else ("NONAKTIF" if idx_engine == "disabled" else "TERGANGGU")
+            health_lines.insert(1, f"- Event Indexer ({idx_engine}): {idx_status}")
+        health_lines.append(f"- Wazuh Manager API: {wazuh_status}")
 
         summary = (
             "=== STATUS SISTEM & ARMADA SOAR ===\n\n"
@@ -408,7 +420,10 @@ def handle_tool_call(client: SoarClient, name: str, args: Dict[str, Any]) -> str
         return "\n\n".join(lines)
 
     elif name == "soar_get_threat_events":
-        limit = min(int(args.get("limit", 10)), 100)
+        try:
+            limit = max(1, min(int(args.get("limit", 10)), 100))
+        except (TypeError, ValueError):
+            limit = 10
         params = {"limit": str(limit)}
         if args.get("severity") and args["severity"] != "ALL":
             params["severity"] = str(args["severity"]).upper()
@@ -470,25 +485,54 @@ def handle_tool_call(client: SoarClient, name: str, args: Dict[str, Any]) -> str
                 "atau masa berlaku TTL cache telah berakhir."
             )
 
-        # Support baik format flat dari fleet-monitor.py maupun format nested entry
+        # Support format flat dari /api/vt-cache/lookup (known, malicious, age_secs, ttl_secs) maupun nested entry
         entry = data.get("entry") if isinstance(data.get("entry"), dict) else data
         stats = entry.get("stats") if isinstance(entry.get("stats"), dict) else {}
-        mal = int(stats.get("malicious", entry.get("mal", 0)) or 0)
-        susp = int(stats.get("suspicious", entry.get("susp", 0)) or 0)
-        undet = int(stats.get("undetected", entry.get("undet", 0)) or 0)
+        mal = int(stats.get("malicious", entry.get("malicious", entry.get("mal", 0))) or 0)
+        susp = int(stats.get("suspicious", entry.get("suspicious", entry.get("susp", 0))) or 0)
+        undet = int(stats.get("undetected", entry.get("undetected", entry.get("undet", 0))) or 0)
+        known = entry.get("known")
         mb_hit = bool(entry.get("mb_hit", False))
         mb_sig = entry.get("mb_sig") or "-"
         otx_pulses = int(entry.get("otx_pulses", 0) or 0)
-        verdict = str(entry.get("verdict") or entry.get("status") or "unknown").upper()
+        threat_label = str(entry.get("threat_label") or "").strip()
+        raw_verdict = str(entry.get("verdict") or entry.get("status") or "").strip()
+        if raw_verdict:
+            verdict = raw_verdict.upper()
+        elif mal >= 1 or mb_hit:
+            verdict = "MALICIOUS"
+        elif susp >= 1:
+            verdict = "SUSPICIOUS"
+        elif known is True:
+            verdict = "CLEAN"
+        else:
+            verdict = "UNKNOWN"
         source = entry.get("source") or "vt-cache"
-        ttl_left = int(entry.get("ttl_remaining_secs", entry.get("ttl_s", 0)) or 0)
+        age_secs = entry.get("age_secs")
+        if "ttl_remaining_secs" in entry:
+            ttl_left = max(0, int(entry.get("ttl_remaining_secs") or 0))
+        elif "ttl_s" in entry:
+            ttl_left = max(0, int(entry.get("ttl_s") or 0))
+        elif entry.get("ttl_secs") is not None:
+            ttl_left = max(0, int(entry.get("ttl_secs") or 0) - int(age_secs or 0))
+        else:
+            ttl_left = 0
         hours_left = round(ttl_left / 3600, 1)
+
+        extra_lines = []
+        if known is not None:
+            extra_lines.append(f"Dikenal di Intel Feed: {'YA' if known else 'TIDAK'}")
+        if threat_label:
+            extra_lines.append(f"Label Ancaman: {threat_label}")
+        if age_secs is not None:
+            extra_lines.append(f"Usia Cache: {int(age_secs)} detik")
+        extra_block = ("\n" + "\n".join(extra_lines)) if extra_lines else ""
 
         summary = (
             f"=== HASIL INTELIJEN HASH (CACHE SOAR) ===\n"
             f"Hash: {target_hash}\n"
             f"Vonis: {verdict}\n"
-            f"Sumber: {source}\n"
+            f"Sumber: {source}{extra_block}\n"
             f"Statistik Antivirus (VirusTotal / MalwareBazaar / OTX):\n"
             f"  - Malicious: {mal}\n"
             f"  - Suspicious: {susp}\n"
@@ -596,7 +640,11 @@ def handle_tool_call(client: SoarClient, name: str, args: Dict[str, Any]) -> str
         return f"Gagal menyimpan investigasi (HTTP {status}): {json.dumps(data)}"
 
     elif name == "soar_list_investigations":
-        params = {"limit": str(min(int(args.get("limit", 20)), 100))}
+        try:
+            inv_limit = max(1, min(int(args.get("limit", 20)), 100))
+        except (TypeError, ValueError):
+            inv_limit = 20
+        params = {"limit": str(inv_limit)}
         if args.get("verdict") and args["verdict"] != "ALL":
             params["verdict"] = str(args["verdict"]).upper()
         if args.get("q"):
