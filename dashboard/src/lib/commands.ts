@@ -1,6 +1,6 @@
 export interface DashboardCommand {
   agent_id: string;
-  action: "quarantine" | "sinkhole" | "unsinkhole" | "scan" | "restore";
+  action: "quarantine" | "sinkhole" | "unsinkhole" | "block_ip" | "unblock_ip" | "scan" | "restore";
   target: string;
 }
 

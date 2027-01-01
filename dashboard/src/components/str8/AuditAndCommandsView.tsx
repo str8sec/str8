@@ -198,6 +198,8 @@ export function CommandQueueHistoryPanel({
             <option value="restore">Restore</option>
             <option value="sinkhole">Sinkhole</option>
             <option value="unsinkhole">Unsinkhole</option>
+            <option value="block_ip">Block IP</option>
+            <option value="unblock_ip">Unblock IP</option>
             <option value="scan">Scan</option>
           </select>
           <button

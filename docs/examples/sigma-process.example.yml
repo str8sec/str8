@@ -1,0 +1,24 @@
+title: Suspicious Encoded PowerShell Download Cradle
+id: 6d9b4e11-48f2-4a2b-9d1a-str800000001
+status: stable
+description: Detects PowerShell executing encoded commands or hidden web download cradles.
+level: high
+logsource:
+    category: process_creation
+    product: windows
+tags:
+    - attack.execution
+    - attack.t1059.001
+detection:
+    selection_img:
+        Image|endswith:
+            - '\powershell.exe'
+            - '\pwsh.exe'
+    selection_cmd:
+        CommandLine|contains:
+            - 'DownloadString('
+            - 'FromBase64String('
+            - 'IEX('
+    filter_internal:
+        CommandLine|contains: 'str8-healthcheck'
+    condition: selection_img and selection_cmd and not filter_internal

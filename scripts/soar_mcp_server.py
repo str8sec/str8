@@ -193,7 +193,8 @@ TOOLS = [
         "description": (
             "Mengeksekusi tindakan mitigasi respon aktif (Active Response) secara terukur ke endpoint target. "
             "Aksi yang didukung: 'quarantine' (karantina berkas), 'restore' (kembalikan berkas dari karantina), "
-            "'sinkhole' (blokir domain phishing), 'unsinkhole' (cabut blokir domain), atau 'scan' (pemicu pemindaian direktori). "
+            "'sinkhole' (blokir domain phishing), 'unsinkhole' (cabut blokir domain), "
+            "'block_ip' (blokir IP C2 via firewall host), 'unblock_ip' (cabut blokir IP), atau 'scan' (pemicu pemindaian direktori). "
             "Membutuhkan scope write:actions pada API key."
         ),
         "inputSchema": {
@@ -205,14 +206,15 @@ TOOLS = [
                 },
                 "action": {
                     "type": "string",
-                    "enum": ["quarantine", "restore", "sinkhole", "unsinkhole", "scan"],
+                    "enum": ["quarantine", "restore", "sinkhole", "unsinkhole", "block_ip", "unblock_ip", "scan"],
                     "description": "Jenis tindakan mitigasi keamanan",
                 },
                 "target": {
                     "type": "string",
                     "description": (
-                        "Target aksi: path absolut berkas (untuk quarantine/restore/scan) "
-                        "atau nama domain FQDN tanpa protokol (untuk sinkhole, misal: 'login-update-bca.com')"
+                        "Target aksi: path absolut berkas (untuk quarantine/restore/scan), "
+                        "nama domain FQDN tanpa protokol (untuk sinkhole/unsinkhole), "
+                        "atau alamat IPv4/IPv6 publik (untuk block_ip/unblock_ip)"
                     ),
                 },
             },

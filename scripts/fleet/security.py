@@ -60,6 +60,59 @@ PROTECTED_DOMAINS = {
     "github.com",
 }
 
+PROTECTED_PUBLIC_DNS_IPS = {
+    "1.1.1.1",
+    "1.0.0.1",
+    "8.8.8.8",
+    "8.8.4.4",
+    "9.9.9.9",
+    "149.112.112.112",
+}
+
+
+def valid_ip_target(value):
+    s = str(value or "").strip()
+    if not s or len(s) > 64 or "/" in s or any(ord(c) < 32 for c in s):
+        return False
+    try:
+        ipaddress.ip_address(s)
+        return True
+    except ValueError:
+        return False
+
+
+_RFC1918_NETS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+)
+_TAILSCALE_CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
+_IPV6_ULA = ipaddress.IPv6Network("fc00::/7")
+
+
+def is_protected_ip(value, allow_private=None):
+    if allow_private is None:
+        allow_private = os.environ.get("SOAR_ALLOW_PRIVATE_IP_BLOCK", "").strip().lower() in ("1", "true", "yes")
+    try:
+        ip = ipaddress.ip_address(str(value or "").strip())
+    except ValueError:
+        return True
+    if str(ip) in PROTECTED_PUBLIC_DNS_IPS:
+        return True
+    if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or ip.is_reserved:
+        return True
+    if isinstance(ip, ipaddress.IPv4Address):
+        if ip in _TAILSCALE_CGNAT:
+            return True
+        if not allow_private and any(ip in net for net in _RFC1918_NETS):
+            return True
+    elif isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return is_protected_ip(str(ip.ipv4_mapped), allow_private=allow_private)
+        if not allow_private and ip in _IPV6_ULA:
+            return True
+    return False
+
 
 def hash_password(password, salt=None):
     if salt is None:

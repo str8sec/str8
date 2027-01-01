@@ -7,6 +7,7 @@ use tracing::{error, info, warn};
 use crate::fim::command_target_allowed;
 use crate::quarantine::{do_restore, execute_quarantine_idempotent, get_quarantine_dir};
 use crate::scanner::do_scan;
+use crate::firewall::{do_block_ip, do_unblock_ip};
 use crate::sinkhole::{do_sinkhole, do_unsinkhole};
 
 /// Retry 3x backoff dipakai jalur malware, phishing, maupun sensor process-chain.
@@ -485,6 +486,64 @@ pub(crate) async fn poll_and_execute_commands(
                                 Err(e) => {
                                     let msg = e.to_string();
                                     warn!(action = %action, target = %target, error = %msg, "perintah unsinkhole gagal");
+                                    send_command_ack(
+                                        client,
+                                        base,
+                                        poll_token,
+                                        &cmd_id,
+                                        agent_id,
+                                        false,
+                                        &msg,
+                                    )
+                                    .await;
+                                }
+                            },
+                            "block_ip" => match do_block_ip(target) {
+                                Ok(d) => {
+                                    info!(action = %action, target = %target, detail = %d, "perintah block_ip OK");
+                                    send_command_ack(
+                                        client,
+                                        base,
+                                        poll_token,
+                                        &cmd_id,
+                                        agent_id,
+                                        true,
+                                        &d,
+                                    )
+                                    .await;
+                                }
+                                Err(e) => {
+                                    let msg = e.to_string();
+                                    warn!(action = %action, target = %target, error = %msg, "perintah block_ip gagal");
+                                    send_command_ack(
+                                        client,
+                                        base,
+                                        poll_token,
+                                        &cmd_id,
+                                        agent_id,
+                                        false,
+                                        &msg,
+                                    )
+                                    .await;
+                                }
+                            },
+                            "unblock_ip" => match do_unblock_ip(target) {
+                                Ok(d) => {
+                                    info!(action = %action, target = %target, detail = %d, "perintah unblock_ip OK");
+                                    send_command_ack(
+                                        client,
+                                        base,
+                                        poll_token,
+                                        &cmd_id,
+                                        agent_id,
+                                        true,
+                                        &d,
+                                    )
+                                    .await;
+                                }
+                                Err(e) => {
+                                    let msg = e.to_string();
+                                    warn!(action = %action, target = %target, error = %msg, "perintah unblock_ip gagal");
                                     send_command_ack(
                                         client,
                                         base,
