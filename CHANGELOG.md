@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.1.0] - 2027-01-01
+
+### Added
+- **Pure-Rust YARA (`.yar`/`.yara`) and Sigma YAML (`process_creation`) rule loaders in `soar-agent`** (`agent-rs/src/static_detect.rs`, `agent-rs/src/sigma_rules.rs`, `docs/examples/yara-rules.example.yar`, `docs/examples/sigma-process.example.yml`): `--static-rules` / `SOAR_STATIC_RULES` now accepts `.json`, `.yar`/`.yara`, or a directory containing mixed rule files (supporting `meta`, ASCII/`nocase`/`wide` UTF-16LE/`{ hex }` strings, and `all`/`any`/`N of them` conditions); `--sigma-rules` / `SOAR_SIGMA_RULES` loads Sigma `process_creation` YAML rules (`110100`) with `contains`, `contains|all`, `endswith`, `startswith`, `selection*`/`filter*`, and MITRE `attack.t*` tag extraction across Windows Sysmon and Linux `/proc` loops.
+- **Reversible network IP Active Response (`block_ip` / `unblock_ip`)** (`agent-rs/src/firewall.rs`, `agent-rs/src/comms.rs`, `scripts/fleet/security.py`, `scripts/fleet-monitor.py`, `control-plane-rs/src/store/sqlite.rs`, `dashboard/src/lib/commands.ts`, `dashboard/src/app/api/commands/route.ts`, `dashboard/src/components/str8/AuditAndCommandsView.tsx`, `scripts/soar_mcp_server.py`): strict `IpAddr` validation with zero shell interpolation, protected IP allowlist rejecting loopback, link-local, Tailscale CGNAT (`100.64.0.0/10`), public DNS resolvers, and RFC1918 private ranges (unless `SOAR_ALLOW_PRIVATE_IP_BLOCK=1`), native Linux `iptables`/`ip6tables` (`STR8_BLOCK` chain), Windows `netsh advfirewall`, and macOS `pfctl` anchors tracked in `~/.soar-quarantine/blocked-ips.json`.
+- **Universal external alert ingestion (`POST /api/ingest/{falco,suricata,generic}`)** (`scripts/fleet/ingest.py`, `scripts/fleet/http_routes.py`, `control-plane-rs/src/routes.rs`, `scripts/test_ingest_and_block_ip.py`): normalized fail-closed Bearer/M2M (`write:investigations`) ingestion for Falco JSON webhooks, Suricata EVE JSON alerts, and generic SIEM/IDS/EDR JSON webhooks with MITRE tag extraction, durable SQLite event persistence, and SHA-256 hash-chained audit logging across both `fleet-monitor` and `str8-control-plane`.
+
 ## [2.0.0] - 2027-01-01
 
 ### Added
