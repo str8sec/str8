@@ -7,17 +7,20 @@
 **Autonomous AI-Driven Security Orchestration, Automation, and Response Platform Built on Native Rust Core (`soar-agent` + `soar-indexer-rs` + `soar-flow`), Legacy Compatibility, and Human-in-the-Loop Governance**
 
 [![Status](https://img.shields.io/badge/status-active-success)](#)
+[![Docs](https://img.shields.io/badge/docs-docs.str8sec.id-1D6FEA)](https://docs.str8sec.id)
 [![Release](https://img.shields.io/badge/release-v2.0.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v2.0.0)
 [![CI](https://github.com/str8sec/str8/actions/workflows/ci.yml/badge.svg)](https://github.com/str8sec/str8/actions/workflows/ci.yml)
 [![Architecture](https://img.shields.io/badge/architecture-Rust_Native_SOAR-006BB4)](#architecture)
 [![Orchestrator](https://img.shields.io/badge/str8--flow-Rust-000000?logo=rust&logoColor=white)](https://github.com/str8sec/str8-flow)
-[![Legacy](https://img.shields.io/badge/n8n_baseline-2.48.8-EA4B71?logo=n8n&logoColor=white)](n8n-workflows/)
+[![Legacy](https://img.shields.io/badge/n8n_baseline-2.48.8-EA4B71?logo=n8n&logoColor=white)](legacy/n8n-workflows/)
 [![Agent](https://img.shields.io/badge/soar--agent-Rust-000000?logo=rust&logoColor=white)](agent-rs/)
 [![MCP](https://img.shields.io/badge/MCP-JSON--RPC_2.0-017D73)](scripts/soar_mcp_server.py)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org)
 
 Autonomous threat reasoning, multi-source threat intelligence consensus, external AI agent integration over MCP, and tiered containment (Autonomous + Human-in-the-Loop).
+
+**Documentation:** [docs.str8sec.id](https://docs.str8sec.id) | **Website:** [str8sec.id](https://str8sec.id) | **Quick Start:** [1-Command Self-Host](https://docs.str8sec.id/getting-started/quickstart/) | **Sandbox:** [2-Minute Zero-Key Demo](https://docs.str8sec.id/getting-started/sandbox-demo/)
 
 </div>
 
@@ -293,26 +296,26 @@ English guides live in [`docs/en/`](docs/en/), while extended evaluation and eng
 ```text
 str8/
 ├── LICENSE                         # GNU GPL v2.0 license
-├── docker-compose.yml              # soar-flow, fleet-monitor, dashboard, soar-indexer, health-monitor, poller, misp-index
-├── wazuh-docker/single-node/       # Optional legacy Wazuh manager + indexer + dashboard
-├── agent-rs/                       # soar-agent v0.4.0 (Rust): modular FIM, canary, quarantine, sinkhole, scanner, process_chain.rs
-├── soar-indexer-rs/                # Native Rust OpenSearch-compatible indexer (Axum + SQLite WAL/FTS5)
+├── docker-compose.yml              # str8-flow, fleet-monitor, control-plane-rs profile, dashboard, soar-indexer, health-monitor, poller, misp-index
+├── docker-compose.selfhost.yml     # 1-command GHCR self-host stack with optional Caddy HTTPS and Telegram profiles
+├── agent-rs/                       # soar-agent (Rust): FIM, canary, local static detect, process_chain.rs, optional aya eBPF probes, quarantine, sinkhole
+├── control-plane-rs/               # Unified Rust Axum control plane (str8-control-plane, SQLite WAL + optional PostgreSQL)
+├── soar-indexer-rs/                # Native Rust OpenSearch-compatible indexer (Axum + SQLite WAL/FTS5, 39.57 MiB RAM)
 ├── soar-tui/                       # Read-only terminal dashboard (Rust + OpenTUI): fleet, events, HITL queue, quarantine, cases
 ├── soar-flow-workflows/            # Declarative playbooks for str8-flow (native Rust orchestrator)
-├── n8n-workflows/                  # Legacy n8n baseline playbooks
-├── dashboard/                      # Next.js 16.5 str8 Web UI (OUI primitives, /install, first-run setup, API proxies)
+├── dashboard/                      # Next.js 16.5 str8 Web UI (OUI primitives, /install, first-run setup, Alert Channels, API proxies)
 ├── deploy/                         # setup-server.sh, selfhost/install.sh, soar-flow-setup.py, n8n-setup.py, Ansible, NixOS
+├── packaging/                      # .deb builder, Homebrew formula, and Winget manifest templates for soar-agent
 ├── scripts/
-│   ├── fleet-monitor.py            # Control plane API, SQLite store, VT/OSINT cache, RBAC, API keys
-│   ├── fleet/                      # Modular control-plane packages (ai_providers, api_keys, events_store, settings_store, users_cf, enrollment, soc_ops, security, totp, installers, scan_enrichment, indexer, http_routes)
+│   ├── fleet-monitor.py            # Control plane API, SQLite store, VT/OSINT cache, RBAC, API keys, Prometheus /metrics
+│   ├── fleet/                      # Modular control-plane packages (ai_providers, notifications, metrics, api_keys, events_store, settings_store, users_cf, enrollment, soc_ops, security, totp, installers, scan_enrichment, indexer, http_routes)
 │   ├── soar_mcp_server.py          # JSON-RPC 2.0 stdio MCP server for external AI agents
+│   ├── demo-sandbox.py             # 2-minute zero-API-key sandbox demo seeder
 │   ├── fleet-tui.py                # Terminal dashboard (curses, stdlib-only fallback)
 │   ├── health-monitor.py           # Pipeline & container health monitor
-│   ├── custom-n8n.py               # Wazuh integratord bridge to n8n webhooks
-│   ├── tg-callback-poller.py       # Telegram HITL callback long-poller to n8n
-│   └── patch-n8n-*.py              # Idempotent live n8n workflow patchers with local backups
-├── config/wazuh/                   # Persistent Wazuh Manager & Agent configurations
-└── docs/                           # Architecture, flows, guides, and diagrams
+│   └── tg-callback-poller.py       # Outbound-only Telegram HITL callback long-poller
+├── legacy/                         # Frozen baseline archive (n8n-workflows/, config/wazuh/, custom-n8n.py, patch-n8n-*.py)
+└── docs/                           # Architecture, threat model, evaluation datasets, and incident reports (full site: https://docs.str8sec.id)
 ```
 
 ---
