@@ -8,7 +8,7 @@
 
 [![Status](https://img.shields.io/badge/status-active-success)](#)
 [![Docs](https://img.shields.io/badge/docs-docs.str8sec.id-1D6FEA)](https://docs.str8sec.id)
-[![Release](https://img.shields.io/badge/release-v2.1.0-006BB4)](https://github.com/str8sec/str8/releases/tag/v2.1.0)
+[![Release](https://img.shields.io/badge/release-v2.1.1-006BB4)](https://github.com/str8sec/str8/releases/tag/v2.1.1)
 [![CI](https://github.com/str8sec/str8/actions/workflows/ci.yml/badge.svg)](https://github.com/str8sec/str8/actions/workflows/ci.yml)
 [![Architecture](https://img.shields.io/badge/architecture-Rust_Native_SOAR-006BB4)](#architecture)
 [![Orchestrator](https://img.shields.io/badge/str8--flow-Rust-000000?logo=rust&logoColor=white)](https://github.com/str8sec/str8-flow)
